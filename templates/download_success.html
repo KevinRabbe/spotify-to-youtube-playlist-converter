@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Download Complete</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <main class="container">
+        <section class="card" style="text-align: center;">
+            <h1 style="color: var(--primary);">Download Complete! 🎉</h1>
+            <p style="font-size: 1.1rem; margin-top: 1rem;">
+                Successfully downloaded <strong>{{ downloaded }}</strong> new tracks to your computer.
+            </p>
+            {% if skipped > 0 %}
+            <p style="color: #8b8b8b;">
+                (Skipped {{ skipped }} tracks that were already in your library)
+            </p>
+            {% endif %}
+            
+            <a href="/" class="button-link" style="margin-top: 2rem;">Convert Another Playlist</a>
+        </section>
+    </main>
+</body>
+</html>

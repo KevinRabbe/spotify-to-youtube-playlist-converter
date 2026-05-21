@@ -4,3 +4,7 @@ jinja2
 python-multipart
 python-dotenv
 requests
+beautifulsoup4
+yt-dlp
+isodate
+itsdangerous

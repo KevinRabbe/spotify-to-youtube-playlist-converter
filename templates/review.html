@@ -33,7 +33,10 @@
                     </div>
                 {% endfor %}
 
-                <button type='submit'>Create YouTube Playlist</button>
+                <div style="display: flex; gap: 1rem; justify-content: center;">
+                    <button type='submit' formaction='/create-youtube-playlist'>Create YouTube Playlist</button>
+                    <button type='submit' formaction='/download'>Download to Computer</button>
+                </div>
             </form>
         </section>
     </main>

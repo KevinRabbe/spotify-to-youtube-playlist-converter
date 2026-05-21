@@ -15,6 +15,12 @@
                 and create a YouTube playlist from them.
             </p>
 
+            {% if not has_youtube_token %}
+            <div class="form" style="text-align: center;">
+                <p>Please connect your YouTube account first.</p>
+                <a href="/auth/youtube/login" class="button-link" style="background: var(--youtube-red);">Connect to YouTube</a>
+            </div>
+            {% else %}
             <form action="/convert" method="post" class="form">
                 <label for="playlist_url">Spotify Playlist URL</label>
 
@@ -28,6 +34,7 @@
 
                 <button type="submit">Start Conversion</button>
             </form>
+            {% endif %}
         </section>
     </main>
 </body>
