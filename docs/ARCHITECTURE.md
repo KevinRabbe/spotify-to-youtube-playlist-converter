@@ -1,0 +1,46 @@
+# Current architecture
+
+## Runtime
+
+- FastAPI and Uvicorn provide the server and browser interface.
+- Jinja templates, static JavaScript and CSS implement the desktop browser client.
+- The default listener is `127.0.0.1`; remote access is planned through a VPN and remains subject to HTTPS enforcement in remote mode.
+- The first visit opens a one-time administrator setup form. Later requests require an individual account session in every runtime mode.
+
+## Persistent data and media
+
+- `downloads/music.sqlite3` is the active source of truth. SQLite migrations are versioned through `PRAGMA user_version` (currently version 4) and enable foreign keys and WAL.
+- Optional server-side folder import is limited to directories explicitly listed in `MUSIC_IMPORT_ROOTS` in `.env`, separated by semicolons. Browser-selected imports remain available independently.
+- `downloads/library.json` is imported once when the database is empty. The importer leaves it unchanged as a rollback source.
+- `downloads/songs/` retains managed audio. Tracks use stable local UUIDs and a legacy source-id mapping; media records use SHA-256 identities. Exact duplicates are normalized to one managed storage key after the database transaction commits.
+- The browser can import audio files or scan a user-selected local folder. Uploads are staged on the media volume, capped at 250 MB per file and 1 GB per batch, hashed before storage, and added to the authenticated user’s private library. Mutagen extracts common title, artist, album and duration tags when installed from `requirements.txt`.
+- User library membership and per-user favorites, title overrides, play counts, playlists and listening events are stored separately from shared track/media metadata.
+- Private collections are the default. Owners can grant another active user read access. Streaming checks membership through the authenticated user’s library view.
+- Backups contain the shared database state and therefore require administrator permissions. Permanent media deletion is administrator-only and checks references after removing the administrator’s library entry. Removing a playlist leaves the physical file intact.
+- `downloads/backups/` contains the M0 recovery checkpoint and later source/data checkpoints.
+
+## Authentication and devices
+
+- Passwords use PBKDF2-HMAC-SHA256 with a per-password random salt and 310,000 rounds.
+- The browser receives a signed, HTTP-only, SameSite=Lax cookie containing an opaque random session token. SQLite stores only its SHA-256 hash; sessions can be revoked.
+- Remote mode marks cookies Secure and enforces HTTPS, including behind a trusted proxy when configured.
+- Administrators can create users and change active status. A regular user cannot manage users, access another private library, or read whole-library backups.
+- Users can register named devices, maintain independent playback state per device, and revoke devices. Playback updates cannot point at a track outside that user’s authorized collections.
+
+## Backend components
+
+- `main.py`: FastAPI routes, compatibility adapter for the existing browser API, request authentication and streaming.
+- `database.py`: SQLite migrations, normalized persistence, import, sessions, user/collection access, devices and playback sessions.
+- `security.py`: salted password hashing and constant-time verification.
+- `config.py`: environment-backed runtime and storage configuration.
+- `playlist_manager.py`: legacy command-line JSON helper; it is not the active application persistence layer.
+- `templates/` and `static/`: browser UI.
+- `tests/`: migration, account authorization, per-user state, device playback and compatibility checks.
+
+## API
+
+The contract version is available at `/api/contract-version`. Protected browser and API requests use the same local-account session. Main API areas cover library, songs, playlists, stats, streaming, backups, user and collection management, device registration and per-device playback state. Shared access tokens are retired.
+
+## Agreed target decisions
+
+FastAPI/Python, SQLite, browser desktop client, native Kotlin Android client using Media3, VPN-based remote access, locally managed users, centralized deduplicated server storage and deduplicated offline storage per device. Cloud infrastructure and commercial release are not planned. See [ROADMAP.md](ROADMAP.md) for the full milestone sequence.

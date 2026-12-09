@@ -1,0 +1,73 @@
+import os
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing
+
+import database
+
+
+class DatabaseMigrationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = os.path.join(self.temp.name, "music.sqlite3")
+        self.media_root = os.path.join(self.temp.name, "songs")
+        os.makedirs(self.media_root)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_versioned_migrations_are_idempotent(self):
+        self.assertEqual(database.initialize(self.db_path), database.SCHEMA_VERSION)
+        self.assertEqual(database.initialize(self.db_path), database.SCHEMA_VERSION)
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], database.SCHEMA_VERSION)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], database.SCHEMA_VERSION)
+
+    def test_legacy_import_preserves_stats_and_shares_identical_media(self):
+        for name in ("one.m4a", "two.m4a"):
+            with open(os.path.join(self.media_root, name), "wb") as f:
+                f.write(b"same audio bytes")
+        state = {
+            "version": 2,
+            "catalog": {"songs": {
+                "old-id-1": {"title": "First", "filename": "one.m4a", "favorite": True, "play_count": 4, "last_played_at": "2026-01-02T03:04:05"},
+                "old-id-2": {"title": "Second", "filename": "two.m4a", "favorite": False, "play_count": 2},
+            }},
+            "users": {"u_default": {
+                "playlists": {"imported-list": {"name": "Saved", "source": "legacy", "video_ids": ["old-id-1", "old-id-2"]}},
+                "local_playlists": {},
+            }},
+        }
+
+        self.assertTrue(database.import_json_once(self.db_path, state, self.media_root, "u_default"))
+        self.assertFalse(database.import_json_once(self.db_path, {"version": 2}, self.media_root, "u_default"))
+        loaded = database.load_state(self.db_path)
+        self.assertEqual(loaded, state)
+        self.assertTrue(os.path.exists(os.path.join(self.media_root, "one.m4a")))
+        self.assertFalse(os.path.exists(os.path.join(self.media_root, "two.m4a")))
+        self.assertEqual(loaded["catalog"]["songs"]["old-id-2"]["filename"], "one.m4a")
+
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT role FROM users WHERE id='u_default'").fetchone()[0], "admin")
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM tracks").fetchone()[0], 2)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM media_files").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT play_count FROM user_track_state WHERE track_id=(SELECT track_id FROM track_source_ids WHERE source_id='old-id-1')").fetchone()[0], 4)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM playlist_tracks").fetchone()[0], 2)
+            original_track_ids = conn.execute("SELECT source_id, track_id FROM track_source_ids ORDER BY source_id").fetchall()
+
+        database.save_state(self.db_path, state, self.media_root, "u_default")
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            track_ids = conn.execute("SELECT track_id FROM track_source_ids ORDER BY source_id").fetchall()
+        self.assertEqual(track_ids, [(row[1],) for row in original_track_ids])
+        self.assertTrue(database.record_listening_event(self.db_path, "u_default", "old-id-1", "2026-03-04T05:06:07", 1500))
+        database.save_state(self.db_path, state, self.media_root, "u_default")
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM listening_events").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM sync_changes WHERE entity_type='listening_event'").fetchone()[0], 1)
+            self.assertGreaterEqual(conn.execute("SELECT COUNT(*) FROM sync_changes").fetchone()[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

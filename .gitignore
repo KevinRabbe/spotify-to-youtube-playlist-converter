@@ -5,3 +5,7 @@ __pycache__/
 venv/
 .idea/
 .vscode/
+downloads/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm

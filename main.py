@@ -1,163 +1,1919 @@
-import requests
-import urllib.parse
-from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+import glob
+import base64
+import hashlib
+import json
+import mimetypes
+import os
+import re
+import time
+import uuid
+import shutil
+import wave
+from urllib.parse import quote
+from fastapi import Body, File, HTTPException, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi import FastAPI as _FastAPI
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 import config
-from matcher import sort_youtube_options
-from models import MatchResult
-from spotify_client import SpotifyClient
+import database
+import security
 
-try:
-    from youtube_client import YouTubeClient
-except ImportError:
-    YouTubeClient = None
+DEFAULT_USER_ID = "u_default"
+LIBRARY_SCHEMA_VERSION = 2
+API_CONTRACT_VERSION = "2026-12-09.v1"
 
-app = FastAPI(title='Spotify to YouTube Converter')
 
-app.add_middleware(SessionMiddleware, secret_key="super-secret-youtube-key")
+def _build_app() -> _FastAPI:
+    return _FastAPI(title='Personal Music Library')
+
+
+app = _build_app()
 
 app.mount('/static', StaticFiles(directory='static'), name='static')
 
 templates = Jinja2Templates(directory='templates')
-spotify_client = SpotifyClient()
-youtube_client = YouTubeClient() if YouTubeClient else None
-latest_matches = []
+DATA_ROOT = config.DATA_ROOT
+LIBRARY_PATH = os.path.join(DATA_ROOT, 'library.json')
+DATABASE_PATH = os.path.join(DATA_ROOT, 'music.sqlite3')
+SONGS_DIR = config.MEDIA_ROOT
+VIDEO_ID_RE = re.compile(r'^[A-Za-z0-9_-]{6,32}$')
+ISO_TS_RE = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$')
+AUTH_EXEMPT_PREFIXES = ("/static",)
+AUTH_EXEMPT_EXACT = {"/auth/setup", "/auth/login", "/api/health"}
+LAST_MIGRATION_REPORT = {"migrated": False, "at": "", "from": "", "to": LIBRARY_SCHEMA_VERSION}
+
+
+def _error_payload(code: str, message: str, request: Request | None = None, context: dict | None = None) -> dict:
+    rid = getattr(getattr(request, "state", object()), "request_id", "")
+    return {
+        "code": code,
+        "message": message,
+        "context": context or {},
+        "request_id": rid or "",
+    }
+
+
+def _raise_bad_request(request: Request, code: str, message: str, context: dict | None = None) -> None:
+    raise HTTPException(status_code=400, detail=_error_payload(code, message, request, context))
+
+
+def _raise_not_found(request: Request, code: str, message: str, context: dict | None = None) -> None:
+    raise HTTPException(status_code=404, detail=_error_payload(code, message, request, context))
+
+def _validate_storage_roots() -> None:
+    for p in (DATA_ROOT, SONGS_DIR, config.BACKUP_ROOT, config.TEMP_ROOT):
+        try:
+            os.makedirs(p, exist_ok=True)
+        except OSError as e:
+            raise RuntimeError(f"Failed to create storage root '{p}': {e}") from e
+        if not os.access(p, os.R_OK | os.W_OK):
+            raise RuntimeError(f"Storage root is not readable/writable: {p}")
+
+
+_validate_storage_roots()
+
+
+def _database_path() -> str:
+    # Keep tests and alternate data roots isolated by placing SQLite beside the
+    # configured library document.
+    return os.path.join(os.path.dirname(os.path.abspath(LIBRARY_PATH)), "music.sqlite3")
+
+
+def _normalize_legacy_shape(lib: dict) -> dict:
+    if not isinstance(lib, dict):
+        lib = {}
+    lib.setdefault("songs", {})
+    lib.setdefault("playlists", {})
+    lib.setdefault("local_playlists", {})
+    lib.setdefault("download_jobs", [])
+    return lib
+
+
+def _legacy_to_canonical(legacy: dict) -> tuple[dict, bool]:
+    migrated = False
+    legacy = _normalize_legacy_shape(dict(legacy or {}))
+    if isinstance(legacy.get("catalog"), dict) and isinstance(legacy.get("users"), dict):
+        return legacy, migrated
+
+    migrated = True
+    user = {
+        "playlists": legacy.get("playlists") or {},
+        "local_playlists": legacy.get("local_playlists") or {},
+    }
+    canonical = {
+        "version": LIBRARY_SCHEMA_VERSION,
+        "catalog": {"songs": legacy.get("songs") or {}},
+        "users": {DEFAULT_USER_ID: user},
+        "download_jobs": legacy.get("download_jobs") or [],
+    }
+    return canonical, migrated
+
+
+def _effective_user_id(request: Request | None = None) -> str:
+    if request is None:
+        return DEFAULT_USER_ID
+    uid = getattr(request.state, "user_id", None)
+    return str(uid) if uid else DEFAULT_USER_ID
+
+
+def _canonical_to_legacy_view(canonical: dict, user_id: str = DEFAULT_USER_ID) -> dict:
+    canonical = canonical if isinstance(canonical, dict) else {}
+    users = canonical.get("users") if isinstance(canonical.get("users"), dict) else {}
+    user = users.get(user_id) if isinstance(users.get(user_id), dict) else {}
+    songs = dict((canonical.get("catalog") or {}).get("songs") or {})
+    visible = set(database.accessible_track_sources(_database_path(), user_id))
+    if user_id != DEFAULT_USER_ID or visible:
+        songs = {key: value for key, value in songs.items() if key in visible}
+    states = canonical.get("user_track_states") if isinstance(canonical.get("user_track_states"), dict) else {}
+    personal = states.get(user_id) if isinstance(states.get(user_id), dict) else {}
+    for source_id, song in songs.items():
+        if not isinstance(song, dict):
+            continue
+        prefs = personal.get(source_id)
+        if isinstance(prefs, dict):
+            song = dict(song)
+            song.update(prefs)
+            songs[source_id] = song
+        elif user_id != DEFAULT_USER_ID:
+            song = dict(song)
+            song.update({"favorite": False, "title_override": None, "play_count": 0, "last_played_at": ""})
+            songs[source_id] = song
+    view = {
+        "songs": songs,
+        "playlists": user.get("playlists") or {},
+        "local_playlists": user.get("local_playlists") or {},
+        "download_jobs": canonical.get("download_jobs") or [],
+        "_canonical": canonical,
+    }
+    return _normalize_legacy_shape(view)
+
+
+def _legacy_view_to_canonical(lib_view: dict, user_id: str = DEFAULT_USER_ID) -> dict:
+    lib_view = _normalize_legacy_shape(dict(lib_view or {}))
+    existing_canonical = lib_view.get("_canonical")
+    if not isinstance(existing_canonical, dict):
+        existing_canonical = {
+            "version": LIBRARY_SCHEMA_VERSION,
+            "catalog": {"songs": {}},
+            "users": {user_id: {"playlists": {}, "local_playlists": {}}},
+            "download_jobs": [],
+        }
+
+    canonical = dict(existing_canonical)
+    canonical["version"] = LIBRARY_SCHEMA_VERSION
+    catalog = canonical.get("catalog") if isinstance(canonical.get("catalog"), dict) else {}
+    users = canonical.get("users") if isinstance(canonical.get("users"), dict) else {}
+    user = users.get(user_id) if isinstance(users.get(user_id), dict) else {}
+    user["playlists"] = lib_view.get("playlists") or {}
+    user["local_playlists"] = lib_view.get("local_playlists") or {}
+    users[user_id] = user
+    canonical["users"] = users
+    catalog_songs = dict(catalog.get("songs") or {})
+    states = canonical.get("user_track_states") if isinstance(canonical.get("user_track_states"), dict) else {}
+    libraries = canonical.get("user_libraries") if isinstance(canonical.get("user_libraries"), dict) else {}
+    user_state = dict(states.get(user_id) or {})
+    view_ids = {str(source_id) for source_id in (lib_view.get("songs") or {})}
+    visible = set(str(source_id) for source_id in (libraries.get(user_id) or []) if str(source_id) in view_ids)
+    for source_id, raw_song in (lib_view.get("songs") or {}).items():
+        song = dict(raw_song) if isinstance(raw_song, dict) else {}
+        user_state[str(source_id)] = {key: song.get(key) for key in ("favorite", "title_override", "play_count", "last_played_at")}
+        # Keep shared catalog metadata separate from per-user title overrides and stats.
+        prior = dict(catalog_songs.get(str(source_id)) or {})
+        prior.update({key: value for key, value in song.items() if key not in {"favorite", "title_override", "play_count", "last_played_at"}})
+        catalog_songs[str(source_id)] = prior
+    states[user_id] = user_state
+    libraries[user_id] = sorted(visible)
+    canonical["user_track_states"] = states
+    canonical["user_libraries"] = libraries
+    catalog["songs"] = catalog_songs
+    canonical["catalog"] = catalog
+    canonical["download_jobs"] = lib_view.get("download_jobs") or canonical.get("download_jobs") or []
+    return canonical
+
+
+def _load_library_json() -> dict:
+    if not os.path.exists(LIBRARY_PATH):
+        canonical = {
+            "version": LIBRARY_SCHEMA_VERSION,
+            "catalog": {"songs": {}},
+            "users": {DEFAULT_USER_ID: {"playlists": {}, "local_playlists": {}}},
+            "download_jobs": [],
+        }
+        return _canonical_to_legacy_view(canonical, DEFAULT_USER_ID)
+    try:
+        with open(LIBRARY_PATH, 'r', encoding='utf-8') as f:
+            lib = json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Could not safely read the existing library JSON: {exc}") from exc
+
+    canonical, migrated = _legacy_to_canonical(lib)
+    lib = _canonical_to_legacy_view(canonical, DEFAULT_USER_ID)
+
+    # Normalize playlist source metadata for UI.
+    for pid, pdata in list((lib.get("playlists") or {}).items()):
+        if isinstance(pdata, dict):
+            if "name" not in pdata:
+                pdata["name"] = str(pid)
+            pdata.setdefault("source", "legacy" if str(pid).startswith("legacy:") else "imported")
+            pdata.setdefault("video_ids", [])
+            pdata.setdefault("pinned", False)
+
+    # Normalize songs for UI + stats fields.
+    songs = lib.get("songs") or {}
+    if not isinstance(songs, dict):
+        songs = {}
+        lib["songs"] = songs
+    for vid, s in list(songs.items()):
+        if not isinstance(s, dict):
+            continue
+        s.setdefault("title", str(vid))
+        s.setdefault("filename", "")
+        s.setdefault("playlists", [])
+        s.setdefault("play_count", 0)
+        s.setdefault("last_played_at", "")
+        s.setdefault("duration_seconds", 0)
+        s.setdefault("title_override", None)
+        s.setdefault("original_title", s.get("title"))
+        s.setdefault("added_at", "")
+        s.setdefault("favorite", False)
+
+    for pid, pdata in list((lib.get("local_playlists") or {}).items()):
+        if isinstance(pdata, dict):
+            pdata.setdefault("pinned", False)
+
+    # If downloads exist on disk but library.json is missing song entries (for example,
+    # when ffmpeg isn't installed and post-processing fails), hydrate minimal entries
+    # so the UI can play files that are already present.
+    if os.path.isdir(SONGS_DIR):
+        referenced = set()
+        for pid, pdata in (lib.get("playlists") or {}).items():
+            if isinstance(pdata, dict):
+                for vid in (pdata.get("video_ids") or []):
+                    if isinstance(vid, str):
+                        referenced.add(vid)
+        for pid, pdata in (lib.get("local_playlists") or {}).items():
+            if isinstance(pdata, dict):
+                for vid in (pdata.get("video_ids") or []):
+                    if isinstance(vid, str):
+                        referenced.add(vid)
+
+        for vid in referenced:
+            entry = songs.get(vid)
+            if isinstance(entry, dict) and entry.get("filename") and os.path.exists(os.path.join(SONGS_DIR, entry["filename"])):
+                continue
+
+            candidates = glob.glob(os.path.join(SONGS_DIR, f"{vid}.*"))
+            if not candidates:
+                continue
+
+            filename = os.path.basename(candidates[0])
+            try:
+                mtime = os.path.getmtime(candidates[0])
+                added_at = time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(mtime))
+            except Exception:
+                added_at = None
+            songs[vid] = {
+                "title": (entry.get("title") if isinstance(entry, dict) else None) or vid,
+                "filename": filename,
+                "playlists": list(sorted(set((entry.get("playlists") if isinstance(entry, dict) else []) or []))),
+                "added_at": (entry.get("added_at") if isinstance(entry, dict) else None) or added_at or now_iso(),
+                "original_title": (entry.get("original_title") if isinstance(entry, dict) else None) or ((entry.get("title") if isinstance(entry, dict) else None) or vid),
+                "title_override": (entry.get("title_override") if isinstance(entry, dict) else None),
+                "play_count": int((entry.get("play_count") if isinstance(entry, dict) else 0) or 0),
+                "last_played_at": (entry.get("last_played_at") if isinstance(entry, dict) else None) or "",
+                "duration_seconds": int((entry.get("duration_seconds") if isinstance(entry, dict) else 0) or 0),
+                "favorite": bool((entry.get("favorite") if isinstance(entry, dict) else False) or False),
+            }
+
+    if migrated:
+        LAST_MIGRATION_REPORT["migrated"] = True
+        LAST_MIGRATION_REPORT["at"] = now_iso()
+        LAST_MIGRATION_REPORT["from"] = "legacy"
+        LAST_MIGRATION_REPORT["to"] = LIBRARY_SCHEMA_VERSION
+        print("[migration] legacy library normalized for SQLite import")
+
+    return lib
+
+
+def load_library() -> dict:
+    db_path = _database_path()
+    state = database.load_state(db_path)
+    if state is None:
+        legacy_view = _load_library_json()
+        canonical = legacy_view.get("_canonical")
+        if not isinstance(canonical, dict):
+            canonical = _legacy_view_to_canonical(legacy_view, DEFAULT_USER_ID)
+        imported = database.import_json_once(db_path, canonical, SONGS_DIR, DEFAULT_USER_ID)
+        state = database.load_state(db_path) or canonical
+        if imported:
+            LAST_MIGRATION_REPORT.update({
+                "migrated": True,
+                "at": now_iso(),
+                "from": "library.json",
+                "to": database.SCHEMA_VERSION,
+            })
+    return _canonical_to_legacy_view(state, DEFAULT_USER_ID)
+
+
+def load_user_library(user_id: str) -> dict:
+    state = database.load_state(_database_path())
+    if state is None:
+        load_library()
+        state = database.load_state(_database_path()) or {}
+    return _canonical_to_legacy_view(state, user_id)
+
+
+def _song_file_exists(video_id: str, filename: str = "") -> bool:
+    expected_path = os.path.join(SONGS_DIR, filename) if filename else ""
+    if expected_path and os.path.exists(expected_path):
+        return True
+    for ext in ("mp3", "m4a", "webm", "opus", "aac"):
+        if os.path.exists(os.path.join(SONGS_DIR, f"{video_id}.{ext}")):
+            return True
+    return False
+
+
+def _fallback_audio_check(path: str, extension: str, title: str) -> tuple[str, str, str, int]:
+    with open(path, "rb") as stream:
+        header = stream.read(16)
+    signatures = {
+        ".flac": header.startswith(b"fLaC"),
+        ".wav": header.startswith(b"RIFF") and header[8:12] == b"WAVE",
+        ".ogg": header.startswith(b"OggS"),
+        ".opus": header.startswith(b"OggS"),
+        ".aiff": header.startswith(b"FORM") and header[8:12] in (b"AIFF", b"AIFC"),
+        ".aif": header.startswith(b"FORM") and header[8:12] in (b"AIFF", b"AIFC"),
+        ".m4a": header[4:8] == b"ftyp",
+        ".aac": header.startswith(b"\xff\xf1") or header.startswith(b"\xff\xf9"),
+        ".mp3": header.startswith(b"ID3") or (len(header) > 1 and header[0] == 0xff and (header[1] & 0xe0) == 0xe0),
+        ".wma": header.startswith(bytes.fromhex("3026b2758e66cf11a6d900aa0062ce6c")),
+    }
+    if not signatures.get(extension, False):
+        raise HTTPException(status_code=415, detail={"code": "audio_unreadable", "message": f"Could not recognize audio data: {os.path.basename(path)}"})
+    duration = 0
+    if extension == ".wav":
+        try:
+            with wave.open(path, "rb") as audio:
+                duration = int(audio.getnframes() / max(1, audio.getframerate()))
+        except (wave.Error, OSError):
+            raise HTTPException(status_code=415, detail={"code": "audio_unreadable", "message": f"Could not read audio data: {os.path.basename(path)}"})
+    return title, "", "", duration
+
+
+def _extract_embedded_artwork(path: str) -> tuple[bytes, str] | None:
+    try:
+        from mutagen import File as MutagenFile
+        from mutagen.flac import Picture
+        audio = MutagenFile(path)
+        if not audio:
+            return None
+        candidates = []
+        tags = audio.tags
+        if tags is not None:
+            if hasattr(tags, "getall"):
+                candidates.extend(getattr(frame, "data", b"") for frame in tags.getall("APIC"))
+            for value in (tags.get("covr") or []):
+                candidates.append(bytes(value))
+            for value in (tags.get("metadata_block_picture") or []):
+                try:
+                    candidates.append(Picture(base64.b64decode(value)).data)
+                except Exception:
+                    continue
+        candidates.extend(getattr(picture, "data", b"") for picture in (getattr(audio, "pictures", None) or []))
+        for data in candidates:
+            data = bytes(data or b"")
+            if data.startswith(b"\xff\xd8\xff"):
+                mime = "image/jpeg"
+            elif data.startswith(b"\x89PNG\r\n\x1a\n"):
+                mime = "image/png"
+            elif data.startswith((b"GIF87a", b"GIF89a")):
+                mime = "image/gif"
+            elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+                mime = "image/webp"
+            else:
+                continue
+            if 0 < len(data) <= 15 * 1024 * 1024:
+                return data, mime
+    except Exception:
+        return None
+    return None
+
+
+
+
+
+
+def save_library(lib: dict, user_id: str = DEFAULT_USER_ID) -> None:
+    os.makedirs(DATA_ROOT, exist_ok=True)
+    canonical = _legacy_view_to_canonical(lib, user_id)
+    database.save_state(_database_path(), canonical, SONGS_DIR, DEFAULT_USER_ID, changed_by=user_id)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+def now_iso() -> str:
+    return time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime())
+
+
+def _sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(64 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+class AuthService:
+    @staticmethod
+    def token_required() -> bool:
+        return False
+
+    @staticmethod
+    def resolve_user_from_request(request: Request) -> tuple[str | None, str]:
+        token = str(request.session.get("session_token") or "")
+        user = database.resolve_auth_session(_database_path(), token)
+        if user:
+            return str(user["id"]), "session"
+        return None, "missing_or_invalid_session"
+
+    @staticmethod
+    def attach_request_context(request: Request) -> None:
+        user_id, method = AuthService.resolve_user_from_request(request)
+        request.state.user_id = user_id
+        request.state.auth_method = method
+        record = database.get_user_by_id(_database_path(), user_id) if user_id else None
+        request.state.role = str(record["role"]) if record else "anonymous"
+
+
+class CatalogService:
+    @staticmethod
+    def load_user_library(user_id: str = DEFAULT_USER_ID) -> dict:
+        return load_user_library(user_id)
+
+    @staticmethod
+    def save_user_library(lib: dict, user_id: str = DEFAULT_USER_ID) -> None:
+        save_library(lib, user_id)
+
+    @staticmethod
+    def songs(lib: dict) -> dict:
+        songs = lib.get("songs") or {}
+        return songs if isinstance(songs, dict) else {}
+
+
+class UserLibraryService:
+    @staticmethod
+    def playlists(lib: dict, local: bool = False) -> dict:
+        key = "local_playlists" if local else "playlists"
+        p = lib.get(key) or {}
+        return p if isinstance(p, dict) else {}
+
+
+
+
+@app.middleware("http")
+async def auth_context_middleware(request: Request, call_next):
+    request.state.request_id = uuid.uuid4().hex[:12]
+    path = request.url.path or "/"
+    exempt = path in AUTH_EXEMPT_EXACT or any(path.startswith(p) for p in AUTH_EXEMPT_PREFIXES)
+    AuthService.attach_request_context(request)
+    if config.MODE == "remote" and config.ENFORCE_HTTPS_IN_REMOTE:
+        scheme = (request.url.scheme or "").lower()
+        if config.TRUST_PROXY_HEADERS:
+            xf_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+            if xf_proto:
+                scheme = xf_proto
+        if scheme != "https":
+            wants_html = "text/html" in (request.headers.get("accept") or "").lower()
+            if wants_html:
+                return HTMLResponse(
+                    "<html><body><h2>HTTPS required</h2><p>Remote mode requires TLS termination at proxy.</p></body></html>",
+                    status_code=400,
+                )
+            return JSONResponse(
+                _error_payload("https_required", "Remote mode requires HTTPS.", request, {"mode": config.MODE}),
+                status_code=400,
+            )
+    if path == "/" and not request.state.user_id:
+        target = "/auth/setup" if database.initial_setup_required(_database_path(), DEFAULT_USER_ID) else "/auth/login"
+        return RedirectResponse(target, status_code=303)
+    if not exempt and not request.state.user_id:
+        wants_html = "text/html" in (request.headers.get("accept") or "").lower()
+        if wants_html:
+            return RedirectResponse("/auth/login", status_code=303)
+        return JSONResponse(_error_payload("authentication_required", "Authentication required.", request), status_code=401)
+    response = await call_next(request)
+    response.headers["X-Request-Id"] = request.state.request_id
+    return response
+
+
+# Wrap request-context middleware so account sessions are available to it.
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=config.SESSION_SECRET,
+    same_site="lax",
+    https_only=(config.MODE == "remote"),
+)
+
+
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    detail = exc.detail
+    if isinstance(detail, dict) and "code" in detail and "message" in detail:
+        payload = dict(detail)
+        payload.setdefault("context", {})
+        payload["request_id"] = getattr(request.state, "request_id", "")
+    elif isinstance(detail, str):
+        payload = _error_payload("http_error", detail, request)
+    else:
+        payload = _error_payload("http_error", "Request failed", request, {"detail": detail})
+    return JSONResponse(payload, status_code=exc.status_code)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        _error_payload("validation_error", "Invalid request payload.", request, {"errors": exc.errors()}),
+        status_code=422,
+    )
+
+
+
+
+def _clean_title(raw: str, mode: str) -> str:
+    s = (raw or "").strip()
+    if not s:
+        return s
+
+    if mode in ("strip_brackets", "both"):
+        s = re.sub(r"\[[^\]]*\]", "", s)
+        s = re.sub(r"\([^\)]*\)", "", s)
+
+    if mode in ("shorten", "both"):
+        # Collapse common suffixes.
+        s = re.sub(r"\bofficial\b.*$", "", s, flags=re.IGNORECASE).strip()
+        s = re.sub(r"\blyrics?\b.*$", "", s, flags=re.IGNORECASE).strip()
+        s = re.sub(r"\bHD\b.*$", "", s, flags=re.IGNORECASE).strip()
+
+    # Normalize whitespace.
+    s = re.sub(r"\s+", " ", s).strip(" -")
+    return s.strip()
 
 
 @app.get('/', response_class=HTMLResponse)
 def index(request: Request):
-    has_youtube_token = 'youtube_access_token' in request.session
     return templates.TemplateResponse(
-        'index.html',
-        {
-            'request': request,
-            'has_youtube_token': has_youtube_token
-        }
+        request=request,
+        name='library.html',
+        context={},
     )
 
-@app.get('/auth/youtube/login')
-def youtube_login():
-    params = {
-        'client_id': config.YOUTUBE_CLIENT_ID,
-        'redirect_uri': config.YOUTUBE_REDIRECT_URI,
-        'response_type': 'code',
-        'scope': 'https://www.googleapis.com/auth/youtube.force-ssl',
-        'access_type': 'offline',
-        'prompt': 'consent'
+
+def _auth_page(title: str, action: str, first_run: bool = False, message: str = "") -> HTMLResponse:
+    username = "owner" if first_run else ""
+    heading = "Create administrator account" if first_run else "Sign in to your music library"
+    confirm = "<label>Confirm password</label><input name='confirm_password' type='password' required minlength='12' autocomplete='new-password'>" if first_run else ""
+    html = f"""<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><title>{title}</title>
+    <style>body{{font:16px system-ui;background:#111827;color:#f3f4f6;max-width:28rem;margin:10vh auto;padding:1.5rem}}input,button{{box-sizing:border-box;width:100%;padding:.8rem;margin:.45rem 0;border-radius:.5rem}}input{{background:#1f2937;color:white;border:1px solid #4b5563}}button{{background:#2563eb;color:white;border:0;font-weight:600}}p{{color:#fca5a5}}</style></head>
+    <body><h1>{heading}</h1>{f'<p>{message}</p>' if message else ''}<form method='post' action='{action}'>
+    <label>Username</label><input name='username' required minlength='3' maxlength='64' autocomplete='username' value='{username}'>
+    <label>Password</label><input name='password' type='password' required minlength='12' autocomplete='{'new-password' if first_run else 'current-password'}'>{confirm}
+    <button type='submit'>{'Create account' if first_run else 'Sign in'}</button></form></body></html>"""
+    return HTMLResponse(html)
+
+
+@app.get("/auth/setup", response_class=HTMLResponse)
+def setup_page():
+    load_library()
+    if not database.initial_setup_required(_database_path(), DEFAULT_USER_ID):
+        return RedirectResponse("/auth/login", status_code=303)
+    return _auth_page("Initial setup", "/auth/setup", first_run=True)
+
+
+@app.post("/auth/setup")
+async def setup_admin(request: Request):
+    load_library()
+    if not database.initial_setup_required(_database_path(), DEFAULT_USER_ID):
+        raise HTTPException(status_code=409, detail="Initial setup has already been completed.")
+    values = await _request_values(request)
+    username = str(values.get("username") or "owner").strip()
+    password = str(values.get("password") or "")
+    if len(username) < 3 or len(password) < 12 or password != str(values.get("confirm_password") or password):
+        return _auth_page("Initial setup", "/auth/setup", True, "Use a username of at least 3 characters and matching passwords of at least 12 characters.")
+    if not database.set_initial_admin(_database_path(), DEFAULT_USER_ID, username, security.hash_password(password)):
+        raise HTTPException(status_code=409, detail="Initial setup has already been completed.")
+    request.session["session_token"] = database.create_auth_session(_database_path(), DEFAULT_USER_ID)
+    return RedirectResponse("/", status_code=303) if "text/html" in request.headers.get("accept", "") else JSONResponse({"ok": True, "user_id": DEFAULT_USER_ID})
+
+
+@app.get("/auth/login", response_class=HTMLResponse)
+def login_page():
+    if database.initial_setup_required(_database_path(), DEFAULT_USER_ID):
+        return RedirectResponse("/auth/setup", status_code=303)
+    return _auth_page("Sign in", "/auth/login")
+
+
+@app.post("/auth/login")
+async def account_login(request: Request):
+    values = await _request_values(request)
+    user = database.get_user_by_username(_database_path(), str(values.get("username") or "").strip())
+    if not user or not user.get("active") or not security.verify_password(str(values.get("password") or ""), user.get("password_hash")):
+        if "text/html" in request.headers.get("accept", ""):
+            return _auth_page("Sign in", "/auth/login", message="Username or password is incorrect.")
+        return JSONResponse({"ok": False, "code": "credentials_invalid", "message": "Username or password is incorrect."}, status_code=401)
+    request.session["session_token"] = database.create_auth_session(_database_path(), str(user["id"]))
+    return RedirectResponse("/", status_code=303) if "text/html" in request.headers.get("accept", "") else JSONResponse({"ok": True, "user_id": user["id"]})
+
+
+async def _request_values(request: Request) -> dict:
+    if "application/json" in request.headers.get("content-type", ""):
+        return await request.json()
+    return dict(await request.form())
+
+
+@app.post("/auth/logout")
+def token_logout(request: Request):
+    token = str(request.session.pop("session_token", ""))
+    database.revoke_auth_session(_database_path(), token)
+    request.session.clear()
+    return JSONResponse({"ok": True})
+
+
+@app.get("/auth/sessions")
+def auth_sessions(request: Request):
+    user_id = _effective_user_id(request)
+    sessions = database.list_auth_sessions(_database_path(), user_id)
+    return JSONResponse({"sessions": sessions})
+
+
+@app.delete("/auth/sessions/{session_id}")
+def auth_session_revoke(request: Request, session_id: str):
+    if session_id == "current":
+        return auth_session_revoke_current(request)
+    user_id = _effective_user_id(request)
+    if not database.revoke_auth_session_id(_database_path(), user_id, session_id):
+        raise HTTPException(status_code=404, detail={"code": "session_not_found", "message": "Active session not found."})
+    return JSONResponse({"ok": True, "revoked": session_id})
+
+
+@app.delete("/auth/sessions/current")
+def auth_session_revoke_current(request: Request):
+    token = str(request.session.pop("session_token", ""))
+    database.revoke_auth_session(_database_path(), token)
+    return JSONResponse({"ok": True, "revoked": "current"})
+
+
+def _require_admin(request: Request) -> str:
+    if getattr(request.state, "role", "") != "admin":
+        raise HTTPException(status_code=403, detail={"code": "admin_required", "message": "Administrator permission required."})
+    return _effective_user_id(request)
+
+
+@app.get("/api/users")
+def api_users(request: Request):
+    _require_admin(request)
+    return JSONResponse({"users": database.list_users(_database_path())})
+
+
+@app.post("/api/users")
+async def api_user_create(request: Request):
+    admin_id = _require_admin(request)
+    values = await _request_values(request)
+    username = str(values.get("username") or "").strip()
+    password = str(values.get("password") or "")
+    role = str(values.get("role") or "user")
+    if len(username) < 3 or len(password) < 12 or role not in {"user", "admin"}:
+        raise HTTPException(status_code=400, detail={"code": "invalid_user", "message": "Username and password must be at least 3 and 12 characters."})
+    state = database.load_state(_database_path()) or _legacy_view_to_canonical(load_library())
+    try:
+        user_id = database.create_user(_database_path(), state, SONGS_DIR, DEFAULT_USER_ID, username, security.hash_password(password), role)
+    except Exception as exc:
+        if "UNIQUE" in str(exc).upper():
+            raise HTTPException(status_code=409, detail={"code": "username_exists", "message": "That username is already in use."})
+        raise
+    return JSONResponse({"ok": True, "user": database.get_user_by_id(_database_path(), user_id), "created_by": admin_id}, status_code=201)
+
+
+@app.patch("/api/users/{user_id}/active")
+def api_user_active(request: Request, user_id: str, payload: dict = Body(...)):
+    _require_admin(request)
+    active = (payload or {}).get("active")
+    if not isinstance(active, bool):
+        raise HTTPException(status_code=400, detail={"code": "invalid_active_value", "message": "active must be boolean."})
+    if not database.set_user_active(_database_path(), user_id, active):
+        raise HTTPException(status_code=409, detail={"code": "user_not_found_or_last_admin", "message": "User could not be updated."})
+    return JSONResponse({"ok": True, "user_id": user_id, "active": active})
+
+
+@app.post("/api/collections/{collection_id}/members")
+def api_collection_share(request: Request, collection_id: str, payload: dict = Body(...)):
+    user_id = _effective_user_id(request)
+    target_id = str((payload or {}).get("user_id") or "")
+    collection = next((item for item in database.list_collections(_database_path(), user_id) if item["id"] == collection_id), None)
+    if not collection or (collection["owner_user_id"] != user_id and getattr(request.state, "role", "") != "admin"):
+        raise HTTPException(status_code=403, detail={"code": "collection_owner_required", "message": "Only the collection owner can share it."})
+    if not database.set_collection_member(_database_path(), collection_id, target_id):
+        raise HTTPException(status_code=404, detail={"code": "user_not_found", "message": "Active user not found."})
+    return JSONResponse({"ok": True, "collection_id": collection_id, "user_id": target_id})
+
+
+@app.get("/api/collections")
+def api_collections(request: Request):
+    return JSONResponse({"collections": database.list_collections(_database_path(), _effective_user_id(request))})
+
+
+@app.get("/api/devices")
+def api_devices(request: Request):
+    return JSONResponse({"devices": database.list_devices(_database_path(), _effective_user_id(request))})
+
+
+@app.post("/api/devices")
+def api_device_create(request: Request, payload: dict = Body(...)):
+    name = str((payload or {}).get("name") or "").strip()
+    if not name or len(name) > 120:
+        raise HTTPException(status_code=400, detail={"code": "invalid_device_name", "message": "Device name must be 1 to 120 characters."})
+    device_id = database.create_device(_database_path(), _effective_user_id(request), name)
+    return JSONResponse({"ok": True, "device": {"id": device_id, "name": name}}, status_code=201)
+
+
+@app.delete("/api/devices/{device_id}")
+def api_device_revoke(request: Request, device_id: str):
+    if not database.revoke_device(_database_path(), _effective_user_id(request), device_id):
+        raise HTTPException(status_code=404, detail={"code": "device_not_found", "message": "Active device not found."})
+    return JSONResponse({"ok": True, "revoked": device_id})
+
+
+@app.get("/api/playback-sessions")
+def api_playback_sessions(request: Request):
+    return JSONResponse({"sessions": database.list_playback_sessions(_database_path(), _effective_user_id(request))})
+
+
+@app.put("/api/playback-sessions/{device_id}")
+def api_playback_session_update(request: Request, device_id: str, payload: dict = Body(...)):
+    state = payload if isinstance(payload, dict) else {}
+    if len(json.dumps(state, ensure_ascii=False)) > 32768:
+        raise HTTPException(status_code=413, detail={"code": "playback_state_too_large", "message": "Playback state exceeds 32 KB."})
+    track_id = state.get("track_id")
+    if track_id is not None and str(track_id) not in database.accessible_track_sources(_database_path(), _effective_user_id(request)):
+        raise HTTPException(status_code=404, detail={"code": "track_not_found", "message": "Track is not in an authorized library."})
+    if not database.save_playback_session(_database_path(), _effective_user_id(request), device_id, state):
+        raise HTTPException(status_code=404, detail={"code": "device_not_found", "message": "Active device not found."})
+    return JSONResponse({"ok": True, "device_id": device_id})
+
+
+@app.get('/api/library')
+def api_library(request: Request):
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    account = database.get_user_by_id(_database_path(), user_id) or {}
+    # Keep retired downloader records in local backups, but do not expose them
+    # through the active library API.
+    lib.pop("download_jobs", None)
+    lib.pop("_canonical", None)
+    songs = CatalogService.songs(lib)
+    media_manifest = database.accessible_media_manifest(_database_path(), user_id)
+    if isinstance(songs, dict):
+        for vid, data in songs.items():
+            if not isinstance(data, dict):
+                continue
+            media_info = media_manifest.get(str(vid))
+            if media_info:
+                data["content_sha256"] = media_info["sha256"]
+                data["byte_size"] = media_info["byte_size"]
+            filename = str(data.get("filename") or "")
+            if _song_file_exists(str(vid), filename):
+                data["health_status"] = "ok"
+            else:
+                data["health_status"] = "missing_file"
+            artwork_filename = str(data.pop("artwork_filename", "") or "")
+            artwork_mime = str(data.pop("artwork_mime", "") or "")
+            if artwork_filename and artwork_mime.startswith("image/"):
+                data["thumbnail_url"] = f"/library/artwork/{quote(str(vid))}"
+    lib["context"] = {
+        "user_id": user_id,
+        "mode": config.MODE,
+        "role": getattr(request.state, "role", "user"),
+        "username": account.get("username", ""),
     }
-    url = f"https://accounts.google.com/o/oauth2/v2/auth?{urllib.parse.urlencode(params)}"
-    return RedirectResponse(url)
-
-@app.get('/auth/youtube/callback')
-def youtube_callback(request: Request, code: str = None):
-    if not code:
-        return {"error": "Authorization failed"}
-
-    token_url = "https://oauth2.googleapis.com/token"
-    data = {
-        'client_id': config.YOUTUBE_CLIENT_ID,
-        'client_secret': config.YOUTUBE_CLIENT_SECRET,
-        'code': code,
-        'grant_type': 'authorization_code',
-        'redirect_uri': config.YOUTUBE_REDIRECT_URI
-    }
-
-    response = requests.post(token_url, data=data)
-    if response.status_code == 200:
-        tokens = response.json()
-        request.session['youtube_access_token'] = tokens.get('access_token')
-        request.session['youtube_refresh_token'] = tokens.get('refresh_token')
-        return RedirectResponse('/')
-    else:
-        return {"error": "Failed to retrieve token", "details": response.json()}
+    return JSONResponse(lib)
 
 
-@app.post('/convert', response_class=HTMLResponse)
-def convert_playlist(request: Request, playlist_url: str = Form(...)):
-    global latest_matches
-
-    spotify_tracks = spotify_client.get_playlist_tracks(playlist_url)
-    matches = []
-
-    youtube_token = request.session.get('youtube_access_token')
-    for track in spotify_tracks:
-        if youtube_client and youtube_token:
-            youtube_options = youtube_client.search_track(track, youtube_token)
-        elif youtube_client:
-            youtube_options = youtube_client.search_track(track)
-        else:
-            youtube_options = []
-
-        sorted_options = sort_youtube_options(track, youtube_options)
-
-        matches.append(
-            MatchResult(
-                spotify_track=track,
-                youtube_options=sorted_options
-            )
+@app.post("/api/listening-events")
+async def api_sync_listening_events(request: Request):
+    user_id = _effective_user_id(request)
+    values = await _request_values(request)
+    events = values.get("events") if isinstance(values, dict) else None
+    if not isinstance(events, list) or len(events) > 500:
+        _raise_bad_request(request, "invalid_listening_events", "Provide up to 500 listening events.")
+    accepted: list[str] = []
+    rejected: list[str] = []
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        event_id = str(event.get("id") or "")
+        track_id = str(event.get("track_id") or "")
+        if not re.fullmatch(r"[a-fA-F0-9]{32}", event_id) or not VIDEO_ID_RE.fullmatch(track_id):
+            rejected.append(event_id[:64])
+            continue
+        occurred_at = str(event.get("occurred_at") or now_iso())[:40]
+        try:
+            listened_ms = max(0, min(int(event.get("listened_ms") or 0), 86_400_000))
+        except (TypeError, ValueError):
+            listened_ms = 0
+        saved = database.record_listening_event(
+            _database_path(), user_id, track_id, occurred_at, listened_ms, event_id=event_id
         )
-
-    latest_matches = matches
-
-    return templates.TemplateResponse(
-        'review.html',
-        {
-            'request': request,
-            'playlist_url': playlist_url,
-            'matches': matches
-        }
-    )
+        (accepted if saved else rejected).append(event_id)
+    return JSONResponse({"ok": True, "accepted": accepted, "rejected": rejected})
 
 
-@app.post('/create-youtube-playlist', response_class=HTMLResponse)
-async def create_youtube_playlist(request: Request):
-    form_data = await request.form()
-    video_ids = []
-    
-    for key, value in form_data.items():
-        if key.startswith('track_'):
-            video_ids.append(value)
+@app.post("/api/library/import")
+async def api_library_import(request: Request, files: list[UploadFile] = File(...)):
+    user_id = _effective_user_id(request)
+    if not files:
+        raise HTTPException(status_code=400, detail={"code": "import_files_required", "message": "Choose one or more audio files."})
+    allowed_extensions = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".aiff", ".aif", ".wma"}
+    state = database.load_state(_database_path())
+    if state is None:
+        load_library()
+        state = database.load_state(_database_path()) or {}
+    catalog = state.setdefault("catalog", {}).setdefault("songs", {})
+    users = state.setdefault("users", {})
+    user = users.setdefault(user_id, {"username": "owner" if user_id == DEFAULT_USER_ID else user_id, "role": "admin" if user_id == DEFAULT_USER_ID else "user", "playlists": {}, "local_playlists": {}})
+    libraries = state.setdefault("user_libraries", {})
+    membership = set(str(value) for value in libraries.get(user_id, []))
+    user_states = state.setdefault("user_track_states", {}).setdefault(user_id, {})
+    imported = []
+    skipped_duplicates = 0
+    imported_hashes: set[str] = set()
+    total_bytes = 0
+    temp_paths = []
+    uncommitted_media_paths: set[str] = set()
+    try:
+        for upload in files:
+            original_name = os.path.basename((upload.filename or "audio").replace("\\", "/"))
+            extension = os.path.splitext(original_name)[1].lower()
+            if extension not in allowed_extensions:
+                raise HTTPException(status_code=415, detail={"code": "audio_format_unsupported", "message": f"Unsupported audio format: {extension or 'unknown'}"})
+            # Keep staging on the media volume so promotion with os.replace is atomic.
+            temp_path = os.path.join(SONGS_DIR, f".import-{uuid.uuid4().hex}.tmp")
+            temp_paths.append(temp_path)
+            digest = hashlib.sha256()
+            size = 0
+            with open(temp_path, "wb") as destination:
+                while True:
+                    chunk = await upload.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    total_bytes += len(chunk)
+                    if size > 250 * 1024 * 1024 or total_bytes > 1_000 * 1024 * 1024:
+                        raise HTTPException(status_code=413, detail={"code": "import_too_large", "message": "Each file is limited to 250 MB and each import to 1 GB."})
+                    digest.update(chunk)
+                    destination.write(chunk)
+            digest_hex = digest.hexdigest()
+            existing_media = database.get_media_by_sha256(_database_path(), digest_hex)
+            if digest_hex in imported_hashes or database.user_has_media_sha256(_database_path(), user_id, digest_hex):
+                os.remove(temp_path)
+                temp_paths.remove(temp_path)
+                skipped_duplicates += 1
+                continue
+            if existing_media:
+                filename = str(existing_media["storage_key"])
+                managed_path = os.path.abspath(os.path.join(SONGS_DIR, filename))
+                if os.path.commonpath((os.path.abspath(SONGS_DIR), managed_path)) == os.path.abspath(SONGS_DIR) and os.path.isfile(managed_path):
+                    os.remove(temp_path)
+                    temp_paths.remove(temp_path)
+                else:
+                    existing_media = None
+            if not existing_media:
+                filename = f"{digest_hex}{extension}"
+                destination = os.path.join(SONGS_DIR, filename)
+                if os.path.exists(destination):
+                    os.remove(temp_path)
+                else:
+                    os.replace(temp_path, destination)
+                    uncommitted_media_paths.add(destination)
+                temp_paths.remove(temp_path)
 
-    youtube_token = request.session.get('youtube_access_token')
+            title = os.path.splitext(original_name)[0].strip() or "Untitled track"
+            artist = ""
+            album = ""
+            duration_seconds = 0
+            try:
+                from mutagen import File as MutagenFile
+                audio = MutagenFile(os.path.join(SONGS_DIR, filename), easy=True)
+                if not audio:
+                    raise HTTPException(status_code=415, detail={"code": "audio_unreadable", "message": f"Could not read audio file: {original_name}"})
+                tags = audio.tags or {}
+                title = str((tags.get("title") or [title])[0])
+                artist = str((tags.get("artist") or [""])[0])
+                album = str((tags.get("album") or [""])[0])
+                duration_seconds = int(float(getattr(audio.info, "length", 0) or 0))
+            except ImportError:
+                storage_extension = os.path.splitext(filename)[1].lower() or extension
+                title, artist, album, duration_seconds = _fallback_audio_check(os.path.join(SONGS_DIR, filename), storage_extension, title)
+            except HTTPException:
+                raise
+            except Exception as exc:
+                raise HTTPException(status_code=415, detail={"code": "audio_unreadable", "message": f"Could not read audio file: {original_name}"}) from exc
+            artwork_filename = ""
+            artwork_mime = ""
+            artwork = _extract_embedded_artwork(os.path.join(SONGS_DIR, filename))
+            if artwork:
+                artwork_data, artwork_mime = artwork
+                artwork_hash = hashlib.sha256(artwork_data).hexdigest()
+                artwork_extension = {"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp"}[artwork_mime]
+                artwork_directory = os.path.join(SONGS_DIR, ".artwork")
+                os.makedirs(artwork_directory, exist_ok=True)
+                artwork_filename = os.path.join(".artwork", f"{artwork_hash}{artwork_extension}")
+                artwork_path = os.path.join(SONGS_DIR, artwork_filename)
+                if not os.path.exists(artwork_path):
+                    with open(artwork_path, "xb") as artwork_file:
+                        artwork_file.write(artwork_data)
+                    uncommitted_media_paths.add(artwork_path)
+            track_id = uuid.uuid4().hex
+            added_at = now_iso()
+            catalog[track_id] = {
+                "title": title, "artist": artist, "album": album, "filename": filename,
+                "duration_seconds": duration_seconds, "added_at": added_at, "playlists": [],
+                "play_count": 0, "last_played_at": "", "favorite": False,
+                "title_override": None, "original_title": title,
+                "artwork_filename": artwork_filename, "artwork_mime": artwork_mime,
+            }
+            membership.add(track_id)
+            user_states[track_id] = {"favorite": False, "title_override": None, "play_count": 0, "last_played_at": ""}
+            imported.append({"track_id": track_id, "title": title, "artist": artist, "filename": filename, "sha256": digest_hex, "bytes": size})
+            imported_hashes.add(digest_hex)
+        libraries[user_id] = sorted(membership)
+        state["version"] = LIBRARY_SCHEMA_VERSION
+        database.save_state(_database_path(), state, SONGS_DIR, DEFAULT_USER_ID, changed_by=user_id)
+        uncommitted_media_paths.clear()
+    finally:
+        for temp_path in temp_paths:
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
+        for media_path in uncommitted_media_paths:
+            try:
+                os.remove(media_path)
+            except OSError:
+                pass
+        for upload in files:
+            await upload.close()
+    return JSONResponse({"ok": True, "imported_count": len(imported), "skipped_duplicates": skipped_duplicates, "imported": imported})
 
-    if youtube_client and youtube_token:
-        playlist_url = youtube_client.create_playlist('Converted Spotify Playlist', video_ids, youtube_token)
+
+@app.get("/api/library/import-roots")
+def api_library_import_roots(request: Request):
+    _effective_user_id(request)
+    roots = []
+    for configured in getattr(config, "MUSIC_IMPORT_ROOTS", []):
+        root = os.path.realpath(os.path.abspath(configured))
+        if not os.path.isdir(root):
+            continue
+        root_id = hashlib.sha256(os.path.normcase(root).encode("utf-8")).hexdigest()[:16]
+        roots.append({"id": root_id, "name": os.path.basename(root) or root})
+    return JSONResponse({"roots": roots})
+
+
+@app.post("/api/library/import-folders/{root_id}")
+async def api_library_import_folder(root_id: str, request: Request):
+    _effective_user_id(request)
+    roots = []
+    for configured in getattr(config, "MUSIC_IMPORT_ROOTS", []):
+        root = os.path.realpath(os.path.abspath(configured))
+        if os.path.isdir(root):
+            candidate_id = hashlib.sha256(os.path.normcase(root).encode("utf-8")).hexdigest()[:16]
+            roots.append((candidate_id, root))
+    root = next((path for candidate_id, path in roots if candidate_id == root_id), None)
+    if not root:
+        raise HTTPException(status_code=404, detail={"code": "import_root_not_found", "message": "Configured import folder not found."})
+    uploads = []
+    allowed_extensions = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".aiff", ".aif", ".wma"}
+    try:
+        for current, dirs, names in os.walk(root, followlinks=False):
+            dirs[:] = [name for name in dirs if not os.path.islink(os.path.join(current, name))]
+            for name in names:
+                path = os.path.join(current, name)
+                if os.path.islink(path) or not os.path.isfile(path):
+                    continue
+                resolved = os.path.realpath(path)
+                if os.path.commonpath((root, resolved)) != root:
+                    continue
+                if os.path.splitext(name)[1].lower() not in allowed_extensions:
+                    continue
+                uploads.append(UploadFile(filename=name, file=open(resolved, "rb")))
+                if len(uploads) > 5000:
+                    raise HTTPException(status_code=413, detail={"code": "import_folder_too_many_files", "message": "A folder scan is limited to 5,000 files."})
+        if not uploads:
+            return JSONResponse({"ok": True, "imported_count": 0, "skipped_duplicates": 0, "imported": []})
+        return await api_library_import(request, uploads)
+    except Exception:
+        for upload in uploads:
+            if not upload.file.closed:
+                upload.file.close()
+        raise
+
+
+@app.get('/api/health')
+def api_health():
+    has_ffmpeg = shutil.which("ffmpeg") is not None
+    return JSONResponse({
+        "has_ffmpeg": has_ffmpeg,
+        # Backward-compatible alias for older frontend checks.
+        "ffmpeg_found": has_ffmpeg,
+        "library_path": LIBRARY_PATH,
+        "database_path": _database_path(),
+        "songs_dir": SONGS_DIR,
+        "data_root": DATA_ROOT,
+        "media_root": SONGS_DIR,
+        "backup_root": config.BACKUP_ROOT,
+        "temp_root": config.TEMP_ROOT,
+        "mode": config.MODE,
+        "lan_mode": config.LAN_MODE,
+        "token_required": AuthService.token_required(),
+        "account_authentication_required": True,
+        "bind_host": config.APP_BIND_HOST,
+        "port": config.APP_PORT,
+        "range_streaming_enabled": True,
+        "trust_proxy_headers": config.TRUST_PROXY_HEADERS,
+        "enforce_https_in_remote": config.ENFORCE_HTTPS_IN_REMOTE,
+        "api_contract_version": API_CONTRACT_VERSION,
+        "migration_report": LAST_MIGRATION_REPORT,
+    })
+
+
+@app.get('/api/system/info')
+def api_system_info(request: Request):
+    return JSONResponse({
+        "app": "personal-music-platform",
+        "api_contract_version": API_CONTRACT_VERSION,
+        "mode": config.MODE,
+        "bind_host": config.APP_BIND_HOST,
+        "port": config.APP_PORT,
+        "user_id": _effective_user_id(request),
+        "token_required": AuthService.token_required(),
+        "account_authentication_required": True,
+        "paths": {
+            "data_root": DATA_ROOT,
+            "media_root": SONGS_DIR,
+            "backup_root": config.BACKUP_ROOT,
+            "temp_root": config.TEMP_ROOT,
+            "library_path": LIBRARY_PATH,
+            "database_path": _database_path(),
+        },
+        "capabilities": {
+            "range_streaming": True,
+            "schema_version": LIBRARY_SCHEMA_VERSION,
+            "canonical_storage": True,
+            "multi_user_internal_ready": True,
+            "trust_proxy_headers": config.TRUST_PROXY_HEADERS,
+            "enforce_https_in_remote": config.ENFORCE_HTTPS_IN_REMOTE,
+        },
+    })
+
+
+@app.get("/api/contract-version")
+def api_contract_version(request: Request):
+    return JSONResponse({
+        "api_contract_version": API_CONTRACT_VERSION,
+        "schema_version": LIBRARY_SCHEMA_VERSION,
+        "mode": config.MODE,
+        "user_id": _effective_user_id(request),
+        "capabilities": {
+            "range_streaming": True,
+            "canonical_storage": True,
+            "structured_errors": True,
+            "release_gates_endpoint": True,
+            "backup_restore": True,
+            "session_revocation": True,
+        },
+    })
+
+
+@app.get('/api/release-gates')
+def api_release_gates(request: Request):
+    has_ffmpeg = shutil.which("ffmpeg") is not None
+    paths = {
+        "data_root": DATA_ROOT,
+        "media_root": SONGS_DIR,
+        "backup_root": config.BACKUP_ROOT,
+        "temp_root": config.TEMP_ROOT,
+    }
+    path_checks = {k: (os.path.isdir(v) and os.access(v, os.R_OK | os.W_OK)) for k, v in paths.items()}
+    gates = {
+        "storage_roots_ready": all(path_checks.values()),
+        "canonical_schema_enabled": True,
+        "account_authentication_required": True,
+        "range_streaming_enabled": True,
+        "error_contract_enabled": True,
+        "request_id_header_enabled": True,
+        "jobs_alias_compat_enabled": True,
+    }
+    return JSONResponse({
+        "mode": config.MODE,
+        "user_id": _effective_user_id(request),
+        "ffmpeg_available": has_ffmpeg,
+        "paths": paths,
+        "path_checks": path_checks,
+        "gates": gates,
+        "all_gates_green": all(bool(v) for v in gates.values()),
+        "migration_report": LAST_MIGRATION_REPORT,
+    })
+
+
+@app.post("/api/backup")
+def api_backup(request: Request):
+    _require_admin(request)
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    os.makedirs(config.BACKUP_ROOT, exist_ok=True)
+    ts = time.strftime("%Y%m%d_%H%M%S", time.localtime())
+    backup_name = f"library_backup_{ts}.json"
+    backup_path = os.path.join(config.BACKUP_ROOT, backup_name)
+
+    canonical = _legacy_view_to_canonical(lib, user_id)
+    payload = {
+        "meta": {
+            "created_at": now_iso(),
+            "schema_version": LIBRARY_SCHEMA_VERSION,
+            "mode": config.MODE,
+            "user_id": user_id,
+        },
+        "library": canonical,
+    }
+    with open(backup_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+
+    size = os.path.getsize(backup_path)
+    return JSONResponse({
+        "ok": True,
+        "backup_file": backup_name,
+        "backup_path": backup_path,
+        "size_bytes": size,
+        "sha256": _sha256_file(backup_path),
+    })
+
+
+@app.get("/api/backups")
+def api_backups(request: Request):
+    _require_admin(request)
+    items = []
+    for p in sorted(glob.glob(os.path.join(config.BACKUP_ROOT, "library_backup_*.json")), reverse=True):
+        try:
+            stat = os.stat(p)
+            items.append({
+                "file": os.path.basename(p),
+                "path": p,
+                "size_bytes": int(stat.st_size),
+                "modified_at": time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(stat.st_mtime)),
+            })
+        except OSError:
+            continue
+    return JSONResponse(items[:50])
+
+
+@app.post("/api/restore")
+def api_restore(request: Request, payload: dict = Body(...)):
+    _require_admin(request)
+    user_id = _effective_user_id(request)
+    backup_file = str((payload or {}).get("backup_file") or "").strip()
+    if not backup_file:
+        raise HTTPException(status_code=400, detail={"code": "backup_file_required", "message": "Missing backup_file"})
+    if "/" in backup_file or "\\" in backup_file:
+        raise HTTPException(status_code=400, detail={"code": "backup_file_invalid", "message": "Invalid backup file"})
+
+    backup_path = os.path.join(config.BACKUP_ROOT, backup_file)
+    if not os.path.exists(backup_path):
+        raise HTTPException(status_code=404, detail={"code": "backup_not_found", "message": "Backup file not found"})
+
+    try:
+        with open(backup_path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        raise HTTPException(status_code=400, detail={"code": "backup_invalid_json", "message": "Backup JSON is invalid"})
+
+    lib = raw.get("library") if isinstance(raw, dict) else None
+    if not isinstance(lib, dict):
+        raise HTTPException(status_code=400, detail={"code": "backup_invalid_shape", "message": "Backup payload is invalid"})
+
+    view = _canonical_to_legacy_view(lib, user_id)
+    CatalogService.save_user_library(view, user_id)
+    return JSONResponse({
+        "ok": True,
+        "restored_from": backup_file,
+        "sha256": _sha256_file(backup_path),
+    })
+
+
+
+
+
+
+
+
+@app.get('/api/playlists')
+def api_playlists(request: Request):
+    lib = CatalogService.load_user_library(_effective_user_id(request))
+    playlists = []
+
+    for pid, pdata in (lib.get("playlists") or {}).items():
+        if not isinstance(pdata, dict):
+            continue
+        pl_type = str(pdata.get("source") or "").strip() or ("legacy" if str(pid).startswith("legacy:") else "imported")
+        if str(pid).startswith("legacy:"):
+            pl_type = "legacy"
+        elif pl_type in {"spotify", "youtube"}:
+            pl_type = "imported"
+        playlists.append({
+            "type": pl_type,
+            "id": str(pid),
+            "name": str(pdata.get("name") or pid),
+            "count": len(pdata.get("video_ids") or []),
+            "pinned": bool(pdata.get("pinned") or False),
+        })
+
+    for pid, pdata in (lib.get("local_playlists") or {}).items():
+        if not isinstance(pdata, dict):
+            continue
+        playlists.append({
+            "type": "local",
+            "id": str(pid),
+            "name": str(pdata.get("name") or pid),
+            "count": len(pdata.get("video_ids") or []),
+            "pinned": bool(pdata.get("pinned") or False),
+        })
+
+    playlists.sort(key=lambda x: (0 if x.get("pinned") else 1, x["type"], x["name"].lower()))
+    return JSONResponse(playlists)
+
+
+@app.get('/api/songs')
+def api_songs(request: Request):
+    lib = CatalogService.load_user_library(_effective_user_id(request))
+    songs = lib.get("songs") or {}
+    if not isinstance(songs, dict):
+        songs = {}
+
+    items = []
+    for vid, data in songs.items():
+        if not isinstance(data, dict):
+            continue
+        items.append({
+            "video_id": str(vid),
+            "title": str(data.get("title_override") or data.get("title") or vid),
+            "artist": str(data.get("artist") or ""),
+            "album": str(data.get("album") or ""),
+            "thumbnail_url": str(data.get("thumbnail_url") or ""),
+            "filename": str(data.get("filename") or ""),
+            "added_at": str(data.get("added_at") or ""),
+            "playlists": list(data.get("playlists") or []),
+            "play_count": int(data.get("play_count") or 0),
+            "last_played_at": str(data.get("last_played_at") or ""),
+            "duration_seconds": int(data.get("duration_seconds") or 0),
+            "favorite": bool(data.get("favorite") or False),
+        })
+
+    # Newest first; if missing added_at, fall back to empty string (sorts last).
+    items.sort(key=lambda x: x.get("added_at") or "", reverse=True)
+    return JSONResponse(items)
+
+
+@app.patch('/api/playlists/{playlist_type}/{playlist_id}')
+def api_playlist_rename(request: Request, playlist_type: str, playlist_id: str, payload: dict = Body(...)):
+    name = (payload or {}).get("name")
+    pin_value = (payload or {}).get("pinned")
+    has_name = isinstance(name, str) and bool(name.strip())
+    has_pin = isinstance(pin_value, bool)
+    if not has_name and not has_pin:
+        _raise_bad_request(request, "missing_update_fields", "Missing update fields")
+
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    if playlist_type == "local":
+        local = lib.get("local_playlists") or {}
+        pdata = local.get(playlist_id)
+        if not isinstance(pdata, dict):
+            _raise_not_found(request, "playlist_not_found", "Playlist not found", {"playlist_type": playlist_type, "playlist_id": playlist_id})
+        if has_name:
+            pdata["name"] = str(name).strip()
+        if has_pin:
+            pdata["pinned"] = pin_value
+        pdata["updated_at"] = now_iso()
+        CatalogService.save_user_library(lib, user_id)
+        return JSONResponse({"ok": True})
+
+    playlists = lib.get("playlists") or {}
+    pdata = playlists.get(playlist_id)
+    if not isinstance(pdata, dict):
+        _raise_not_found(request, "playlist_not_found", "Playlist not found", {"playlist_type": playlist_type, "playlist_id": playlist_id})
+    if has_name:
+        pdata["name"] = str(name).strip()
+    if has_pin:
+        pdata["pinned"] = pin_value
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"ok": True})
+
+
+@app.delete('/api/playlists/{playlist_type}/{playlist_id}')
+def api_playlist_delete(request: Request, playlist_type: str, playlist_id: str):
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+
+    if playlist_type == "local":
+        collection = lib.get("local_playlists") or {}
     else:
-        playlist_url = 'https://www.youtube.com/'
+        collection = lib.get("playlists") or {}
 
-    return templates.TemplateResponse(
-        'success.html',
-        {
-            'request': request,
-            'playlist_url': playlist_url
-        }
-    )
+    if playlist_id not in collection:
+        _raise_not_found(request, "playlist_not_found", "Playlist not found", {"playlist_type": playlist_type, "playlist_id": playlist_id})
+
+    pdata = collection.get(playlist_id)
+    deleted_playlist_video_ids = []
+    if isinstance(pdata, dict):
+        deleted_playlist_video_ids = [v for v in (pdata.get("video_ids") or []) if isinstance(v, str)]
+
+    del collection[playlist_id]
+
+    removed_song_refs = 0
+    songs = lib.get("songs") or {}
+    if isinstance(songs, dict):
+        for data in songs.values():
+            if not isinstance(data, dict):
+                continue
+            refs = list(data.get("playlists") or [])
+            if playlist_id in refs:
+                data["playlists"] = [p for p in refs if p != playlist_id]
+                removed_song_refs += len(refs) - len(data["playlists"])
+
+    referenced_after = set()
+    for pdata in (lib.get("playlists") or {}).values():
+        if not isinstance(pdata, dict):
+            continue
+        referenced_after.update(v for v in (pdata.get("video_ids") or []) if isinstance(v, str))
+    for pdata in (lib.get("local_playlists") or {}).values():
+        if not isinstance(pdata, dict):
+            continue
+        referenced_after.update(v for v in (pdata.get("video_ids") or []) if isinstance(v, str))
+
+    deleted_songs = 0
+    deleted_files = 0
+    missing_files = 0
+    if isinstance(songs, dict):
+        for vid in sorted(set(deleted_playlist_video_ids)):
+            if vid in referenced_after:
+                continue
+            if vid in songs:
+                del songs[vid]
+                deleted_songs += 1
+            # Playlist cleanup removes the orphaned personal library entry;
+            # permanent audio deletion is a separate administrator action.
 
 
-@app.post('/download', response_class=HTMLResponse)
-async def download_videos(request: Request):
-    form_data = await request.form()
-    video_ids = []
-    
-    for key, value in form_data.items():
-        if key.startswith('track_'):
-            video_ids.append(value)
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({
+        "ok": True,
+        "removed_playlist": 1,
+        "removed_song_refs": removed_song_refs,
+        "deleted_songs": deleted_songs,
+        "deleted_files": deleted_files,
+        "missing_files": missing_files,
+    })
 
-    if youtube_client:
-        # Pass a default or dynamic playlist name. For now, hardcoded as 'Converted Spotify Playlist'
-        result = youtube_client.download_tracks(video_ids, 'Converted Spotify Playlist')
+
+@app.patch('/api/songs/{video_id}')
+def api_song_patch(request: Request, video_id: str, payload: dict = Body(...)):
+    if not VIDEO_ID_RE.match(video_id):
+        _raise_bad_request(request, "invalid_video_id", "Invalid video id", {"video_id": video_id})
+
+    override = (payload or {}).get("title_override")
+    if override is not None and not isinstance(override, str):
+        _raise_bad_request(request, "invalid_title_override", "title_override must be string or null")
+
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    songs = lib.get("songs") or {}
+    if not isinstance(songs, dict) or video_id not in songs or not isinstance(songs[video_id], dict):
+        _raise_not_found(request, "song_not_found", "Song not found", {"video_id": video_id})
+
+    if override is None or override.strip() == "":
+        songs[video_id]["title_override"] = None
     else:
-        result = {'downloaded': 0, 'skipped': 0}
+        songs[video_id]["title_override"] = override.strip()
+        songs[video_id].setdefault("original_title", songs[video_id].get("title") or video_id)
 
-    return templates.TemplateResponse(
-        'download_success.html',
-        {
-            'request': request,
-            'downloaded': result['downloaded'],
-            'skipped': result['skipped']
-        }
-    )
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"ok": True})
+
+
+@app.patch('/api/songs/{video_id}/favorite')
+def api_song_favorite(request: Request, video_id: str, payload: dict = Body(...)):
+    if not VIDEO_ID_RE.match(video_id):
+        _raise_bad_request(request, "invalid_video_id", "Invalid video id", {"video_id": video_id})
+
+    value = (payload or {}).get("favorite")
+    if not isinstance(value, bool):
+        _raise_bad_request(request, "invalid_favorite_value", "favorite must be boolean")
+
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    songs = lib.get("songs") or {}
+    if not isinstance(songs, dict) or video_id not in songs or not isinstance(songs[video_id], dict):
+        _raise_not_found(request, "song_not_found", "Song not found", {"video_id": video_id})
+
+    songs[video_id]["favorite"] = value
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"ok": True, "favorite": value})
+
+
+
+
+@app.post('/api/playlists/{playlist_type}/{playlist_id}/remove-tracks')
+def api_playlist_remove_tracks(request: Request, playlist_type: str, playlist_id: str, payload: dict = Body(...)):
+    video_ids = (payload or {}).get("video_ids") or []
+    if not isinstance(video_ids, list):
+        _raise_bad_request(request, "invalid_video_ids", "video_ids must be a list")
+
+    remove = set([v for v in video_ids if isinstance(v, str)])
+    if not remove:
+        return JSONResponse({"ok": True, "removed": 0})
+
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    if playlist_type == "local":
+        local = lib.get("local_playlists") or {}
+        pdata = local.get(playlist_id)
+        if not isinstance(pdata, dict):
+            _raise_not_found(request, "playlist_not_found", "Playlist not found", {"playlist_type": playlist_type, "playlist_id": playlist_id})
+        current = list(pdata.get("video_ids") or [])
+        pdata["video_ids"] = [v for v in current if v not in remove]
+        pdata["updated_at"] = now_iso()
+        CatalogService.save_user_library(lib, user_id)
+        return JSONResponse({"ok": True, "removed": len(current) - len(pdata["video_ids"])})
+
+    playlists = lib.get("playlists") or {}
+    pdata = playlists.get(playlist_id)
+    if not isinstance(pdata, dict):
+        _raise_not_found(request, "playlist_not_found", "Playlist not found", {"playlist_type": playlist_type, "playlist_id": playlist_id})
+    current = list(pdata.get("video_ids") or [])
+    pdata["video_ids"] = [v for v in current if v not in remove]
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"ok": True, "removed": len(current) - len(pdata["video_ids"])})
+
+
+@app.post('/api/songs/remove')
+def api_songs_remove(request: Request, payload: dict = Body(...)):
+    video_ids = (payload or {}).get("video_ids") or []
+    mode = str((payload or {}).get("mode") or "library_only")
+    if mode not in ("library_only", "delete_files"):
+        _raise_bad_request(request, "invalid_remove_mode", "Invalid mode", {"mode": mode})
+    user_id = _effective_user_id(request)
+    if mode == "delete_files" and getattr(request.state, "role", "") != "admin":
+        raise HTTPException(status_code=403, detail={"code": "admin_required", "message": "Only administrators can permanently delete audio files."})
+    if not isinstance(video_ids, list):
+        _raise_bad_request(request, "invalid_video_ids", "video_ids must be a list")
+
+    # Legacy library identifiers may predate provider-shaped IDs. They are
+    # never used as filesystem paths; physical paths come from the DB manifest.
+    vids = list(dict.fromkeys(v for v in video_ids if isinstance(v, str)))
+    if not vids:
+        return JSONResponse({"ok": True, "removed": 0, "deleted_files": 0, "missing_files": 0})
+
+    lib = CatalogService.load_user_library(user_id)
+    songs = lib.get("songs") or {}
+    if not isinstance(songs, dict):
+        songs = {}
+        lib["songs"] = songs
+
+    removed = 0
+    for vid in vids:
+        if vid in songs:
+            del songs[vid]
+            removed += 1
+
+    # Remove from all imported and local playlists.
+    for pid, pdata in (lib.get("playlists") or {}).items():
+        if not isinstance(pdata, dict):
+            continue
+        cur = list(pdata.get("video_ids") or [])
+        pdata["video_ids"] = [v for v in cur if v not in vids]
+
+    for pid, pdata in (lib.get("local_playlists") or {}).items():
+        if not isinstance(pdata, dict):
+            continue
+        cur = list(pdata.get("video_ids") or [])
+        pdata["video_ids"] = [v for v in cur if v not in vids]
+        pdata["updated_at"] = now_iso()
+
+    CatalogService.save_user_library(lib, user_id)
+    deleted_files = 0
+    missing_files = 0
+    if mode == "delete_files":
+        for vid in vids:
+            storage_key = database.release_unreferenced_media(_database_path(), vid)
+            if not storage_key:
+                continue
+            path = os.path.abspath(os.path.join(SONGS_DIR, storage_key))
+            root = os.path.abspath(SONGS_DIR)
+            if os.path.commonpath((root, path)) != root:
+                continue
+            try:
+                if os.path.isfile(path):
+                    os.remove(path)
+                    deleted_files += 1
+                else:
+                    missing_files += 1
+            except OSError:
+                missing_files += 1
+    return JSONResponse({"ok": True, "removed": removed, "deleted_files": deleted_files, "missing_files": missing_files})
+
+
+@app.post('/api/songs/{video_id}/clean-title')
+def api_song_clean_title(request: Request, video_id: str, payload: dict = Body(...)):
+    if not VIDEO_ID_RE.match(video_id):
+        _raise_bad_request(request, "invalid_video_id", "Invalid video id", {"video_id": video_id})
+
+    mode = str((payload or {}).get("mode") or "both")
+    if mode not in ("strip_brackets", "shorten", "both"):
+        _raise_bad_request(request, "invalid_clean_mode", "Invalid mode", {"mode": mode})
+
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    songs = lib.get("songs") or {}
+    if not isinstance(songs, dict) or video_id not in songs or not isinstance(songs[video_id], dict):
+        _raise_not_found(request, "song_not_found", "Song not found", {"video_id": video_id})
+
+    base = songs[video_id].get("title_override") or songs[video_id].get("title") or video_id
+    cleaned = _clean_title(str(base), mode)
+    songs[video_id]["title_override"] = cleaned if cleaned else None
+    songs[video_id].setdefault("original_title", songs[video_id].get("title") or video_id)
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"ok": True, "title_override": songs[video_id]["title_override"]})
+
+
+@app.post('/api/songs/{video_id}/played')
+def api_song_played(request: Request, video_id: str):
+    if not VIDEO_ID_RE.match(video_id):
+        _raise_bad_request(request, "invalid_video_id", "Invalid video id", {"video_id": video_id})
+
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    songs = lib.get("songs") or {}
+    if not isinstance(songs, dict) or video_id not in songs or not isinstance(songs[video_id], dict):
+        _raise_not_found(request, "song_not_found", "Song not found", {"video_id": video_id})
+
+    songs[video_id]["play_count"] = int(songs[video_id].get("play_count") or 0) + 1
+    songs[video_id]["last_played_at"] = now_iso()
+    CatalogService.save_user_library(lib, user_id)
+    database.record_listening_event(_database_path(), user_id, video_id, songs[video_id]["last_played_at"])
+    return JSONResponse({"ok": True})
+
+
+@app.get('/api/stats')
+def api_stats(request: Request):
+    lib = CatalogService.load_user_library(_effective_user_id(request))
+    songs = lib.get("songs") or {}
+    if not isinstance(songs, dict):
+        songs = {}
+
+    total_songs = 0
+    total_duration = 0
+    total_plays = 0
+    favorite_songs = 0
+
+    top_songs = []
+    artist_counts = {}
+
+    for vid, data in songs.items():
+        if not isinstance(data, dict):
+            continue
+        total_songs += 1
+        pc = int(data.get("play_count") or 0)
+        ds = int(data.get("duration_seconds") or 0)
+        total_duration += max(0, ds)
+        total_plays += max(0, pc)
+        if bool(data.get("favorite") or False):
+            favorite_songs += 1
+
+        title = str(data.get("title_override") or data.get("title") or vid)
+        top_songs.append({
+            "video_id": str(vid),
+            "title": title,
+            "play_count": pc,
+        })
+
+        artist = str(data.get("artist") or "").strip()
+        if not artist:
+            # Fallback heuristic: "Artist - Song" => Artist
+            artist = "Unknown"
+            if " - " in title:
+                artist = title.split(" - ", 1)[0].strip() or "Unknown"
+        artist_counts[artist] = artist_counts.get(artist, 0) + pc
+
+    top_songs.sort(key=lambda x: x["play_count"], reverse=True)
+    top_songs = top_songs[:10]
+
+    top_artists = [{"artist": k, "play_count": v} for k, v in artist_counts.items()]
+    top_artists.sort(key=lambda x: (x["play_count"], x["artist"]), reverse=True)
+    top_artists = top_artists[:10]
+
+    return JSONResponse({
+        "total_songs": total_songs,
+        "total_duration_seconds": total_duration,
+        "total_plays": total_plays,
+        "favorite_songs": favorite_songs,
+        "top_songs": top_songs,
+        "top_artists": top_artists,
+    })
+
+
+@app.get('/api/playlist/{playlist_type}/{playlist_id}')
+def api_playlist(request: Request, playlist_type: str, playlist_id: str):
+    lib = CatalogService.load_user_library(_effective_user_id(request))
+
+    if playlist_type == "local":
+        pdata = UserLibraryService.playlists(lib, local=True).get(playlist_id)
+        if not isinstance(pdata, dict):
+            raise HTTPException(status_code=404, detail="Playlist not found")
+        video_ids = list(pdata.get("video_ids") or [])
+        name = str(pdata.get("name") or playlist_id)
+    else:
+        pdata = UserLibraryService.playlists(lib, local=False).get(playlist_id)
+        if not isinstance(pdata, dict):
+            raise HTTPException(status_code=404, detail="Playlist not found")
+        video_ids = list(pdata.get("video_ids") or [])
+        name = str(pdata.get("name") or playlist_id)
+
+    songs = CatalogService.songs(lib)
+    tracks = []
+    for vid in video_ids:
+        s = songs.get(vid) if isinstance(songs, dict) else None
+        if isinstance(s, dict):
+            tracks.append({
+                "video_id": vid,
+                "title": s.get("title_override") or s.get("title") or vid,
+                "artist": s.get("artist") or "",
+                "album": s.get("album") or "",
+                "thumbnail_url": s.get("thumbnail_url") or "",
+                "duration_seconds": int(s.get("duration_seconds") or 0),
+                "filename": s.get("filename") or f"{vid}.mp3",
+                "favorite": bool(s.get("favorite") or False),
+            })
+        else:
+            tracks.append({
+                "video_id": vid,
+                "title": vid,
+                "artist": "",
+                "album": "",
+                "thumbnail_url": "",
+                "duration_seconds": 0,
+                "filename": f"{vid}.mp3",
+                "favorite": False,
+            })
+
+    return JSONResponse({
+        "type": playlist_type,
+        "id": playlist_id,
+        "name": name,
+        "video_ids": video_ids,
+        "tracks": tracks,
+    })
+
+
+class StreamingService:
+    @staticmethod
+    def resolve_song_path_for_user(user_id: str, video_id: str) -> tuple[str | None, str | None]:
+        lib = CatalogService.load_user_library(user_id)
+        songs = lib.get("songs") or {}
+        filename = None
+        reason = None
+        if isinstance(songs, dict):
+            entry = songs.get(video_id)
+            if isinstance(entry, dict):
+                filename = entry.get("filename")
+
+        path = os.path.abspath(os.path.join(SONGS_DIR, filename)) if filename else None
+        root = os.path.abspath(SONGS_DIR)
+        if path and os.path.commonpath((root, path)) == root and os.path.isfile(path):
+            return path, None
+        reason = "file_not_found"
+        return None, reason
+
+    @staticmethod
+    def parse_range(range_header: str | None, file_size: int) -> tuple[int, int] | None:
+        if not range_header:
+            return None
+        m = re.match(r"bytes=(\d*)-(\d*)$", range_header.strip())
+        if not m:
+            raise HTTPException(status_code=416, detail={"code": "range_invalid", "message": "Invalid range header"})
+        start_s, end_s = m.group(1), m.group(2)
+        if not start_s and not end_s:
+            raise HTTPException(status_code=416, detail={"code": "range_invalid", "message": "Invalid range bounds"})
+
+        if start_s:
+            start = int(start_s)
+            end = int(end_s) if end_s else file_size - 1
+        else:
+            # suffix range: bytes=-N
+            suffix = int(end_s)
+            if suffix <= 0:
+                raise HTTPException(status_code=416, detail={"code": "range_invalid", "message": "Invalid suffix range"})
+            start = max(0, file_size - suffix)
+            end = file_size - 1
+        if start < 0 or end < start or start >= file_size:
+            raise HTTPException(status_code=416, detail={"code": "range_invalid", "message": "Requested range not satisfiable"})
+        end = min(end, file_size - 1)
+        return start, end
+
+
+@app.get('/library/song/{video_id}')
+def library_song(video_id: str, request: Request):
+    if not VIDEO_ID_RE.match(video_id):
+        _raise_bad_request(request, "invalid_video_id", "Invalid video id", {"video_id": video_id})
+
+    user_id = getattr(request.state, "user_id", DEFAULT_USER_ID) or DEFAULT_USER_ID
+    path, reason = StreamingService.resolve_song_path_for_user(user_id, video_id)
+    if not path:
+        raise HTTPException(status_code=404, detail={"code": reason or "song_not_found", "message": "Song not found", "video_id": video_id})
+
+    filename = os.path.basename(path)
+    media_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
+    file_size = os.path.getsize(path)
+    byte_range = StreamingService.parse_range(request.headers.get("range"), file_size)
+    headers = {"Accept-Ranges": "bytes"}
+    if byte_range is None:
+        return FileResponse(path, media_type=media_type, filename=filename, headers=headers)
+
+    start, end = byte_range
+    chunk_size = (end - start) + 1
+    headers.update({
+        "Content-Range": f"bytes {start}-{end}/{file_size}",
+        "Content-Length": str(chunk_size),
+    })
+
+    def iter_file():
+        with open(path, "rb") as f:
+            f.seek(start)
+            remaining = chunk_size
+            while remaining > 0:
+                data = f.read(min(64 * 1024, remaining))
+                if not data:
+                    break
+                remaining -= len(data)
+                yield data
+
+    return StreamingResponse(iter_file(), status_code=206, media_type=media_type, headers=headers)
+
+
+@app.get('/library/artwork/{video_id}')
+def library_artwork(video_id: str, request: Request):
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    song = (lib.get("songs") or {}).get(video_id)
+    if not isinstance(song, dict):
+        raise HTTPException(status_code=404, detail={"code": "artwork_not_found", "message": "Artwork not found."})
+    artwork_filename = str(song.get("artwork_filename") or "")
+    mime_type = str(song.get("artwork_mime") or "")
+    if not artwork_filename or mime_type not in {"image/jpeg", "image/png", "image/gif", "image/webp"}:
+        raise HTTPException(status_code=404, detail={"code": "artwork_not_found", "message": "Artwork not found."})
+    path = os.path.abspath(os.path.join(SONGS_DIR, artwork_filename))
+    artwork_root = os.path.abspath(os.path.join(SONGS_DIR, ".artwork"))
+    if os.path.commonpath((artwork_root, path)) != artwork_root or not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail={"code": "artwork_not_found", "message": "Artwork not found."})
+    return FileResponse(path, media_type=mime_type, headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+
+@app.post('/api/local-playlists')
+def api_local_playlist_create(request: Request, payload: dict = Body(...)):
+    name = str((payload or {}).get("name") or "").strip()
+    if not name:
+        _raise_bad_request(request, "missing_name", "Missing name")
+
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    local = lib.setdefault("local_playlists", {})
+
+    pid = f"lp_{uuid.uuid4().hex[:10]}"
+    local[pid] = {
+        "name": name,
+        "video_ids": [],
+        "created_at": now_iso(),
+        "updated_at": now_iso(),
+    }
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"id": pid})
+
+
+@app.patch('/api/local-playlists/{playlist_id}')
+def api_local_playlist_rename(request: Request, playlist_id: str, payload: dict = Body(...)):
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    local = lib.get("local_playlists") or {}
+    pdata = local.get(playlist_id)
+    if not isinstance(pdata, dict):
+        _raise_not_found(request, "playlist_not_found", "Playlist not found", {"playlist_type": "local", "playlist_id": playlist_id})
+
+    name = str((payload or {}).get("name") or "").strip()
+    if not name:
+        _raise_bad_request(request, "missing_name", "Missing name")
+
+    pdata["name"] = name
+    pdata["updated_at"] = now_iso()
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"ok": True})
+
+
+@app.delete('/api/local-playlists/{playlist_id}')
+def api_local_playlist_delete(request: Request, playlist_id: str):
+    return api_playlist_delete(request, "local", playlist_id)
+
+
+@app.post('/api/local-playlists/{playlist_id}/tracks')
+def api_local_playlist_add_tracks(request: Request, playlist_id: str, payload: dict = Body(...)):
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    local = lib.get("local_playlists") or {}
+    pdata = local.get(playlist_id)
+    if not isinstance(pdata, dict):
+        _raise_not_found(request, "playlist_not_found", "Playlist not found", {"playlist_type": "local", "playlist_id": playlist_id})
+
+    video_ids = (payload or {}).get("video_ids") or []
+    if not isinstance(video_ids, list):
+        _raise_bad_request(request, "invalid_video_ids", "video_ids must be a list")
+
+    known = set((lib.get("songs") or {}).keys())
+    for vid in video_ids:
+        if not isinstance(vid, str):
+            continue
+        if vid not in known:
+            continue
+        if vid not in pdata.get("video_ids", []):
+            pdata.setdefault("video_ids", []).append(vid)
+
+    pdata["updated_at"] = now_iso()
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"ok": True})
+
+
+@app.delete('/api/local-playlists/{playlist_id}/tracks')
+def api_local_playlist_remove_tracks(request: Request, playlist_id: str, payload: dict = Body(...)):
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    local = lib.get("local_playlists") or {}
+    pdata = local.get(playlist_id)
+    if not isinstance(pdata, dict):
+        _raise_not_found(request, "playlist_not_found", "Playlist not found", {"playlist_type": "local", "playlist_id": playlist_id})
+
+    video_ids = (payload or {}).get("video_ids") or []
+    if not isinstance(video_ids, list):
+        _raise_bad_request(request, "invalid_video_ids", "video_ids must be a list")
+
+    current = list(pdata.get("video_ids") or [])
+    remove = set([v for v in video_ids if isinstance(v, str)])
+    pdata["video_ids"] = [v for v in current if v not in remove]
+    pdata["updated_at"] = now_iso()
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"ok": True})
+
+
+@app.post('/api/local-playlists/{playlist_id}/reorder')
+def api_local_playlist_reorder(request: Request, playlist_id: str, payload: dict = Body(...)):
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    local = lib.get("local_playlists") or {}
+    pdata = local.get(playlist_id)
+    if not isinstance(pdata, dict):
+        _raise_not_found(request, "playlist_not_found", "Playlist not found", {"playlist_type": "local", "playlist_id": playlist_id})
+
+    video_ids = (payload or {}).get("video_ids") or []
+    if not isinstance(video_ids, list):
+        _raise_bad_request(request, "invalid_video_ids", "video_ids must be a list")
+
+    current = list(pdata.get("video_ids") or [])
+    if sorted(current) != sorted([v for v in video_ids if isinstance(v, str)]):
+        _raise_bad_request(request, "invalid_video_order", "video_ids must be a permutation of current playlist")
+
+    pdata["video_ids"] = [str(v) for v in video_ids]
+    pdata["updated_at"] = now_iso()
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"ok": True})

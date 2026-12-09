@@ -1,0 +1,120 @@
+import os
+import tempfile
+import unittest
+
+from test_support import AuthenticatedTestClient
+
+import main
+
+
+class StatsAndRenameTests(unittest.TestCase):
+    def setUp(self):
+        # Isolate library.json for each test.
+        self._orig_library_path = main.LIBRARY_PATH
+        self._orig_songs_dir = main.SONGS_DIR
+        self.tmp = tempfile.TemporaryDirectory()
+        main.LIBRARY_PATH = os.path.join(self.tmp.name, "library.json")
+        main.SONGS_DIR = os.path.join(self.tmp.name, "songs")
+        os.makedirs(main.SONGS_DIR, exist_ok=True)
+
+        self.client = AuthenticatedTestClient(main.app)
+
+    def tearDown(self):
+        main.LIBRARY_PATH = self._orig_library_path
+        main.SONGS_DIR = self._orig_songs_dir
+        self.tmp.cleanup()
+
+    def _write_lib(self, lib: dict):
+        with open(main.LIBRARY_PATH, "w", encoding="utf-8") as f:
+            import json
+            json.dump(lib, f, indent=2)
+
+    def test_playlist_rename_local_and_imported(self):
+        lib = {
+            "songs": {
+                "abcDEF_1": {"title": "Artist A - Song A", "filename": "abcDEF_1.webm", "play_count": 0},
+            },
+            "playlists": {
+                "pl_spotify": {"name": "Old Imported", "video_ids": ["abcDEF_1"], "source": "spotify"},
+            },
+            "local_playlists": {
+                "lp_123": {"name": "Old Local", "video_ids": [], "created_at": "x", "updated_at": "x"},
+            },
+        }
+        self._write_lib(lib)
+
+        r1 = self.client.patch("/api/playlists/local/lp_123", json={"name": "New Local"})
+        self.assertEqual(r1.status_code, 200)
+        r2 = self.client.patch("/api/playlists/imported/pl_spotify", json={"name": "New Imported"})
+        self.assertEqual(r2.status_code, 200)
+
+        after = self.client.get("/api/library").json()
+        self.assertEqual(after["local_playlists"]["lp_123"]["name"], "New Local")
+        self.assertEqual(after["playlists"]["pl_spotify"]["name"], "New Imported")
+
+    def test_song_rename_and_clean_title(self):
+        lib = {
+            "songs": {
+                "abcDEF_1": {"title": "Artist A - Song A [Official Video]", "filename": "abcDEF_1.webm", "play_count": 0},
+            },
+            "playlists": {},
+            "local_playlists": {},
+        }
+        self._write_lib(lib)
+
+        r = self.client.patch("/api/songs/abcDEF_1", json={"title_override": "Custom Title"})
+        self.assertEqual(r.status_code, 200)
+        after = self.client.get("/api/songs").json()
+        self.assertEqual(after[0]["title"], "Custom Title")
+
+        r2 = self.client.post("/api/songs/abcDEF_1/clean-title", json={"mode": "both"})
+        self.assertEqual(r2.status_code, 200)
+        after2 = self.client.get("/api/library").json()
+        self.assertTrue("title_override" in after2["songs"]["abcDEF_1"])
+
+    def test_stats_aggregation(self):
+        lib = {
+            "songs": {
+                "v1": {"title": "Artist A - Song 1", "filename": "v1.webm", "play_count": 5, "duration_seconds": 60},
+                "v2": {"title": "Artist A - Song 2", "filename": "v2.webm", "play_count": 2, "duration_seconds": 120},
+                "v3": {"title": "Artist B - Song 3", "filename": "v3.webm", "play_count": 7, "duration_seconds": 30, "favorite": True},
+            },
+            "playlists": {},
+            "local_playlists": {},
+        }
+        self._write_lib(lib)
+
+        stats = self.client.get("/api/stats").json()
+        self.assertEqual(stats["total_songs"], 3)
+        self.assertEqual(stats["total_plays"], 14)
+        self.assertEqual(stats["total_duration_seconds"], 210)
+        self.assertEqual(stats["favorite_songs"], 1)
+        self.assertEqual(stats["top_songs"][0]["video_id"], "v3")
+        self.assertEqual(stats["top_artists"][0]["artist"], "Artist B")
+
+    def test_song_favorite_default_and_patch(self):
+        lib = {
+            "songs": {
+                "abcDEF_1": {"title": "Artist A - Song A", "filename": "abcDEF_1.webm", "play_count": 0},
+            },
+            "playlists": {},
+            "local_playlists": {},
+        }
+        self._write_lib(lib)
+
+        before = self.client.get("/api/library").json()
+        self.assertEqual(before["songs"]["abcDEF_1"]["favorite"], False)
+
+        r1 = self.client.patch("/api/songs/abcDEF_1/favorite", json={"favorite": True})
+        self.assertEqual(r1.status_code, 200)
+        after1 = self.client.get("/api/library").json()
+        self.assertEqual(after1["songs"]["abcDEF_1"]["favorite"], True)
+
+        r2 = self.client.patch("/api/songs/abcDEF_1/favorite", json={"favorite": False})
+        self.assertEqual(r2.status_code, 200)
+        after2 = self.client.get("/api/library").json()
+        self.assertEqual(after2["songs"]["abcDEF_1"]["favorite"], False)
+
+
+if __name__ == "__main__":
+    unittest.main()

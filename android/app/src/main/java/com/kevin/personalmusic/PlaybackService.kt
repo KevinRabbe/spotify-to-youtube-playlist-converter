@@ -1,0 +1,170 @@
+package com.kevin.personalmusic
+
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionResult
+import android.util.Log
+import android.os.SystemClock
+import java.time.Instant
+import java.util.UUID
+
+@UnstableApi
+class PlaybackService : MediaSessionService() {
+    private var session: MediaSession? = null
+    private var player: ExoPlayer? = null
+    private lateinit var offlineStore: OfflineStore
+    private lateinit var api: ServerApi
+    private var listeningTrackId = ""
+    private var listeningLocally = false
+    private var listeningMs = 0L
+    private var segmentStartedAt = 0L
+    private var listeningEventId = ""
+    private var listeningOccurredAt = ""
+
+    override fun onCreate() {
+        super.onCreate()
+        Log.i(TAG, "service created")
+        api = ServerApi(applicationContext)
+        offlineStore = OfflineStore(applicationContext)
+        val httpFactory = DefaultHttpDataSource.Factory().setUserAgent("PersonalMusicAndroid/0.1.0")
+        val defaultDataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
+        val dataSourceFactory = ResolvingDataSource.Factory(defaultDataSourceFactory) { dataSpec ->
+            dataSpec.withRequestHeaders(api.mediaRequestHeadersFor(dataSpec.uri.toString()))
+        }
+        val exoPlayer = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .build()
+            .apply {
+                setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+                setHandleAudioBecomingNoisy(true)
+            }
+        player = exoPlayer
+        exoPlayer.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                val trackId = exoPlayer.currentMediaItem?.mediaId.orEmpty()
+                Log.e("PersonalMusicPlayback", "Playback failed for track $trackId (${error.errorCodeName})", error)
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                Log.i(TAG, "media transition reason=$reason index=${exoPlayer.currentMediaItemIndex} count=${exoPlayer.mediaItemCount} playing=${exoPlayer.isPlaying} local=${mediaItem?.localConfiguration?.uri?.scheme == "file"}")
+                captureListeningSegment()
+                flushOfflineListeningEvent()
+                beginListeningTrack(mediaItem)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                Log.i(TAG, "playback state=${playbackStateName(playbackState)} index=${exoPlayer.currentMediaItemIndex} count=${exoPlayer.mediaItemCount} playWhenReady=${exoPlayer.playWhenReady} playing=${exoPlayer.isPlaying}")
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                Log.i(TAG, "playWhenReady=$playWhenReady reason=$reason state=${playbackStateName(exoPlayer.playbackState)} index=${exoPlayer.currentMediaItemIndex} count=${exoPlayer.mediaItemCount}")
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    if (listeningTrackId.isBlank()) beginListeningTrack(player?.currentMediaItem)
+                    if (listeningLocally && segmentStartedAt == 0L) segmentStartedAt = SystemClock.elapsedRealtime()
+                } else {
+                    captureListeningSegment()
+                    saveOfflineListeningEvent()
+                }
+            }
+        })
+        session = MediaSession.Builder(this, exoPlayer)
+            .setCallback(object : MediaSession.Callback {
+                @Deprecated("Diagnostic trace for incoming media-session commands")
+                override fun onPlayerCommandRequest(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    playerCommand: Int
+                ): Int {
+                    Log.i(TAG, "session command=$playerCommand controller=${controller.packageName} index=${exoPlayer.currentMediaItemIndex} count=${exoPlayer.mediaItemCount} hasNext=${exoPlayer.hasNextMediaItem()} state=${playbackStateName(exoPlayer.playbackState)} playing=${exoPlayer.isPlaying}")
+                    return SessionResult.RESULT_SUCCESS
+                }
+            })
+            .build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    override fun onDestroy() {
+        Log.i(TAG, "service destroying index=${player?.currentMediaItemIndex} count=${player?.mediaItemCount} state=${player?.let { playbackStateName(it.playbackState) }} playing=${player?.isPlaying}")
+        captureListeningSegment()
+        flushOfflineListeningEvent()
+        session?.release()
+        session = null
+        player?.release()
+        player = null
+        super.onDestroy()
+    }
+
+    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+        Log.i(TAG, "task removed index=${player?.currentMediaItemIndex} count=${player?.mediaItemCount} state=${player?.let { playbackStateName(it.playbackState) }} playing=${player?.isPlaying}")
+        super.onTaskRemoved(rootIntent)
+    }
+
+    private fun beginListeningTrack(mediaItem: MediaItem?) {
+        listeningTrackId = mediaItem?.mediaId.orEmpty()
+        listeningLocally = mediaItem?.localConfiguration?.uri?.scheme == "file"
+        listeningMs = 0L
+        listeningEventId = UUID.randomUUID().toString().replace("-", "")
+        listeningOccurredAt = Instant.now().toString()
+        segmentStartedAt = if (listeningLocally && player?.isPlaying == true) SystemClock.elapsedRealtime() else 0L
+    }
+
+    private fun captureListeningSegment() {
+        if (segmentStartedAt != 0L) {
+            listeningMs += (SystemClock.elapsedRealtime() - segmentStartedAt).coerceAtLeast(0L)
+            segmentStartedAt = 0L
+        }
+    }
+
+    private fun flushOfflineListeningEvent() = saveOfflineListeningEvent()
+
+    private fun saveOfflineListeningEvent() {
+        if (listeningLocally && listeningTrackId.isNotBlank() && listeningEventId.isNotBlank()) {
+            offlineStore.queueListeningEvent(
+                api.savedAccountId(), listeningTrackId, listeningEventId, listeningMs, listeningOccurredAt
+            )
+        }
+    }
+
+    companion object {
+        private const val TAG = "PersonalMusicPlayback"
+
+        private fun playbackStateName(state: Int): String = when (state) {
+            Player.STATE_IDLE -> "idle"
+            Player.STATE_BUFFERING -> "buffering"
+            Player.STATE_READY -> "ready"
+            Player.STATE_ENDED -> "ended"
+            else -> "unknown($state)"
+        }
+
+        fun mediaItems(api: ServerApi, offlineStore: OfflineStore, accountId: String, tracks: List<Track>): List<MediaItem> = tracks.map { track ->
+            val metadata = MediaMetadata.Builder()
+                .setTitle(track.title)
+                .setArtist(track.artist)
+                .setAlbumTitle(track.album)
+                .setArtworkUri(
+                    offlineStore.localArtwork(accountId, track.id)?.let { android.net.Uri.fromFile(it) }
+                        ?: api.artworkUrl(track.artworkUrl).takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
+                )
+                .build()
+            val localFile = offlineStore.localFile(accountId, track.id, track.contentSha256, track.byteSize)
+            val audioUri = localFile?.let { android.net.Uri.fromFile(it) } ?: android.net.Uri.parse(api.audioUrl(track.id))
+            MediaItem.Builder().setMediaId(track.id).setUri(audioUri).setMediaMetadata(metadata).build()
+        }
+    }
+}

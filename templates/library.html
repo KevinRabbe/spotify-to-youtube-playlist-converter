@@ -1,0 +1,1959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Personal Music Library</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="app app-console">
+
+    <div class="console-shell" id="shell">
+        <!-- Left Rail -->
+        <aside class="rail" aria-label="Navigation">
+            <div class="rail-top">
+                <div class="brand">Music Library</div>
+                <button class="icon-btn" id="btn_refresh" type="button" title="Refresh">R</button>
+            </div>
+
+            <nav class="rail-nav">
+                <button class="rail-item" id="nav_home" type="button" title="Home">
+                    <span class="ri-ic">H</span><span class="ri-tx">Home</span>
+                </button>
+                <button class="rail-item active" id="nav_library" type="button" title="Library">
+                    <span class="ri-ic">L</span><span class="ri-tx">Library</span>
+                </button>
+                <button class="rail-item" id="nav_playlists" type="button" title="Playlists">
+                    <span class="ri-ic">P</span><span class="ri-tx">Playlists</span>
+                </button>
+                <button class="rail-item" id="nav_stats" type="button" title="Stats">
+                    <span class="ri-ic">S</span><span class="ri-tx">Stats</span>
+                </button>
+                <button class="rail-item" id="nav_account" type="button" title="Account and settings">
+                    <span class="ri-ic">A</span><span class="ri-tx">Account</span>
+                </button>
+            </nav>
+
+            <div class="rail-foot">
+                <div class="rail-hint" id="rail_hint"></div>
+            </div>
+        </aside>
+
+        <!-- Workspace -->
+        <main class="workspace" aria-label="Workspace">
+            <header class="cmdbar">
+                <div class="cmd-heading">
+                    <div class="cmd-title" id="view_title">Library</div>
+                    <div class="cmd-status" id="view_status">0 songs</div>
+                </div>
+                <div class="cmd-search" id="cmd_search_wrap">
+                    <input id="search" type="search" placeholder="Search...">
+                </div>
+                <div class="cmd-actions" id="cmd_library_tools">
+                    <select class="select select-sm" id="song_sort" title="Sort">
+                        <option value="recent">Recently added</option>
+                        <option value="plays">Most played</option>
+                        <option value="az">A-Z</option>
+                    </select>
+                    <select class="select select-sm" id="song_filter" title="Filter">
+                        <option value="all">All</option>
+                        <option value="available">Available</option>
+                        <option value="favorites">Favorites</option>
+                        <option value="never">Never played</option>
+                    </select>
+                    <button class="btn btn-primary btn-sm" id="btn_import_music" type="button">Import music</button>
+                    <input id="import_music_files" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" multiple hidden>
+                    <button class="btn btn-secondary btn-sm" id="btn_import_folder" type="button">Import folder</button>
+                    <input id="import_music_folder" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" webkitdirectory directory multiple hidden>
+                    <select class="select select-sm" id="import_server_root" aria-label="Configured server music folder" hidden></select>
+                    <button class="btn btn-secondary btn-sm" id="btn_scan_server_folder" type="button" hidden>Scan server folder</button>
+                </div>
+                <div class="cmd-actions" id="cmd_playlist_tools" hidden>
+                    <button class="btn btn-primary btn-sm" id="btn_cmd_new_playlist" type="button">New</button>
+
+                </div>
+                <div class="cmd-actions">
+
+                    <button class="icon-btn" id="btn_toggle_inspector" type="button" title="Toggle Inspector">Q</button>
+                </div>
+            </header>
+
+            <section class="view" id="view_home" hidden>
+                <div class="panel home-welcome">
+                    <div><div class="panel-title" id="home_greeting">Your music, ready to play</div><div class="home-subtitle">Pick up where you left off or add music to your library.</div></div>
+                    <div class="home-actions"><button class="btn btn-primary" id="home_import" type="button">Import music</button><button class="btn btn-secondary" id="home_open_library" type="button">Open library</button></div>
+                </div>
+                <div class="home-columns">
+                    <section class="panel"><div class="panel-header"><div class="panel-title">Recently played</div></div><div id="home_recent" class="home-track-list"></div></section>
+                    <section class="panel"><div class="panel-header"><div class="panel-title">Favorites</div></div><div id="home_favorites" class="home-track-list"></div></section>
+                </div>
+            </section>
+
+            <!-- Library view -->
+            <section class="view" id="view_library">
+                <div class="panel panel-compact">
+                    <div class="panel-header">
+                        <div class="panel-title" id="library_title">Songs</div>
+                    </div>
+
+                    <div class="selection-bar sticky-bar" id="selection_bar" hidden>
+                        <div class="sel-left"><strong id="sel_count">0</strong> selected</div>
+                        <div class="sel-actions">
+                            <button class="btn btn-secondary btn-sm" type="button" id="sel_add_queue">Add to queue</button>
+                            <button class="btn btn-secondary btn-sm" type="button" id="sel_add_playlist">Add to playlist</button>
+                            <button class="btn btn-secondary btn-sm" type="button" id="sel_clean">Clean titles</button>
+                            <button class="btn btn-danger btn-sm" type="button" id="sel_delete">Delete selected</button>
+                            <button class="btn btn-secondary btn-sm" type="button" id="sel_clear">Clear</button>
+                        </div>
+                    </div>
+
+                    <div class="table-wrap" id="library_content"></div>
+                </div>
+            </section>
+
+            <!-- Playlists view -->
+            <section class="view" id="view_playlists" hidden>
+                <div class="split">
+                    <div class="panel split-left">
+                        <div class="panel-header">
+                            <div class="panel-title">Playlists</div>
+                            <div class="panel-tools">
+                                <button class="btn btn-primary btn-sm" id="btn_new_playlist" type="button">New</button>
+
+                            </div>
+                        </div>
+                        <div class="list" id="playlist_list"></div>
+                    </div>
+
+                    <div class="panel split-right">
+                        <div class="panel-header">
+                            <div class="panel-title" id="playlist_title">Playlist</div>
+                            <div class="panel-tools">
+                                <button class="btn btn-secondary btn-sm" id="btn_rename_playlist" type="button" hidden>Rename</button>
+                                <button class="btn btn-danger btn-sm" id="btn_delete_playlist" type="button" hidden>Delete</button>
+                            </div>
+                        </div>
+
+                        <div class="table-wrap" id="playlist_content">
+                            <div class="empty">Select a playlist.</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Stats view -->
+            <section class="view" id="view_stats" hidden>
+                <div class="panel">
+                    <div class="panel-header">
+                        <div class="panel-title">Stats</div>
+                    </div>
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <div class="stat-label">Total Songs</div>
+                            <div class="stat-value" id="stat_total_songs">0</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Total Plays</div>
+                            <div class="stat-value" id="stat_total_plays">0</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Total Length</div>
+                            <div class="stat-value" id="stat_total_length">0:00</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Favorite Songs</div>
+                            <div class="stat-value" id="stat_favorite_songs">0</div>
+                        </div>
+                    </div>
+
+                    <div class="stats-cols">
+                        <div class="stats-col">
+                            <div class="stats-title">Top Songs</div>
+                            <div class="stats-list" id="stat_top_songs"></div>
+                        </div>
+                        <div class="stats-col">
+                            <div class="stats-title">Top Artists</div>
+                            <div class="stats-list" id="stat_top_artists"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="view" id="view_account" hidden>
+                <div class="account-layout">
+                    <section class="panel">
+                        <div class="panel-header"><div class="panel-title">Signed-in account</div></div>
+                        <div id="account_identity" class="account-identity"></div>
+                        <button class="btn btn-secondary btn-sm" id="btn_logout" type="button">Sign out</button>
+                    </section>
+                    <section class="panel">
+                        <div class="panel-header"><div class="panel-title">This browser</div></div>
+                        <div id="account_devices" class="account-list"></div>
+                    </section>
+                    <section class="panel">
+                        <div class="panel-header"><div class="panel-title">Active sessions</div></div>
+                        <div id="account_sessions" class="account-list"></div>
+                    </section>
+                    <section class="panel" id="admin_accounts_panel" hidden>
+                        <div class="panel-header"><div class="panel-title">Manage accounts</div></div>
+                        <form id="create_user_form" class="account-form">
+                            <label>Username<input name="username" required minlength="3" maxlength="64" autocomplete="off"></label>
+                            <label>Temporary password<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+                            <label>Role<select name="role" class="select"><option value="user">Regular user</option><option value="admin">Administrator</option></select></label>
+                            <button class="btn btn-primary btn-sm" type="submit">Create account</button>
+                        </form>
+                        <div id="account_users" class="account-list"></div>
+                    </section>
+                    <section class="panel" id="share_collection_panel" hidden>
+                        <div class="panel-header"><div class="panel-title">Share a collection</div></div>
+                        <form id="share_collection_form" class="account-form">
+                            <label>Collection<select name="collection_id" id="share_collection_select" class="select" required></select></label>
+                            <label>Account<select name="user_id" id="share_user_select" class="select" required></select></label>
+                            <button class="btn btn-primary btn-sm" type="submit">Grant read access</button>
+                        </form>
+                    </section>
+                </div>
+            </section>
+        </main>
+
+        <!-- Inspector: Now Playing + Queue -->
+        <aside class="inspector" id="inspector" aria-label="Inspector">
+            <section class="panel panel-compact np-card">
+                <div class="np-row">
+                    <div class="np-art" id="np_art"></div>
+                    <div class="np-meta">
+                        <div class="np-h">Now Playing</div>
+                        <div class="np-t" id="np_panel_title">Nothing playing</div>
+                        <div class="np-a" id="np_panel_artist"></div>
+                    </div>
+                </div>
+                <div class="np-nextrow">
+                    <div class="np-h">Next Up</div>
+                    <div class="np-t" id="np_panel_next">-</div>
+                </div>
+                <div class="np-mini-progress" aria-hidden="true">
+                    <div class="np-mini-fill" id="np_progress_fill"></div>
+                </div>
+                <div class="np-mini-time" id="np_progress_text">0:00 / 0:00</div>
+            </section>
+
+            <section class="panel recent-card">
+                <div class="panel-header">
+                    <div class="panel-title">Recent</div>
+                </div>
+                <div class="recent-list" id="recent_list"></div>
+            </section>
+
+            <section class="panel queue-card">
+                <div class="panel-header">
+                    <div class="panel-title">Queue</div>
+                    <div class="panel-tools">
+                        <button class="btn btn-secondary btn-sm" id="btn_queue_save" type="button">Save</button>
+                        <button class="btn btn-secondary btn-sm" id="btn_queue_shuffle" type="button">Shuffle</button>
+                        <button class="btn btn-secondary btn-sm" id="btn_queue_clear" type="button">Clear</button>
+                    </div>
+                </div>
+                <div class="queue-list" id="queue_list"></div>
+            </section>
+        </aside>
+    </div>
+
+    <!-- Playerbar (engine + controls) -->
+    <div class="playerbar">
+        <div class="p-now">
+            <div id="p_thumb" class="thumb ph"> </div>
+            <div class="p-meta">
+                <div class="np-title" id="np_title">Nothing playing</div>
+                <div class="np-sub" id="np_sub"></div>
+            </div>
+        </div>
+
+        <div class="p-center">
+            <div class="controls">
+                <button class="icon-btn" id="btn_shuffle" title="Shuffle">sh</button>
+                <button class="icon-btn" id="btn_prev" title="Previous">&lt;&lt;</button>
+                <button class="icon-btn" id="btn_play" title="Play/Pause">&gt;</button>
+                <button class="icon-btn" id="btn_next" title="Next">&gt;&gt;</button>
+                <button class="icon-btn" id="btn_repeat" title="Repeat">rp</button>
+            </div>
+            <div class="p-progress">
+                <div class="p-time" id="p_cur">0:00</div>
+                <input class="range" id="p_seek" type="range" min="0" max="1000" value="0">
+                <div class="p-time" id="p_dur">0:00</div>
+            </div>
+        </div>
+
+        <div class="p-vol">
+            <div class="vol-icon" id="btn_mute" title="Mute">v</div>
+            <input class="range" id="p_vol" type="range" min="0" max="1000" value="220">
+            <div class="audio-wrap">
+                <audio id="audio" preload="metadata"></audio>
+            </div>
+        </div>
+    </div>
+
+    <!-- Row action menu -->
+    <div class="menu" id="row_menu" hidden></div>
+
+    <!-- Modal: create/rename playlist OR rename song -->
+    <div class="modal-backdrop" id="modal_backdrop" hidden></div>
+    <div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modal_title">
+        <div class="modal-header">
+            <div class="modal-title" id="modal_title">Edit</div>
+            <button class="icon-btn" id="modal_close" title="Close">x</button>
+        </div>
+        <div class="modal-body">
+            <div class="field">
+                <label for="modal_name">Name</label>
+                <input id="modal_name" class="text" type="text" placeholder="Name">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="modal_cancel" type="button">Cancel</button>
+            <button class="btn btn-primary" id="modal_save" type="button">Save</button>
+        </div>
+    </div>
+
+    <!-- Modal: confirm delete playlist -->
+    <div class="modal-backdrop" id="modal2_backdrop" hidden></div>
+    <div class="modal" id="modal2" hidden role="dialog" aria-modal="true" aria-labelledby="modal2_title">
+        <div class="modal-header">
+            <div class="modal-title" id="modal2_title">Delete Playlist</div>
+            <button class="icon-btn" id="modal2_close" title="Close">x</button>
+        </div>
+        <div class="modal-body">
+            <div class="confirm-text" id="modal2_text"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="modal2_cancel" type="button">Cancel</button>
+            <button class="btn btn-danger" id="modal2_delete" type="button">Delete</button>
+        </div>
+    </div>
+
+    <!-- Modal: add-to-local-playlist -->
+    <div class="modal-backdrop" id="modal3_backdrop" hidden></div>
+    <div class="modal" id="modal3" hidden role="dialog" aria-modal="true" aria-labelledby="modal3_title">
+        <div class="modal-header">
+            <div class="modal-title" id="modal3_title">Add To Playlist</div>
+            <button class="icon-btn" id="modal3_close" title="Close">x</button>
+        </div>
+        <div class="modal-body">
+            <div class="field">
+                <label for="modal3_playlist">Local playlist</label>
+                <select id="modal3_playlist" class="select"></select>
+            </div>
+            <div class="field">
+                <label>Track</label>
+                <div class="confirm-text" id="modal3_track"></div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="modal3_cancel" type="button">Cancel</button>
+            <button class="btn btn-primary" id="modal3_add" type="button">Add</button>
+        </div>
+    </div>
+
+    <!-- Modal: remove a track from this library -->
+    <div class="modal-backdrop" id="modal4_backdrop" hidden></div>
+    <div class="modal" id="modal4" hidden role="dialog" aria-modal="true" aria-labelledby="modal4_title">
+        <div class="modal-header">
+            <div class="modal-title" id="modal4_title">Delete Song</div>
+            <button class="icon-btn" id="modal4_close" title="Close">x</button>
+        </div>
+        <div class="modal-body">
+            <div class="confirm-text" id="modal4_text"></div>
+            <label id="permanent_delete_wrap" class="field" hidden style="display:flex;align-items:center;gap:.6rem;margin-top:1rem">
+                <input id="permanent_delete_files" type="checkbox" style="width:auto">
+                Permanently delete audio files when no other library references them
+            </label>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="modal4_cancel" type="button">Cancel</button>
+            <button class="btn btn-danger" id="modal4_delete" type="button">Delete</button>
+        </div>
+    </div>
+
+    <script>
+        const $ = (sel) => document.querySelector(sel);
+        const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+        const state = {
+            view: "library", // library | playlists | stats
+            library: null,
+            playlists: [],
+            songs: [],
+            stats: null,
+            selectedPlaylist: null, // { type, id }
+            currentPlaylistData: null,
+            queue: [],
+            queueTitle: "",
+            queueIndex: -1,
+            shuffle: false,
+            repeat: "off", // off | all | one
+            queuePersistenceReady: false,
+            playbackDeviceId: "",
+            restorePositionSeconds: null,
+            lastPlaybackSyncAt: 0,
+            playbackSyncTimer: null,
+            audioRetryTimer: null,
+            audioRetryCount: 0,
+            playbackDesired: false,
+            lastPlayedMark: { video_id: null, ts: 0 },
+            // modal state
+            modalMode: null, // new_playlist | rename_playlist | rename_song
+            modalTarget: null, // { type, id } or { video_id }
+            deleteTarget: null, // { type, id }
+            pendingAddVideoId: null,
+            selectedSongs: new Set(),
+            lastClickedIndex: null,
+            sortMode: "recent",
+            filterMode: "all",
+            pendingBatchAdd: null,
+            pendingCreateFromQueue: false,
+            deleteSongTarget: null,
+            inspectorHidden: false,
+            visibleSongIds: [],
+            queueFlashVideoId: null,
+        };
+
+        function escapeHtml(s) {
+            return String(s)
+                .replaceAll("&", "&amp;")
+                .replaceAll("<", "&lt;")
+                .replaceAll(">", "&gt;")
+                .replaceAll('"', "&quot;")
+                .replaceAll("'", "&#039;");
+        }
+
+        function setText(el, txt) { if (el) el.textContent = txt == null ? "" : String(txt); }
+
+        async function apiGet(url) {
+            const res = await fetch(url, { headers: { "Accept": "application/json" } });
+            if (!res.ok) throw new Error(await res.text());
+            return await res.json();
+        }
+
+        async function apiSend(url, method, bodyObj) {
+            const res = await fetch(url, {
+                method,
+                headers: { "Content-Type": "application/json", "Accept": "application/json" },
+                body: bodyObj ? JSON.stringify(bodyObj) : null
+            });
+            if (!res.ok) throw new Error(await res.text());
+            return await res.json();
+        }
+
+        async function uploadMusicFiles(fileList) {
+            if (!fileList || !fileList.length) return;
+            const form = new FormData();
+            Array.from(fileList).forEach(file => form.append("files", file, file.name));
+            const response = await fetch("/api/library/import", { method: "POST", body: form, headers: { "Accept": "application/json" } });
+            let payload = {};
+            try { payload = await response.json(); } catch (_) {}
+            if (!response.ok) throw new Error(payload.message || payload.detail?.message || "Music import failed.");
+            await refresh();
+            toast(`Imported ${payload.imported_count || 0} track${payload.imported_count === 1 ? "" : "s"}`);
+        }
+
+        async function loadConfiguredImportRoots() {
+            try {
+                const payload = await apiGet("/api/library/import-roots");
+                const select = $("#import_server_root");
+                select.innerHTML = "";
+                for (const root of payload.roots || []) {
+                    const option = document.createElement("option");
+                    option.value = root.id;
+                    option.textContent = root.name;
+                    select.appendChild(option);
+                }
+                select.hidden = !(payload.roots || []).length;
+                $("#btn_scan_server_folder").hidden = !(payload.roots || []).length;
+            } catch (_) {}
+        }
+
+        async function scanConfiguredImportRoot() {
+            const rootId = $("#import_server_root").value;
+            if (!rootId) return;
+            const response = await fetch(`/api/library/import-folders/${encodeURIComponent(rootId)}`, { method: "POST", headers: { "Accept": "application/json" } });
+            let payload = {};
+            try { payload = await response.json(); } catch (_) {}
+            if (!response.ok) throw new Error(payload.message || payload.detail?.message || "Folder scan failed.");
+            await refresh();
+            toast(`Imported ${payload.imported_count || 0} track${payload.imported_count === 1 ? "" : "s"}`);
+        }
+
+        let toastTimer = null;
+        function toast(msg) {
+            const el = $("#toast");
+            el.textContent = String(msg || "Error");
+            el.hidden = false;
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+        }
+
+        function fmtDuration(totalSeconds) {
+            const s = Math.max(0, Number(totalSeconds) || 0);
+            const h = Math.floor(s / 3600);
+            const m = Math.floor((s % 3600) / 60);
+            const ss = Math.floor(s % 60);
+            if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
+            return `${m}:${String(ss).padStart(2, "0")}`;
+        }
+
+        const MASTER_VOLUME_CAP = 0.35;
+        function sliderToVolume(raw) {
+            const n = Math.max(0, Math.min(1000, Number(raw) || 0));
+            return (n / 1000) * MASTER_VOLUME_CAP;
+        }
+        function volumeToSlider(vol) {
+            const v = Math.max(0, Math.min(MASTER_VOLUME_CAP, Number(vol) || 0));
+            return Math.floor((v / MASTER_VOLUME_CAP) * 1000);
+        }
+
+        function thumbHtml(url, fallbackText) {
+            const safe = (url || "").trim();
+            if (safe) {
+                return `<div class="thumb"><img src="${escapeHtml(safe)}" alt=""></div>`;
+            }
+            const fb = (fallbackText || " ").trim().slice(0, 1).toUpperCase();
+            return `<div class="thumb ph">${escapeHtml(fb || " ")}</div>`;
+        }
+
+        function setInspectorHidden(hidden) {
+            state.inspectorHidden = !!hidden;
+            $("#shell").classList.toggle("inspector-hidden", state.inspectorHidden);
+            try { localStorage.setItem("sp_lite_inspector_hidden", state.inspectorHidden ? "1" : "0"); } catch (e) {}
+        }
+
+        function closeRowMenu() {
+            const m = $("#row_menu");
+            if (!m) return;
+            m.hidden = true;
+            m.innerHTML = "";
+            m.removeAttribute("data-video");
+        }
+
+        function openDeleteSongModal(videoId) {
+            openDeleteSongsModal([videoId]);
+        }
+
+        function openDeleteSongsModal(videoIds) {
+            const b = $("#modal4_backdrop");
+            const m = $("#modal4");
+            if (!b || !m) return;
+            const ids = (videoIds || []).filter(Boolean);
+            if (!ids.length) return;
+            if (ids.length === 1) {
+                const videoId = ids[0];
+                const song = (state.library && state.library.songs) ? state.library.songs[videoId] : null;
+                const title = song ? (song.title_override || song.title || videoId) : videoId;
+                setText($("#modal4_text"), `Remove "${title}" from your library and playlists? The audio file will remain stored.`);
+            } else {
+                setText($("#modal4_text"), `Remove ${ids.length} tracks from your library and playlists? The audio files will remain stored.`);
+            }
+            const isAdmin = state.library?.context?.role === "admin";
+            $("#permanent_delete_wrap").hidden = !isAdmin;
+            $("#permanent_delete_wrap").style.display = isAdmin ? "flex" : "none";
+            $("#permanent_delete_files").checked = false;
+            $("#modal4_title").textContent = "Remove from library";
+            $("#modal4_delete").textContent = "Remove";
+            state.deleteSongTarget = { video_ids: ids };
+            b.hidden = false;
+            m.hidden = false;
+        }
+
+        function openRowMenu(anchorEl, videoId, ctx) {
+            const m = $("#row_menu");
+            if (!m || !anchorEl) return;
+            const rect = anchorEl.getBoundingClientRect();
+            m.style.left = `${Math.max(8, rect.left - 180)}px`;
+            m.style.top = `${Math.min(window.innerHeight - 10, rect.bottom + 8)}px`;
+            m.hidden = false;
+            m.setAttribute("data-video", videoId);
+            const isPlaylist = ctx && ctx.context === "playlist" && state.currentPlaylistData;
+            const canRemoveFromPlaylist = isPlaylist;
+            const favorite = isSongFavorite(videoId);
+
+            m.innerHTML = `
+                <button class="menu-item" data-act="play_next">Play next</button>
+                <button class="menu-item" data-act="add_queue">Add to queue</button>
+                <button class="menu-item" data-act="add_playlist">Add to playlist</button>
+                <button class="menu-item" data-act="favorite">${favorite ? "Remove from favorites" : "Add to favorites"}</button>
+                <button class="menu-item" data-act="rename">Rename title</button>
+                <button class="menu-item" data-act="clean">Clean title</button>
+                ${canRemoveFromPlaylist ? `<button class="menu-item" data-act="rm_pl">Remove from this playlist</button>` : ``}
+                <button class="menu-item danger" data-act="del_song">Remove from library</button>
+            `;
+
+            m.querySelectorAll("button[data-act]").forEach(btn => {
+                btn.addEventListener("click", async () => {
+                    const act = btn.getAttribute("data-act");
+                    closeRowMenu();
+                    try {
+                        if (act === "play_next") {
+                            const cur = state.queueIndex >= 0 ? state.queueIndex + 1 : 0;
+                            state.queue.splice(cur, 0, videoId);
+                            state.queueFlashVideoId = videoId;
+                            if (state.queueIndex < 0) state.queueIndex = 0;
+                            renderQueue();
+                            setTimeout(() => {
+                                if (state.queueFlashVideoId === videoId) {
+                                    state.queueFlashVideoId = null;
+                                    renderQueue();
+                                }
+                            }, 1400);
+                            return;
+                        }
+                        if (act === "add_queue") {
+                            state.queue.push(videoId);
+                            if (state.queueIndex < 0) state.queueIndex = 0;
+                            renderQueue();
+                            return;
+                        }
+                        if (act === "add_playlist") return openAddModal(videoId);
+                        if (act === "favorite") return toggleSongFavorite(videoId, !isSongFavorite(videoId));
+                        if (act === "rename") return openModal("rename_song", { video_id: videoId }, getSongTitle(videoId));
+                        if (act === "clean") {
+                            await apiSend(`/api/songs/${encodeURIComponent(videoId)}/clean-title`, "POST", { mode: "both" });
+                            await refresh();
+                            if (state.view === "playlists" && state.selectedPlaylist) await selectPlaylist(state.selectedPlaylist.type, state.selectedPlaylist.id);
+                            return;
+                        }
+                        if (act === "rm_pl") {
+                            if (!state.currentPlaylistData) return;
+                            await apiSend(`/api/playlists/${encodeURIComponent(state.currentPlaylistData.type)}/${encodeURIComponent(state.currentPlaylistData.id)}/remove-tracks`, "POST", { video_ids: [videoId] });
+                            await selectPlaylist(state.currentPlaylistData.type, state.currentPlaylistData.id);
+                            return;
+                        }
+                        if (act === "del_song") return openDeleteSongModal(videoId);
+                    } catch (err) {
+                        toast(err);
+                    }
+                });
+            });
+        }
+
+        function getSongTitle(videoId) {
+            const song = (state.library && state.library.songs) ? state.library.songs[videoId] : null;
+            return song ? (song.title_override || song.title || videoId) : videoId;
+        }
+
+        function getSongArtist(videoId) {
+            const song = (state.library && state.library.songs) ? state.library.songs[videoId] : null;
+            return song ? (song.artist || "") : "";
+        }
+
+        function getSongHealth(videoId) {
+            const song = (state.library && state.library.songs) ? state.library.songs[videoId] : null;
+            return song ? String(song.health_status || "ok") : "ok";
+        }
+
+        function songHealthBadge(videoId) {
+            const hs = getSongHealth(videoId);
+            if (hs === "missing_file") return `<span class="chip chip-warn">missing</span>`;
+                        return "";
+        }
+
+        function isSongFavorite(videoId) {
+            const song = (state.library && state.library.songs) ? state.library.songs[videoId] : null;
+            return !!(song && song.favorite);
+        }
+
+        async function toggleSongFavorite(videoId, favoriteValue) {
+            await apiSend(`/api/songs/${encodeURIComponent(videoId)}/favorite`, "PATCH", { favorite: !!favoriteValue });
+            await refresh();
+            if (state.view === "playlists" && state.selectedPlaylist) {
+                await selectPlaylist(state.selectedPlaylist.type, state.selectedPlaylist.id);
+            }
+        }
+
+        function clearQueue() {
+            state.queue = [];
+            state.queueIndex = -1;
+            renderQueue();
+            $("#audio").pause();
+            state.playbackDesired = false;
+            $("#audio").currentTime = 0;
+            $("#audio").removeAttribute("src");
+            $("#audio").load();
+            setText($("#np_title"), "Nothing playing");
+            setText($("#np_sub"), "");
+            $("#btn_play").textContent = ">";
+            $("#p_thumb").innerHTML = thumbHtml("", " ");
+            $("#np_art").innerHTML = "";
+            setText($("#np_panel_title"), "Nothing playing");
+            setText($("#np_panel_artist"), "");
+            setText($("#np_panel_next"), "-");
+            const fill = $("#np_progress_fill");
+            if (fill) fill.style.width = "0%";
+            setText($("#np_progress_text"), "0:00 / 0:00");
+            persistQueueState();
+        }
+
+        function persistQueueState() {
+            if (!state.queuePersistenceReady) return;
+            try {
+                const payload = {
+                    queue: state.queue.slice(0, 500),
+                    queueIndex: Number(state.queueIndex) || 0,
+                    queueTitle: state.queueTitle || "",
+                    updated_at: Date.now(),
+                };
+                localStorage.setItem(queueStorageKey(), JSON.stringify(payload));
+            } catch (e) {}
+            schedulePlaybackSync();
+        }
+
+        function restoreQueueState() {
+            try {
+                const raw = localStorage.getItem(queueStorageKey());
+                if (!raw) return;
+                const payload = JSON.parse(raw);
+                if (!payload || !Array.isArray(payload.queue)) return;
+                state.queue = payload.queue.filter(v => typeof v === "string");
+                state.queueTitle = String(payload.queueTitle || "");
+                if (!state.queue.length) {
+                    state.queueIndex = -1;
+                    return;
+                }
+                const idx = Number(payload.queueIndex);
+                state.queueIndex = Number.isFinite(idx) ? Math.max(0, Math.min(idx, state.queue.length - 1)) : 0;
+            } catch (e) {} finally { state.queuePersistenceReady = true; }
+        }
+
+        function userScopedStorageKey(name) {
+            const userId = String(state.library?.context?.user_id || "unknown");
+            return `${name}:${userId}`;
+        }
+
+        function queueStorageKey() { return userScopedStorageKey("music_queue"); }
+        function deviceStorageKey() { return userScopedStorageKey("music_device"); }
+
+        function playbackSnapshot() {
+            const audio = $("#audio");
+            return {
+                track_id: state.queue[state.queueIndex] || null,
+                queue: state.queue.slice(0, 500),
+                queue_index: state.queueIndex,
+                queue_title: state.queueTitle || "",
+                position_ms: Math.max(0, Math.round((audio.currentTime || 0) * 1000)),
+                paused: audio.paused,
+                shuffle: !!state.shuffle,
+                repeat: state.repeat,
+                volume: audio.volume,
+                muted: audio.muted,
+            };
+        }
+
+        function schedulePlaybackSync() {
+            if (!state.queuePersistenceReady || !state.playbackDeviceId) return;
+            clearTimeout(state.playbackSyncTimer);
+            state.playbackSyncTimer = setTimeout(() => {
+                apiSend(`/api/playback-sessions/${encodeURIComponent(state.playbackDeviceId)}`, "PUT", playbackSnapshot()).catch(() => {});
+            }, 500);
+        }
+
+        async function initializePlaybackSession() {
+            const deviceKey = deviceStorageKey();
+            let deviceId = "";
+            try { deviceId = localStorage.getItem(deviceKey) || ""; } catch (e) {}
+            const devices = await apiGet("/api/devices");
+            if (!devices.devices?.some(device => device.id === deviceId && !device.revoked_at)) {
+                const created = await apiSend("/api/devices", "POST", { name: `Browser - ${navigator.platform || "Desktop"}` });
+                deviceId = created.device.id;
+                try { localStorage.setItem(deviceKey, deviceId); } catch (e) {}
+            }
+            state.playbackDeviceId = deviceId;
+            const result = await apiGet("/api/playback-sessions");
+            const saved = (result.sessions || []).find(item => item.device_id === deviceId)?.state;
+            if (saved && Array.isArray(saved.queue)) {
+                state.queue = saved.queue.filter(id => typeof id === "string" && state.library?.songs?.[id]);
+                state.queueTitle = String(saved.queue_title || "");
+                state.queueIndex = state.queue.length ? Math.max(0, Math.min(Number(saved.queue_index) || 0, state.queue.length - 1)) : -1;
+                state.shuffle = !!saved.shuffle;
+                state.repeat = ["off", "all", "one"].includes(saved.repeat) ? saved.repeat : "off";
+                if (Number.isFinite(Number(saved.volume))) $("#audio").volume = Math.max(0, Math.min(MASTER_VOLUME_CAP, Number(saved.volume)));
+                $("#audio").muted = !!saved.muted;
+            }
+            state.queuePersistenceReady = true;
+            renderQueue();
+            const videoId = state.queue[state.queueIndex];
+            if (saved && videoId && state.library?.songs?.[videoId]) {
+                const song = state.library.songs[videoId];
+                const title = song.title_override || song.title || videoId;
+                state.restorePositionSeconds = Math.max(0, Number(saved.position_ms) || 0) / 1000;
+                $("#audio").src = `/library/song/${encodeURIComponent(videoId)}`;
+                setText($("#np_title"), title);
+                setText($("#np_sub"), song.artist || "");
+                $("#p_thumb").innerHTML = thumbHtml(song.thumbnail_url || "", title);
+                $("#np_art").innerHTML = thumbHtml(song.thumbnail_url || "", title);
+                setText($("#np_panel_title"), title);
+                setText($("#np_panel_artist"), song.artist || "");
+                if (!saved.paused) $("#audio").play().catch(() => toast("Press play to resume this device's session."));
+            }
+            schedulePlaybackSync();
+        }
+
+        function moveQueueItem(from, to) {
+            if (from === to) return;
+            if (from < 0 || from >= state.queue.length) return;
+            if (to < 0 || to >= state.queue.length) return;
+            const currentVid = state.queue[state.queueIndex] || null;
+            const moved = state.queue[from];
+            const arr = state.queue.slice();
+            arr.splice(from, 1);
+            arr.splice(to, 0, moved);
+            state.queue = arr;
+            if (currentVid) {
+                state.queueIndex = state.queue.indexOf(currentVid);
+                if (state.queueIndex < 0 && state.queue.length) state.queueIndex = 0;
+            }
+            renderQueue();
+        }
+
+        function setView(view) {
+            state.view = view;
+            $("#nav_home").classList.toggle("active", view === "home");
+            $("#nav_library").classList.toggle("active", view === "library");
+            $("#nav_playlists").classList.toggle("active", view === "playlists");
+            $("#nav_stats").classList.toggle("active", view === "stats");
+            $("#nav_account").classList.toggle("active", view === "account");
+
+            $("#view_home").hidden = view !== "home";
+            $("#view_library").hidden = view !== "library";
+            $("#view_playlists").hidden = view !== "playlists";
+            $("#view_stats").hidden = view !== "stats";
+            $("#view_account").hidden = view !== "account";
+            $("#cmd_search_wrap").hidden = view === "stats" || view === "account" || view === "home";
+            $("#cmd_library_tools").hidden = view !== "library";
+            $("#cmd_playlist_tools").hidden = view !== "playlists";
+
+            if (view === "home") {
+                setText($("#view_title"), "Home");
+                setText($("#view_status"), `${state.songs.length} tracks in your library`);
+                renderHome();
+            } else if (view === "library") {
+                setText($("#view_title"), "Library");
+                updateCommandStatus();
+                renderSongs();
+            } else if (view === "playlists") {
+                setText($("#view_title"), "Playlists");
+                updateCommandStatus();
+                renderPlaylistsList();
+                if (state.selectedPlaylist) {
+                    selectPlaylist(state.selectedPlaylist.type, state.selectedPlaylist.id).catch(err => toast(err));
+                }
+            } else if (view === "stats") {
+                setText($("#view_title"), "Stats");
+                setText($("#view_status"), "All time");
+                renderStats();
+            } else {
+                setText($("#view_title"), "Account & settings");
+                setText($("#view_status"), "Sessions and devices");
+                renderAccount().catch(err => toast(err.message || err));
+            }
+        }
+
+        function updateCommandStatus(extra) {
+            if (state.view === "library") {
+                const total = (state.songs || []).reduce((sum, s) => sum + (Number(s.duration_seconds) || 0), 0);
+                setText($("#view_status"), `${state.songs.length} songs - ${fmtDuration(total)}`);
+                return;
+            }
+            if (state.view === "playlists") {
+                if (extra) {
+                    setText($("#view_status"), extra);
+                } else if (state.currentPlaylistData) {
+                    const count = (state.currentPlaylistData.tracks || []).length;
+                    setText($("#view_status"), `${count} tracks - ${state.currentPlaylistData.type}`);
+                } else {
+                    setText($("#view_status"), `${(state.playlists || []).length} playlists`);
+                }
+            }
+        }
+
+        function updateSelectionBar() {
+            const count = state.selectedSongs.size;
+            const bar = $("#selection_bar");
+            if (bar) bar.hidden = count === 0;
+            setText($("#sel_count"), count);
+            const all = $("#select_visible");
+            if (all) {
+                const visible = state.visibleSongIds || [];
+                const selectedVisible = visible.filter(id => state.selectedSongs.has(id)).length;
+                all.checked = visible.length > 0 && selectedVisible === visible.length;
+                all.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
+            }
+        }
+
+        async function refresh() {
+            state.library = await apiGet("/api/library");
+            state.playlists = await apiGet("/api/playlists");
+            state.stats = await apiGet("/api/stats");
+            // Songs list comes from library so we can show title overrides consistently.
+            state.songs = Object.entries(state.library.songs || {}).map(([video_id, s]) => ({
+                video_id,
+                title: s.title_override || s.title || video_id,
+                artist: s.artist || "",
+                added_at: s.added_at || "",
+                duration_seconds: Number(s.duration_seconds) || 0,
+                play_count: Number(s.play_count) || 0,
+                filename: s.filename || "",
+                favorite: !!s.favorite,
+                health_status: s.health_status || "ok",
+            }));
+
+            // Sort default "recently added" desc
+            state.songs.sort((a, b) => String(b.added_at || "").localeCompare(String(a.added_at || "")));
+
+            renderQueue();
+            renderRecent();
+            if (state.view === "home") renderHome();
+            if (state.view === "library") renderSongs();
+            if (state.view === "playlists") renderPlaylistsList();
+            if (state.view === "stats") renderStats();
+            updateCommandStatus();
+        }
+
+        function renderStats() {
+            const s = state.stats;
+            if (!s) {
+                $("#stat_top_songs").innerHTML = `<div class="empty">No stats yet.</div>`;
+                $("#stat_top_artists").innerHTML = `<div class="empty">No stats yet.</div>`;
+                return;
+            }
+            setText($("#stat_total_songs"), s.total_songs);
+            setText($("#stat_total_plays"), s.total_plays);
+            setText($("#stat_total_length"), fmtDuration(s.total_duration_seconds));
+            setText($("#stat_favorite_songs"), Number(s.favorite_songs) || 0);
+
+            $("#stat_top_songs").innerHTML = (s.top_songs || []).map((x, i) => `
+                <div class="stat-row">
+                    <div class="stat-rank">${i + 1}</div>
+                    <div class="stat-main">
+                        <div class="stat-name">${escapeHtml(x.title)}</div>
+                        <div class="stat-sub">${x.play_count} plays</div>
+                    </div>
+                </div>
+            `).join("") || `<div class="empty">Play songs to build stats.</div>`;
+
+            $("#stat_top_artists").innerHTML = (s.top_artists || []).map((x, i) => `
+                <div class="stat-row">
+                    <div class="stat-rank">${i + 1}</div>
+                    <div class="stat-main">
+                        <div class="stat-name">${escapeHtml(x.artist)}</div>
+                        <div class="stat-sub">${x.play_count} plays</div>
+                    </div>
+                </div>
+            `).join("") || `<div class="empty">Play songs to build stats.</div>`;
+        }
+
+        function renderHome() {
+            const context = state.library?.context || {};
+            setText($("#home_greeting"), `Welcome, ${context.username || "music fan"}`);
+            const entries = Object.entries(state.library?.songs || {}).map(([id, song]) => ({ id, song: song || {} }));
+            const recent = entries.filter(row => row.song.last_played_at).sort((a, b) => String(b.song.last_played_at).localeCompare(String(a.song.last_played_at))).slice(0, 8);
+            const favorites = entries.filter(row => row.song.favorite).sort((a, b) => String(b.song.added_at || "").localeCompare(String(a.song.added_at || ""))).slice(0, 8);
+            const renderRows = (rows, emptyText) => rows.map(({id, song}) => `
+                <button class="home-track" type="button" data-home-track="${escapeHtml(id)}">
+                    <span><strong>${escapeHtml(song.title_override || song.title || id)}</strong><small>${escapeHtml(song.artist || "")}</small></span><span class="home-play">Play</span>
+                </button>
+            `).join("") || `<div class="empty">${emptyText}</div>`;
+            $("#home_recent").innerHTML = renderRows(recent, "Your recently played tracks will appear here.");
+            $("#home_favorites").innerHTML = renderRows(favorites, "Favorite a track to keep it close.");
+        }
+
+        async function renderAccount() {
+            const context = state.library?.context || {};
+            setText($("#account_identity"), `${context.username || context.user_id || "Account"} · ${context.role || "user"}`);
+            const [deviceResult, sessionResult] = await Promise.all([apiGet("/api/devices"), apiGet("/auth/sessions")]);
+            $("#account_devices").innerHTML = (deviceResult.devices || []).map(device => `
+                <div class="account-row"><div><strong>${escapeHtml(device.name)}</strong><small>${device.revoked_at ? "Revoked" : "Active"}${device.id === state.playbackDeviceId ? " · This browser" : ""}</small></div>
+                ${device.revoked_at ? "" : `<button class="btn btn-secondary btn-sm" type="button" data-account-action="revoke-device" data-id="${escapeHtml(device.id)}">Revoke</button>`}</div>
+            `).join("") || `<div class="empty">No devices registered.</div>`;
+            $("#account_sessions").innerHTML = (sessionResult.sessions || []).map(session => `
+                <div class="account-row"><div><strong>Session ${escapeHtml(session.id.slice(0, 8))}</strong><small>Last active ${escapeHtml(session.last_seen_at || session.created_at || "")}${session.revoked_at ? " · Revoked" : ""}</small></div>
+                ${session.revoked_at ? "" : `<button class="btn btn-secondary btn-sm" type="button" data-account-action="revoke-session" data-id="${escapeHtml(session.id)}">Revoke</button>`}</div>
+            `).join("") || `<div class="empty">No sessions found.</div>`;
+            const isAdmin = context.role === "admin";
+            $("#admin_accounts_panel").hidden = !isAdmin;
+            if (isAdmin) {
+                const [result, collectionResult] = await Promise.all([apiGet("/api/users"), apiGet("/api/collections")]);
+                $("#account_users").innerHTML = (result.users || []).map(user => `
+                    <div class="account-row"><div><strong>${escapeHtml(user.username)}</strong><small>${escapeHtml(user.role)} · ${user.active ? "Active" : "Disabled"}</small></div>
+                    ${(user.id !== context.user_id || user.role !== "admin") ? `<button class="btn btn-secondary btn-sm" type="button" data-account-action="toggle-user" data-id="${escapeHtml(user.id)}" data-active="${user.active ? "1" : "0"}">${user.active ? "Disable" : "Enable"}</button>` : ""}</div>
+                `).join("") || `<div class="empty">No accounts found.</div>`;
+                $("#share_collection_panel").hidden = false;
+                $("#share_collection_select").innerHTML = (collectionResult.collections || []).map(collection => `<option value="${escapeHtml(collection.id)}">${escapeHtml(collection.name)} · ${escapeHtml(collection.owner_user_id)}</option>`).join("");
+                $("#share_user_select").innerHTML = (result.users || []).filter(user => user.active).map(user => `<option value="${escapeHtml(user.id)}">${escapeHtml(user.username)}</option>`).join("");
+            } else {
+                $("#share_collection_panel").hidden = true;
+            }
+        }
+
+        function renderQueue() {
+            const q = $("#queue_list");
+            const queueTitle = document.querySelector(".queue-card .panel-title");
+            if (queueTitle) setText(queueTitle, `Queue - ${state.queue.length}`);
+            if (!state.queue.length) {
+                q.innerHTML = `<div class="empty">Play a song or add tracks from the menu.</div>`;
+                persistQueueState();
+                return;
+            }
+
+            q.innerHTML = state.queue.map((vid, idx) => {
+                const isActive = idx === state.queueIndex;
+                const isFlash = vid === state.queueFlashVideoId;
+                const title = getSongTitle(vid);
+                const artist = getSongArtist(vid);
+                const upDisabled = idx === 0 ? "disabled" : "";
+                const downDisabled = idx === state.queue.length - 1 ? "disabled" : "";
+                return `
+                    <div class="queue-item${isActive ? " active" : ""}${isFlash ? " flash" : ""}" data-idx="${idx}" data-vid="${escapeHtml(vid)}">
+                        <button type="button" class="queue-main" title="Play">
+                            <div class="qi-title">${escapeHtml(title)}</div>
+                            <div class="qi-sub">${escapeHtml(artist || vid)}</div>
+                        </button>
+                        <div class="queue-ops">
+                            <button class="icon-btn icon-btn-xs" type="button" data-q="up" data-idx="${idx}" title="Move up" ${upDisabled}>^</button>
+                            <button class="icon-btn icon-btn-xs" type="button" data-q="down" data-idx="${idx}" title="Move down" ${downDisabled}>v</button>
+                            <button class="icon-btn icon-btn-xs" type="button" data-q="rm" data-idx="${idx}" title="Remove">x</button>
+                        </div>
+                    </div>
+                `;
+            }).join("");
+
+            q.querySelectorAll(".queue-main").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    const parent = btn.closest(".queue-item");
+                    if (!parent) return;
+                    const idx = Number(parent.getAttribute("data-idx"));
+                    if (Number.isNaN(idx)) return;
+                    state.queueIndex = idx;
+                    playCurrent();
+                });
+            });
+
+            q.querySelectorAll("button[data-q]").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    const op = btn.getAttribute("data-q");
+                    const idx = Number(btn.getAttribute("data-idx"));
+                    if (Number.isNaN(idx)) return;
+                    const curVid = state.queue[state.queueIndex] || null;
+                    if (op === "rm") {
+                        const removedVid = state.queue[idx];
+                        state.queue.splice(idx, 1);
+                        if (!state.queue.length) state.queueIndex = -1;
+                        else if (curVid) {
+                            state.queueIndex = state.queue.indexOf(curVid);
+                            if (state.queueIndex < 0) state.queueIndex = 0;
+                        } else if (state.queueIndex >= state.queue.length) {
+                            state.queueIndex = state.queue.length - 1;
+                        }
+                        renderQueue();
+                        return;
+                    }
+                    if (op === "up") moveQueueItem(idx, idx - 1);
+                    if (op === "down") moveQueueItem(idx, idx + 1);
+                });
+            });
+            persistQueueState();
+        }
+
+        function renderRecent() {
+            const box = $("#recent_list");
+            if (!box) return;
+            const songs = state.library && state.library.songs ? state.library.songs : {};
+            const rows = Object.entries(songs)
+                .map(([video_id, s]) => ({
+                    video_id,
+                    title: (s && (s.title_override || s.title)) || video_id,
+                    artist: (s && s.artist) || "",
+                    last_played_at: (s && s.last_played_at) || "",
+                    play_count: Number((s && s.play_count) || 0),
+                }))
+                .filter(x => x.last_played_at && x.play_count > 0)
+                .sort((a, b) => String(b.last_played_at).localeCompare(String(a.last_played_at)))
+                .slice(0, 20);
+
+            if (!rows.length) {
+                box.innerHTML = `<div class="empty">Play songs and your recent list will appear here.</div>`;
+                return;
+            }
+
+            box.innerHTML = rows.map((r, idx) => `
+                <button type="button" class="recent-item" data-ridx="${idx}" data-vid="${escapeHtml(r.video_id)}" title="Play">
+                    <div class="ri-main">
+                        <div class="ri-title">${escapeHtml(r.title)}</div>
+                        <div class="ri-sub">${escapeHtml(r.artist || r.video_id)}</div>
+                    </div>
+                    <div class="ri-plays">${r.play_count}</div>
+                </button>
+            `).join("");
+
+            const ids = rows.map(r => r.video_id);
+            box.querySelectorAll(".recent-item").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    const idx = Number(btn.getAttribute("data-ridx"));
+                    if (Number.isNaN(idx)) return;
+                    setQueue("Recent", ids, idx);
+                });
+            });
+        }
+
+        function renderPlaylistsList() {
+            const list = $("#playlist_list");
+            list.innerHTML = "";
+            const pls = state.playlists || [];
+            if (!pls.length) {
+                list.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-title">No playlists yet.</div>
+                        <div class="empty-copy">Create a playlist from music already in your library.</div>
+                        <button class="btn btn-primary btn-sm" type="button" id="empty_new_playlist">New Playlist</button>
+                    </div>
+                `;
+                const newBtn = $("#empty_new_playlist");
+                if (newBtn) newBtn.addEventListener("click", () => openModal("new_playlist", null, ""));
+                return;
+            }
+            pls.forEach(pl => {
+                const isActive = state.selectedPlaylist && state.selectedPlaylist.type === pl.type && state.selectedPlaylist.id === pl.id;
+                const row = document.createElement("div");
+                row.className = "list-row";
+                const item = document.createElement("button");
+                item.type = "button";
+                item.className = "list-item" + (isActive ? " active" : "");
+                item.innerHTML = `<div class="li-title">${escapeHtml(pl.name)}</div><div class="li-sub">${escapeHtml(pl.type)} - ${pl.count} tracks</div>`;
+                item.addEventListener("click", () => {
+                    setView("playlists");
+                    selectPlaylist(pl.type, pl.id).catch(err => toast(err));
+                });
+                const pin = document.createElement("button");
+                pin.type = "button";
+                pin.className = "icon-btn pin-btn" + (pl.pinned ? " active" : "");
+                pin.title = pl.pinned ? "Unpin playlist" : "Pin playlist";
+                pin.textContent = "P";
+                pin.addEventListener("click", async (e) => {
+                    e.stopPropagation();
+                    try {
+                        await apiSend(`/api/playlists/${encodeURIComponent(pl.type)}/${encodeURIComponent(pl.id)}`, "PATCH", { pinned: !pl.pinned });
+                        await refresh();
+                        if (state.view === "playlists" && state.selectedPlaylist) {
+                            await selectPlaylist(state.selectedPlaylist.type, state.selectedPlaylist.id);
+                        }
+                    } catch (err) {
+                        toast(err);
+                    }
+                });
+                row.appendChild(item);
+                row.appendChild(pin);
+                list.appendChild(row);
+            });
+        }
+
+        async function selectPlaylist(type, id) {
+            state.selectedPlaylist = { type, id };
+            renderPlaylistsList();
+            const data = await apiGet(`/api/playlist/${encodeURIComponent(type)}/${encodeURIComponent(id)}`);
+            state.currentPlaylistData = data;
+            updateCommandStatus(`${(data.tracks || []).length} tracks - ${data.type}`);
+            renderPlaylistTracks(data);
+        }
+
+        function renderPlaylistTracks(data) {
+            setText($("#playlist_title"), data ? `${data.name}` : "Playlist");
+            $("#btn_rename_playlist").hidden = !data;
+            $("#btn_delete_playlist").hidden = !data;
+
+            const content = $("#playlist_content");
+            const search = $("#search").value.trim().toLowerCase();
+            let rows = (data && data.tracks) ? data.tracks.slice() : [];
+            if (search) rows = rows.filter(t => ((t.title || "").toLowerCase().includes(search)) || ((t.artist || "").toLowerCase().includes(search)));
+            updateCommandStatus(`${rows.length} tracks - ${data.type}`);
+
+            if (!rows.length) {
+                content.innerHTML = `<div class="empty">No tracks to show.</div>`;
+                return;
+            }
+
+            content.innerHTML = `
+                <table class="table table-compact">
+                    <thead>
+                        <tr>
+                            <th style="width: 54px;">Fav</th>
+                            <th style="width: 56px;">Play</th>
+                            <th>Title</th>
+                            <th style="width: 76px; text-align:right;">Dur</th>
+                            <th style="width: 64px;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.map((t, idx) => {
+                            const title = t.title || t.video_id;
+                            const showSub = t.title && t.title !== t.video_id;
+                            const dur = (t.duration_seconds && Number(t.duration_seconds) > 0) ? fmtDuration(t.duration_seconds) : "--";
+                            const fav = isSongFavorite(t.video_id);
+                            return `
+                                <tr data-index="${idx}">
+                                    <td><button class="icon-btn ${fav ? "active" : ""}" data-action="fav" data-video="${escapeHtml(t.video_id)}" title="${fav ? "Unfavorite" : "Favorite"}">${fav ? "*" : "."}</button></td>
+                                    <td><button class="icon-btn" data-action="play" data-index="${idx}" title="Play">&gt;</button></td>
+                                    <td>
+                                        <div class="t-title">${escapeHtml(title)}</div>
+                                        <div class="t-sub">${escapeHtml(t.artist || "")}${showSub ? " - " + escapeHtml(t.video_id) : ""} ${songHealthBadge(t.video_id)}</div>
+                                    </td>
+                                    <td class="dur">${escapeHtml(dur)}</td>
+                                    <td class="actions">
+                                        <button class="icon-btn" data-action="more" data-video="${escapeHtml(t.video_id)}" data-index="${idx}" title="More">...</button>
+                                    </td>
+                                </tr>
+                            `;
+                        }).join("")}
+                    </tbody>
+                </table>
+            `;
+
+            content.querySelectorAll("button[data-action]").forEach(btn => {
+                btn.addEventListener("click", async () => {
+                    const action = btn.getAttribute("data-action");
+                    if (action === "play") {
+                        const idx = Number(btn.getAttribute("data-index"));
+                        setQueue(data.name, (data.tracks || []).map(x => x.video_id), idx);
+                        return;
+                    }
+                    if (action === "fav") {
+                        const videoId = btn.getAttribute("data-video");
+                        await toggleSongFavorite(videoId, !isSongFavorite(videoId));
+                        return;
+                    }
+                    const videoId = btn.getAttribute("data-video");
+                    if (action === "more") return openRowMenu(btn, videoId, { context: "playlist" });
+                });
+            });
+
+            content.querySelectorAll("tbody tr[data-index]").forEach(row => {
+                row.addEventListener("dblclick", () => {
+                    const idx = Number(row.getAttribute("data-index"));
+                    if (!Number.isNaN(idx)) setQueue(data.name, (data.tracks || []).map(x => x.video_id), idx);
+                });
+            });
+        }
+
+        function renderSongs() {
+            const content = $("#library_content");
+            const search = $("#search").value.trim().toLowerCase();
+            let rows = state.songs || [];
+            if (search) rows = rows.filter(t => ((t.title || "").toLowerCase().includes(search)) || ((t.artist || "").toLowerCase().includes(search)));
+
+            if (state.filterMode === "available") {
+                rows = rows.filter(t => t.health_status === "ok");
+            } else if (state.filterMode === "favorites") {
+                rows = rows.filter(t => !!t.favorite);
+            } else if (state.filterMode === "never") {
+                rows = rows.filter(t => (t.play_count || 0) === 0);
+            } else if (state.filterMode === "most") {
+                rows = rows.slice().sort((a, b) => (b.play_count || 0) - (a.play_count || 0));
+            }
+
+            if (state.sortMode === "az") {
+                rows = rows.slice().sort((a, b) => String(a.title || "").localeCompare(String(b.title || "")));
+            } else if (state.sortMode === "plays") {
+                rows = rows.slice().sort((a, b) => (b.play_count || 0) - (a.play_count || 0));
+            }
+
+            setText($("#library_title"), `Songs (${rows.length})`);
+            state.visibleSongIds = rows.map(x => x.video_id);
+
+            updateSelectionBar();
+
+            if (!rows.length) {
+                content.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-title">No songs to show.</div>
+                        <div class="empty-copy">Your library is empty.</div>
+                    </div>
+                `;
+                return;
+            }
+
+            content.innerHTML = `
+                <table class="table table-compact">
+                    <thead>
+                        <tr>
+                            <th style="width: 40px;"><input class="rowcheck" id="select_visible" type="checkbox" title="Select visible"></th>
+                            <th style="width: 54px;">Fav</th>
+                            <th style="width: 56px;">Play</th>
+                            <th>Title</th>
+                            <th style="width: 76px; text-align:right;">Dur</th>
+                            <th style="width: 64px;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.map((t, idx) => {
+                            const title = t.title || t.video_id;
+                            const dur = (t.duration_seconds && Number(t.duration_seconds) > 0) ? fmtDuration(t.duration_seconds) : "--";
+                            const fav = !!t.favorite;
+                            return `
+                            <tr data-index="${idx}">
+                                <td><input class="rowcheck" data-index="${idx}" type="checkbox" ${state.selectedSongs.has(t.video_id) ? "checked" : ""}></td>
+                                <td><button class="icon-btn ${fav ? "active" : ""}" data-action="fav" data-video="${escapeHtml(t.video_id)}" title="${fav ? "Unfavorite" : "Favorite"}">${fav ? "*" : "."}</button></td>
+                                <td><button class="icon-btn" data-action="play" data-index="${idx}" title="Play">&gt;</button></td>
+                                <td>
+                                    <div class="t-title">${escapeHtml(title)}</div>
+                                    <div class="t-sub">${escapeHtml(t.artist || "")}${t.added_at ? " - " + escapeHtml(t.added_at) : ""} ${songHealthBadge(t.video_id)}</div>
+                                </td>
+                                <td class="dur">${escapeHtml(dur)}</td>
+                                <td class="actions">
+                                    <button class="icon-btn" data-action="more" data-video="${escapeHtml(t.video_id)}" data-index="${idx}" title="More">...</button>
+                                </td>
+                            </tr>
+                            `;
+                        }).join("")}
+                    </tbody>
+                </table>
+            `;
+
+            content.querySelectorAll("button[data-action]").forEach(btn => {
+                btn.addEventListener("click", async () => {
+                    const action = btn.getAttribute("data-action");
+                    if (action === "play") {
+                        const idx = Number(btn.getAttribute("data-index"));
+                        setQueue("Songs", rows.map(x => x.video_id), idx);
+                        return;
+                    }
+                    if (action === "fav") {
+                        const videoId = btn.getAttribute("data-video");
+                        await toggleSongFavorite(videoId, !isSongFavorite(videoId));
+                        return;
+                    }
+                    const videoId = btn.getAttribute("data-video");
+                    if (action === "more") return openRowMenu(btn, videoId, { context: "songs" });
+                });
+            });
+
+            const selectVisible = $("#select_visible");
+            if (selectVisible) {
+                selectVisible.addEventListener("change", () => {
+                    if (selectVisible.checked) {
+                        for (const id of state.visibleSongIds) state.selectedSongs.add(id);
+                    } else {
+                        for (const id of state.visibleSongIds) state.selectedSongs.delete(id);
+                    }
+                    renderSongs();
+                });
+            }
+
+            content.querySelectorAll(".rowcheck[data-index]").forEach(cb => {
+                cb.addEventListener("click", (e) => {
+                    const idx = Number(cb.getAttribute("data-index"));
+                    if (Number.isNaN(idx)) return;
+                    const vid = rows[idx].video_id;
+                    if (e.shiftKey && state.lastClickedIndex != null) {
+                        const a = Math.min(state.lastClickedIndex, idx);
+                        const b = Math.max(state.lastClickedIndex, idx);
+                        const wantChecked = cb.checked;
+                        for (let i = a; i <= b; i++) {
+                            const v = rows[i].video_id;
+                            if (wantChecked) state.selectedSongs.add(v);
+                            else state.selectedSongs.delete(v);
+                        }
+                    } else {
+                        if (cb.checked) state.selectedSongs.add(vid);
+                        else state.selectedSongs.delete(vid);
+                    }
+                    state.lastClickedIndex = idx;
+                    updateSelectionBar();
+                });
+            });
+
+            content.querySelectorAll("tbody tr[data-index]").forEach(row => {
+                row.addEventListener("dblclick", () => {
+                    const idx = Number(row.getAttribute("data-index"));
+                    if (!Number.isNaN(idx)) setQueue("Songs", rows.map(x => x.video_id), idx);
+                });
+            });
+            updateSelectionBar();
+        }
+
+        function setQueue(title, videoIds, startIndex) {
+            state.queueTitle = title;
+            state.queue = (videoIds || []).slice();
+            state.queueIndex = Math.max(0, Math.min(Number(startIndex) || 0, state.queue.length - 1));
+            renderQueue();
+            playCurrent();
+        }
+
+        function playCurrent() {
+            const audio = $("#audio");
+            if (state.queueIndex < 0 || state.queueIndex >= state.queue.length) return;
+            const videoId = state.queue[state.queueIndex];
+            state.restorePositionSeconds = null;
+            state.audioRetryCount = 0;
+            clearTimeout(state.audioRetryTimer);
+            state.playbackDesired = true;
+            audio.src = `/library/song/${encodeURIComponent(videoId)}`;
+            audio.play().catch(() => toast("File missing."));
+
+            const song = (state.library && state.library.songs && state.library.songs[videoId]) ? state.library.songs[videoId] : null;
+            const title = song ? (song.title_override || song.title || videoId) : videoId;
+            const artist = song ? (song.artist || "") : "";
+            const thumb = song ? (song.thumbnail_url || "") : "";
+
+            setText($("#np_title"), title);
+            setText($("#np_sub"), artist);
+            $("#p_thumb").innerHTML = thumbHtml(thumb, title);
+            $("#np_art").innerHTML = thumbHtml(thumb, title);
+            $("#btn_play").textContent = "||";
+            renderQueue();
+
+            // Inspector now playing card
+            setText($("#np_panel_title"), title);
+            setText($("#np_panel_artist"), artist);
+            const nextVid = state.queueIndex + 1 < state.queue.length ? state.queue[state.queueIndex + 1] : "";
+            if (nextVid) setText($("#np_panel_next"), getSongTitle(nextVid));
+            else setText($("#np_panel_next"), "-");
+
+            const now = Date.now();
+            if (state.lastPlayedMark.video_id !== videoId || (now - state.lastPlayedMark.ts) > 3000) {
+                state.lastPlayedMark = { video_id: videoId, ts: now };
+                fetch(`/api/songs/${encodeURIComponent(videoId)}/played`, { method: "POST" })
+                    .then(() => apiGet("/api/stats"))
+                    .then((s) => {
+                        state.stats = s;
+                        if (state.view === "stats") renderStats();
+                        return apiGet("/api/library");
+                    })
+                    .then((lib) => {
+                        state.library = lib;
+                        renderRecent();
+                    })
+                    .catch(() => {});
+            }
+        }
+
+        function togglePlay() {
+            const a = $("#audio");
+            if (!a.src) {
+                if (state.queue.length && state.queueIndex < 0) state.queueIndex = 0;
+                if (state.queueIndex >= 0) return playCurrent();
+                return;
+            }
+            if (a.paused) {
+                state.playbackDesired = true;
+                a.play().catch(() => toast("File missing."));
+            } else {
+                state.playbackDesired = false;
+                a.pause();
+            }
+        }
+
+        function nextTrack(dir) {
+            if (!state.queue.length) return;
+            if (state.queueIndex < 0) state.queueIndex = 0;
+            if (state.repeat === "one") return playCurrent();
+            const next = state.queueIndex + (dir > 0 ? 1 : -1);
+            if (next < 0) state.queueIndex = state.repeat === "all" ? state.queue.length - 1 : 0;
+            else if (next >= state.queue.length) state.queueIndex = state.repeat === "all" ? 0 : state.queue.length - 1;
+            else state.queueIndex = next;
+            playCurrent();
+        }
+
+        function setShuffle(on) {
+            state.shuffle = !!on;
+            $("#btn_shuffle").classList.toggle("active", state.shuffle);
+            schedulePlaybackSync();
+        }
+
+        function cycleRepeat() {
+            state.repeat = state.repeat === "off" ? "all" : (state.repeat === "all" ? "one" : "off");
+            $("#btn_repeat").classList.toggle("active", state.repeat !== "off");
+            $("#btn_repeat").textContent = state.repeat === "off" ? "rp" : (state.repeat === "all" ? "ra" : "r1");
+            schedulePlaybackSync();
+        }
+
+        function onEnded() {
+            if (state.repeat === "one") return playCurrent();
+            if (state.shuffle) {
+                const next = Math.floor(Math.random() * state.queue.length);
+                state.queueIndex = next;
+                return playCurrent();
+            }
+            nextTrack(1);
+        }
+
+        function openModal(mode, target, currentName) {
+            const b = $("#modal_backdrop");
+            const m = $("#modal");
+            state.modalMode = mode;
+            state.modalTarget = target;
+            $("#modal_title").textContent = mode === "new_playlist" ? "New Playlist" :
+                (mode === "rename_playlist" ? "Rename Playlist" : "Rename Song");
+            $("#modal_name").value = currentName || "";
+            b.hidden = false;
+            m.hidden = false;
+            $("#modal_name").focus();
+        }
+
+        function closeModal() {
+            $("#modal_backdrop").hidden = true;
+            $("#modal").hidden = true;
+            state.modalMode = null;
+            state.modalTarget = null;
+        }
+
+        async function modalSave() {
+            const name = ($("#modal_name").value || "").trim();
+            if (!name) return toast("Name required");
+            const mode = state.modalMode;
+            const t = state.modalTarget;
+            closeModal();
+
+            if (mode === "new_playlist") {
+                if (state.pendingCreateFromQueue) {
+                    state.pendingCreateFromQueue = false;
+                    const res = await apiSend("/api/local-playlists", "POST", { name });
+                    const pid = res && res.local_playlist_id;
+                    if (pid) await apiSend(`/api/local-playlists/${encodeURIComponent(pid)}/tracks`, "POST", { video_ids: state.queue.slice() });
+                    await refresh();
+                    setView("playlists");
+                    state.selectedPlaylist = { type: "local", id: pid };
+                    await selectPlaylist("local", pid);
+                    toast("Saved queue");
+                    return;
+                }
+                await apiSend("/api/local-playlists", "POST", { name });
+                await refresh();
+                setView("playlists");
+                return;
+            }
+
+            if (mode === "rename_playlist") {
+                if (!t) return;
+                await apiSend(`/api/playlists/${encodeURIComponent(t.type)}/${encodeURIComponent(t.id)}`, "PATCH", { name });
+                await refresh();
+                if (state.view === "playlists" && state.selectedPlaylist) await selectPlaylist(state.selectedPlaylist.type, state.selectedPlaylist.id);
+                return;
+            }
+
+            if (mode === "rename_song") {
+                const vid = t && t.video_id;
+                if (!vid) return;
+                await apiSend(`/api/songs/${encodeURIComponent(vid)}`, "PATCH", { title_override: name });
+                await refresh();
+                if (state.view === "playlists" && state.selectedPlaylist) await selectPlaylist(state.selectedPlaylist.type, state.selectedPlaylist.id);
+                return;
+            }
+        }
+
+        function openDeleteModal(text, target) {
+            $("#modal2_text").textContent = text;
+            state.deleteTarget = target;
+            $("#modal2_backdrop").hidden = false;
+            $("#modal2").hidden = false;
+        }
+
+        function closeDeleteModal() {
+            $("#modal2_backdrop").hidden = true;
+            $("#modal2").hidden = true;
+            state.deleteTarget = null;
+        }
+
+        async function modalDelete() {
+            const t = state.deleteTarget;
+            closeDeleteModal();
+            if (!t) return;
+            if (state.selectedPlaylist && state.selectedPlaylist.type === t.type && state.selectedPlaylist.id === t.id) {
+                state.selectedPlaylist = null;
+                state.currentPlaylistData = null;
+                setText($("#playlist_title"), "Playlist");
+                $("#playlist_content").innerHTML = `<div class="empty">Select a playlist.</div>`;
+            }
+            await apiSend(`/api/playlists/${encodeURIComponent(t.type)}/${encodeURIComponent(t.id)}`, "DELETE", null);
+            await refresh();
+            renderPlaylistsList();
+            updateCommandStatus();
+            toast("Deleted playlist");
+        }
+
+        function openAddModal(videoId) {
+            state.pendingAddVideoId = videoId;
+            const song = (state.library && state.library.songs) ? state.library.songs[videoId] : null;
+            const title = song ? (song.title_override || song.title || videoId) : videoId;
+            $("#modal3_track").textContent = title;
+            const sel = $("#modal3_playlist");
+            sel.innerHTML = "";
+            const lps = state.library ? (state.library.local_playlists || {}) : {};
+            Object.entries(lps).forEach(([id, p]) => {
+                const opt = document.createElement("option");
+                opt.value = id;
+                opt.textContent = p.name || id;
+                sel.appendChild(opt);
+            });
+            $("#modal3_backdrop").hidden = false;
+            $("#modal3").hidden = false;
+        }
+
+        function closeAddModal() {
+            $("#modal3_backdrop").hidden = true;
+            $("#modal3").hidden = true;
+            state.pendingAddVideoId = null;
+            state.pendingBatchAdd = null;
+        }
+
+        async function modalAddToLocal() {
+            const pid = $("#modal3_playlist").value;
+            const ids = state.pendingBatchAdd ? state.pendingBatchAdd.slice() : [state.pendingAddVideoId];
+            closeAddModal();
+            if (!pid) return;
+            await apiSend(`/api/local-playlists/${encodeURIComponent(pid)}/tracks`, "POST", { video_ids: ids });
+            await refresh();
+            toast("Added");
+        }
+
+        // Wire up events
+        $("#nav_home").addEventListener("click", () => setView("home"));
+        $("#nav_library").addEventListener("click", () => setView("library"));
+        $("#nav_playlists").addEventListener("click", () => setView("playlists"));
+        $("#nav_stats").addEventListener("click", () => setView("stats"));
+        $("#nav_account").addEventListener("click", () => setView("account"));
+        $("#home_open_library").addEventListener("click", () => setView("library"));
+        $("#home_import").addEventListener("click", () => $("#import_music_files").click());
+        $(".home-columns").addEventListener("click", event => {
+            const button = event.target.closest("button[data-home-track]");
+            if (!button) return;
+            const trackId = button.dataset.homeTrack;
+            setQueue("Home", [trackId], 0);
+        });
+
+        $("#btn_refresh").addEventListener("click", () => refresh().catch(err => toast(err)));
+        $("#btn_logout").addEventListener("click", async () => {
+            try { await apiSend("/auth/logout", "POST", null); } catch (e) {}
+            window.location.href = "/auth/login";
+        });
+        $("#create_user_form").addEventListener("submit", async event => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const data = Object.fromEntries(new FormData(form).entries());
+            try {
+                await apiSend("/api/users", "POST", data);
+                form.reset();
+                await renderAccount();
+                toast("Account created");
+            } catch (err) { toast(err.message || err); }
+        });
+        $("#share_collection_form").addEventListener("submit", async event => {
+            event.preventDefault();
+            const collectionId = $("#share_collection_select").value;
+            const userId = $("#share_user_select").value;
+            if (!collectionId || !userId) return;
+            try {
+                await apiSend(`/api/collections/${encodeURIComponent(collectionId)}/members`, "POST", { user_id: userId });
+                toast("Collection access granted");
+            } catch (err) { toast(err.message || err); }
+        });
+        document.querySelector(".account-layout").addEventListener("click", async event => {
+            const button = event.target.closest("button[data-account-action]");
+            if (!button) return;
+            const id = button.dataset.id;
+            try {
+                if (button.dataset.accountAction === "revoke-device") {
+                    await apiSend(`/api/devices/${encodeURIComponent(id)}`, "DELETE", null);
+                    if (state.playbackDeviceId === id) {
+                        try { localStorage.removeItem(deviceStorageKey()); } catch (e) {}
+                        state.playbackDeviceId = "";
+                    }
+                } else if (button.dataset.accountAction === "revoke-session") {
+                    await apiSend(`/auth/sessions/${encodeURIComponent(id)}`, "DELETE", null);
+                } else if (button.dataset.accountAction === "toggle-user") {
+                    await apiSend(`/api/users/${encodeURIComponent(id)}/active`, "PATCH", { active: button.dataset.active !== "1" });
+                }
+                await renderAccount();
+            } catch (err) {
+                toast(err.message || err);
+                if (String(err.message || err).includes("authentication_required")) window.location.href = "/auth/login";
+            }
+        });
+        $("#btn_import_music").addEventListener("click", () => $("#import_music_files").click());
+        $("#import_music_files").addEventListener("change", event => {
+            uploadMusicFiles(event.target.files).catch(err => toast(err.message || err)).finally(() => { event.target.value = ""; });
+        });
+        $("#btn_import_folder").addEventListener("click", () => $("#import_music_folder").click());
+        $("#import_music_folder").addEventListener("change", event => {
+            uploadMusicFiles(event.target.files).catch(err => toast(err.message || err)).finally(() => { event.target.value = ""; });
+        });
+        $("#btn_scan_server_folder").addEventListener("click", () => scanConfiguredImportRoot().catch(err => toast(err.message || err)));
+
+        $("#btn_toggle_inspector").addEventListener("click", () => setInspectorHidden(!state.inspectorHidden));
+
+        $("#btn_new_playlist").addEventListener("click", () => openModal("new_playlist", null, ""));
+        $("#btn_rename_playlist").addEventListener("click", () => {
+            if (!state.selectedPlaylist) return;
+            const current = state.selectedPlaylist.type === "local"
+                ? ((state.library && state.library.local_playlists && state.library.local_playlists[state.selectedPlaylist.id]) ? state.library.local_playlists[state.selectedPlaylist.id].name : "")
+                : ((state.library && state.library.playlists && state.library.playlists[state.selectedPlaylist.id]) ? state.library.playlists[state.selectedPlaylist.id].name : "");
+            openModal("rename_playlist", state.selectedPlaylist, current || "Playlist");
+        });
+        $("#btn_delete_playlist").addEventListener("click", () => {
+            if (!state.selectedPlaylist) return;
+            const type = state.selectedPlaylist.type;
+            const kind = type === "local" ? "local playlist" : "imported playlist";
+            openDeleteModal(`Delete this ${kind}? Songs used only by this playlist will be removed from your library. The audio files remain on disk.`, state.selectedPlaylist);
+        });
+
+        $("#btn_queue_clear").addEventListener("click", () => clearQueue());
+        $("#btn_queue_save").addEventListener("click", () => {
+            if (!state.queue.length) return toast("Queue is empty");
+            openModal("new_playlist", null, "Queue");
+            state.pendingCreateFromQueue = true;
+        });
+        $("#btn_queue_shuffle").addEventListener("click", () => {
+            if (state.queue.length < 2) return;
+            const currentVid = state.queue[state.queueIndex] || null;
+            const rest = state.queue.filter((_, idx) => idx !== state.queueIndex);
+            for (let i = rest.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                const tmp = rest[i];
+                rest[i] = rest[j];
+                rest[j] = tmp;
+            }
+            state.queue = currentVid ? [currentVid, ...rest] : rest;
+            state.queueIndex = currentVid ? 0 : -1;
+            renderQueue();
+        });
+
+        $("#sel_add_queue").addEventListener("click", () => {
+            for (const vid of state.selectedSongs) state.queue.push(vid);
+            if (state.queueIndex < 0 && state.queue.length) state.queueIndex = 0;
+            renderQueue();
+            toast("Added to queue");
+        });
+        $("#sel_add_playlist").addEventListener("click", async () => {
+            const ids = Array.from(state.selectedSongs);
+            if (!ids.length) return;
+            openAddModal(ids[0]);
+            state.pendingBatchAdd = ids;
+        });
+        $("#sel_clean").addEventListener("click", async () => {
+            const ids = Array.from(state.selectedSongs);
+            if (!ids.length) return;
+            try {
+                for (const vid of ids) {
+                    await apiSend(`/api/songs/${encodeURIComponent(vid)}/clean-title`, "POST", { mode: "both" });
+                }
+                await refresh();
+                if (state.view === "playlists" && state.selectedPlaylist) await selectPlaylist(state.selectedPlaylist.type, state.selectedPlaylist.id);
+            } catch (err) {
+                toast(err);
+            }
+        });
+        $("#sel_clear").addEventListener("click", () => {
+            state.selectedSongs.clear();
+            renderSongs();
+        });
+        $("#sel_delete").addEventListener("click", () => {
+            const ids = Array.from(state.selectedSongs);
+            if (!ids.length) return;
+            openDeleteSongsModal(ids);
+        });
+
+        $("#search").addEventListener("input", () => {
+            if (state.view === "library") renderSongs();
+            else if (state.view === "playlists" && state.currentPlaylistData) renderPlaylistTracks(state.currentPlaylistData);
+        });
+
+        $("#song_sort").addEventListener("change", () => { state.sortMode = $("#song_sort").value; renderSongs(); });
+        $("#song_filter").addEventListener("change", () => { state.filterMode = $("#song_filter").value; renderSongs(); });
+
+        // Player controls
+        $("#btn_prev").addEventListener("click", () => nextTrack(-1));
+        $("#btn_next").addEventListener("click", () => nextTrack(1));
+        $("#btn_play").addEventListener("click", () => togglePlay());
+        $("#btn_shuffle").addEventListener("click", () => setShuffle(!state.shuffle));
+        $("#btn_repeat").addEventListener("click", () => cycleRepeat());
+
+        $("#audio").addEventListener("ended", () => onEnded());
+        $("#audio").addEventListener("pause", () => { $("#btn_play").textContent = ">"; schedulePlaybackSync(); });
+        $("#audio").addEventListener("play", () => { $("#btn_play").textContent = "||"; schedulePlaybackSync(); });
+
+        $("#audio").addEventListener("volumechange", () => {
+            try { localStorage.setItem("sp_lite_volume", String($("#audio").volume)); } catch (e) {}
+            $("#btn_mute").classList.toggle("active", $("#audio").muted || $("#audio").volume === 0);
+            $("#p_vol").value = String(volumeToSlider($("#audio").volume));
+        });
+        $("#audio").addEventListener("timeupdate", () => {
+            const a = $("#audio");
+            const cur = a.currentTime || 0;
+            const dur = a.duration || 0;
+            setText($("#p_cur"), fmtDuration(cur));
+            setText($("#p_dur"), dur ? fmtDuration(dur) : "0:00");
+            setText($("#np_progress_text"), `${fmtDuration(cur)} / ${dur ? fmtDuration(dur) : "0:00"}`);
+            const fill = $("#np_progress_fill");
+            if (fill) fill.style.width = dur > 0 ? `${Math.min(100, Math.max(0, (cur / dur) * 100))}%` : "0%";
+            const seek = $("#p_seek");
+            if (!seek.dataset.dragging) {
+                seek.value = dur > 0 ? String(Math.floor((cur / dur) * 1000)) : "0";
+            }
+            if (Date.now() - state.lastPlaybackSyncAt >= 15000) {
+                state.lastPlaybackSyncAt = Date.now();
+                schedulePlaybackSync();
+            }
+        });
+        $("#audio").addEventListener("loadedmetadata", () => {
+            const a = $("#audio");
+            if (state.restorePositionSeconds != null && Number.isFinite(a.duration) && a.duration > 0) {
+                a.currentTime = Math.min(state.restorePositionSeconds, Math.max(0, a.duration - 1));
+                state.restorePositionSeconds = null;
+            }
+            const dur = a.duration || 0;
+            setText($("#p_dur"), dur ? fmtDuration(dur) : "0:00");
+            setText($("#np_progress_text"), `0:00 / ${dur ? fmtDuration(dur) : "0:00"}`);
+            schedulePlaybackSync();
+        });
+        $("#audio").addEventListener("error", () => {
+            const audio = $("#audio");
+            const videoId = state.queue[state.queueIndex];
+            // Retry only transient network failures. Decode, missing-file and
+            // unsupported-format errors should be reported without looping.
+            if (audio.error?.code === 2 && state.audioRetryCount < 3 && videoId) {
+                const attempt = ++state.audioRetryCount;
+                const position = Number(audio.currentTime) || 0;
+                const shouldResume = state.playbackDesired;
+                const source = `/library/song/${encodeURIComponent(videoId)}?retry=${attempt}`;
+                toast(`Connection interrupted. Reconnecting (${attempt}/3)…`);
+                state.audioRetryTimer = setTimeout(() => {
+                    if (state.queue[state.queueIndex] !== videoId) return;
+                    state.restorePositionSeconds = position;
+                    audio.src = source;
+                    audio.load();
+                    if (shouldResume) audio.play().catch(() => {});
+                }, 700 * attempt);
+                return;
+            }
+            toast("Audio could not be played. Check that the file exists and the browser supports its format.");
+            $("#btn_play").textContent = ">";
+            schedulePlaybackSync();
+        });
+
+        // Seek bar
+        $("#p_seek").addEventListener("input", () => { $("#p_seek").dataset.dragging = "1"; });
+        $("#p_seek").addEventListener("change", () => {
+            const a = $("#audio");
+            const dur = a.duration || 0;
+            const v = Number($("#p_seek").value) || 0;
+            if (dur > 0) a.currentTime = (v / 1000) * dur;
+            delete $("#p_seek").dataset.dragging;
+            schedulePlaybackSync();
+        });
+
+        // Volume slider + mute
+        $("#p_vol").addEventListener("input", () => {
+            const a = $("#audio");
+            a.volume = sliderToVolume($("#p_vol").value);
+        });
+        $("#btn_mute").addEventListener("click", () => {
+            const a = $("#audio");
+            a.muted = !a.muted;
+            $("#btn_mute").textContent = a.muted ? "m" : "v";
+            $("#btn_mute").classList.toggle("active", a.muted);
+        });
+
+        // Modals wiring
+        $("#modal_close").addEventListener("click", () => closeModal());
+        $("#modal_cancel").addEventListener("click", () => closeModal());
+        $("#modal_backdrop").addEventListener("click", () => closeModal());
+        $("#modal_save").addEventListener("click", () => modalSave().catch(err => toast(err)));
+
+        $("#modal2_close").addEventListener("click", () => closeDeleteModal());
+        $("#modal2_cancel").addEventListener("click", () => closeDeleteModal());
+        $("#modal2_backdrop").addEventListener("click", () => closeDeleteModal());
+        $("#modal2_delete").addEventListener("click", () => modalDelete().catch(err => toast(err)));
+
+        $("#modal3_close").addEventListener("click", () => closeAddModal());
+        $("#modal3_cancel").addEventListener("click", () => closeAddModal());
+        $("#modal3_backdrop").addEventListener("click", () => closeAddModal());
+        $("#modal3_add").addEventListener("click", () => modalAddToLocal().catch(err => toast(err)));
+
+        // Delete song modal wiring
+        const close4 = () => {
+            $("#modal4_backdrop").hidden = true;
+            $("#modal4").hidden = true;
+            state.deleteSongTarget = null;
+        };
+        $("#modal4_close").addEventListener("click", close4);
+        $("#modal4_cancel").addEventListener("click", close4);
+        $("#modal4_backdrop").addEventListener("click", close4);
+        $("#modal4_delete").addEventListener("click", async () => {
+            const t = state.deleteSongTarget;
+            if (!t) return close4();
+            try {
+                const ids = (t.video_ids || [t.video_id]).filter(Boolean);
+                const permanent = state.library?.context?.role === "admin" && $("#permanent_delete_files").checked;
+                await apiSend("/api/songs/remove", "POST", { video_ids: ids, mode: permanent ? "delete_files" : "library_only" });
+                const curVid = state.queue[state.queueIndex] || null;
+                const deleted = new Set(ids);
+                state.queue = state.queue.filter(v => !deleted.has(v));
+                if (!state.queue.length) state.queueIndex = -1;
+                else if (curVid) {
+                    state.queueIndex = state.queue.indexOf(curVid);
+                    if (state.queueIndex < 0) state.queueIndex = 0;
+                }
+                for (const id of ids) state.selectedSongs.delete(id);
+                renderQueue();
+                close4();
+                await refresh();
+                if (state.view === "playlists" && state.selectedPlaylist) await selectPlaylist(state.selectedPlaylist.type, state.selectedPlaylist.id);
+                toast(permanent ? "Removed track and checked audio references" : (ids.length === 1 ? "Removed from library" : `Removed ${ids.length} tracks from library`));
+            } catch (err) {
+                toast(err);
+            }
+        });
+
+        // Row menu close behaviors
+        document.addEventListener("click", (e) => {
+            const m = $("#row_menu");
+            if (!m || m.hidden) return;
+            if (m.contains(e.target)) return;
+            if (e.target && e.target.closest && e.target.closest("button[data-action=\"more\"]")) return;
+            closeRowMenu();
+        });
+        window.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") { closeRowMenu(); closeModal(); closeDeleteModal(); closeAddModal(); }
+        });
+
+        // Keyboard shortcuts
+        window.addEventListener("keydown", (e) => {
+            if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT")) return;
+            if (e.key === " ") {
+                e.preventDefault();
+                togglePlay();
+            } else if (e.key === "/") {
+                e.preventDefault();
+                $("#search").focus();
+                $("#search").select();
+            } else if (e.key === "ArrowRight" || e.key.toLowerCase() === "k") {
+                nextTrack(1);
+            } else if (e.key === "ArrowLeft" || e.key.toLowerCase() === "j") {
+                nextTrack(-1);
+            }
+        });
+
+        // Boot
+        try {
+            const v = localStorage.getItem("sp_lite_volume");
+            if (v != null) $("#audio").volume = Math.max(0, Math.min(MASTER_VOLUME_CAP, Number(v) || 0.22));
+            else $("#audio").volume = 0.22;
+            $("#p_vol").value = String(volumeToSlider($("#audio").volume));
+        } catch (e) {}
+        try {
+            const hidden = localStorage.getItem("sp_lite_inspector_hidden") === "1";
+            setInspectorHidden(hidden);
+        } catch (e) {}
+        setView("home");
+        loadConfiguredImportRoots();
+        refresh().then(() => {
+            restoreQueueState();
+            return initializePlaybackSession();
+        }).catch(err => toast(err));
+    </script>
+</body>
+</html>

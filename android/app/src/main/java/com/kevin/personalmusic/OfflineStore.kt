@@ -1,0 +1,366 @@
+package com.kevin.personalmusic
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import org.json.JSONArray
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.security.MessageDigest
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+
+data class PlaylistSyncReport(val downloaded: Int, val failures: List<String>, val deferredByWifiOnly: Boolean = false)
+
+/** Hash-addressed app-private audio, cached library metadata, playlist sync selections and pending events. */
+class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "offline_library.db", null, 2) {
+    private val appContext = context.applicationContext
+    private val blobDirectory = File(appContext.filesDir, "offline-audio").apply { mkdirs() }
+    private val artworkDirectory = File(appContext.filesDir, "offline-artwork").apply { mkdirs() }
+    private val preferences = appContext.getSharedPreferences("offline_preferences", Context.MODE_PRIVATE)
+
+    override fun onCreate(db: SQLiteDatabase) = createSchema(db)
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            createSchema(db)
+            db.execSQL(
+                "INSERT OR IGNORE INTO offline_track_refs(account_id,track_id,sha256,byte_size,source_type,source_id) " +
+                    "SELECT account_id,track_id,sha256,byte_size,'manual',track_id FROM offline_tracks"
+            )
+            db.execSQL("DROP TABLE offline_tracks")
+        }
+    }
+
+    private fun createSchema(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE offline_track_refs (account_id TEXT NOT NULL, track_id TEXT NOT NULL, sha256 TEXT NOT NULL, byte_size INTEGER NOT NULL, source_type TEXT NOT NULL, source_id TEXT NOT NULL, PRIMARY KEY(account_id,track_id,source_type,source_id))")
+        db.execSQL("CREATE INDEX offline_track_refs_sha ON offline_track_refs(sha256)")
+        db.execSQL("CREATE TABLE cached_tracks (account_id TEXT NOT NULL, track_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, duration_seconds INTEGER NOT NULL, artwork_url TEXT NOT NULL, sha256 TEXT NOT NULL, byte_size INTEGER NOT NULL, favorite INTEGER NOT NULL, artwork_file TEXT NOT NULL DEFAULT '', PRIMARY KEY(account_id,track_id))")
+        db.execSQL("CREATE TABLE cached_playlists (account_id TEXT NOT NULL, playlist_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, track_ids TEXT NOT NULL, PRIMARY KEY(account_id,playlist_id))")
+        db.execSQL("CREATE TABLE playlist_sync (account_id TEXT NOT NULL, playlist_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, enabled INTEGER NOT NULL, synced_at TEXT NOT NULL DEFAULT '', PRIMARY KEY(account_id,playlist_id))")
+        db.execSQL("CREATE TABLE pending_listening_events (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, track_id TEXT NOT NULL, listened_ms INTEGER NOT NULL, occurred_at TEXT NOT NULL)")
+    }
+
+    fun localFile(accountId: String, trackId: String, expectedHash: String, expectedSize: Long): File? {
+        if (accountId.isBlank() || !validHash(expectedHash)) return null
+        val db = readableDatabase
+        db.query(
+            "offline_track_refs", arrayOf("sha256", "byte_size"),
+            "account_id=? AND track_id=? AND sha256=? AND byte_size=?",
+            arrayOf(accountId, trackId, expectedHash, expectedSize.toString()), null, null, null
+        ).use { cursor -> if (!cursor.moveToFirst()) return null }
+        return blobFile(expectedHash).takeIf { it.isFile && it.length() == expectedSize }
+    }
+
+    fun download(
+        api: ServerApi,
+        accountId: String,
+        track: Track,
+        sourceType: String = "manual",
+        sourceId: String = track.id,
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ): File {
+        val lock = downloadLocks.computeIfAbsent(track.contentSha256.lowercase()) { Any() }
+        return synchronized(lock) {
+            downloadLocked(api, accountId, track, sourceType, sourceId, onProgress)
+        }
+    }
+
+    private fun downloadLocked(
+        api: ServerApi,
+        accountId: String,
+        track: Track,
+        sourceType: String,
+        sourceId: String,
+        onProgress: (Long, Long) -> Unit
+    ): File {
+        if (accountId.isBlank() || !validHash(track.contentSha256) || track.byteSize <= 0) {
+            throw IOException("This track does not have a verified server content manifest.")
+        }
+        if (sourceType !in setOf("manual", "playlist")) throw IOException("Invalid offline reference type.")
+        if (sourceType == "manual" && isManuallyDownloaded(accountId, track.id)) {
+            localFile(accountId, track.id, track.contentSha256, track.byteSize)?.let { return it }
+        }
+        val destination = blobFile(track.contentSha256)
+        val part = File(blobDirectory, "${track.contentSha256}.part")
+        if (!destination.isFile || destination.length() != track.byteSize) {
+            api.downloadTrack(track, part, onProgress)
+            if (part.length() != track.byteSize || sha256(part) != track.contentSha256) {
+                throw IOException("Downloaded audio did not match the server's SHA-256 and size. The partial file was kept for resume.")
+            }
+            if (!part.renameTo(destination)) throw IOException("Could not finalize the verified offline file.")
+        } else if (sha256(destination) != track.contentSha256) {
+            destination.delete()
+            throw IOException("The existing offline file failed integrity verification.")
+        }
+        val values = ContentValues().apply {
+            put("account_id", accountId); put("track_id", track.id); put("sha256", track.contentSha256)
+            put("byte_size", track.byteSize); put("source_type", sourceType); put("source_id", sourceId)
+        }
+        val db = writableDatabase
+        val oldHash = db.query(
+            "offline_track_refs", arrayOf("sha256"),
+            "account_id=? AND track_id=? AND source_type=? AND source_id=?",
+            arrayOf(accountId, track.id, sourceType, sourceId), null, null, null
+        ).use { if (it.moveToFirst()) it.getString(0) else null }
+        val inserted = db.insertWithOnConflict("offline_track_refs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        if (inserted != -1L && oldHash != null && oldHash != track.contentSha256) deleteBlobIfUnreferenced(db, oldHash)
+        return destination
+    }
+
+    fun downloadSerialized(
+        api: ServerApi, accountId: String, track: Track, sourceType: String, sourceId: String,
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ) = download(api, accountId, track, sourceType, sourceId, onProgress)
+
+    fun removeManualDownload(accountId: String, trackId: String) = removeReference(accountId, trackId, "manual", trackId)
+
+    fun isManuallyDownloaded(accountId: String, trackId: String): Boolean = readableDatabase.query(
+        "offline_track_refs", arrayOf("track_id"), "account_id=? AND track_id=? AND source_type='manual' AND source_id=?",
+        arrayOf(accountId, trackId, trackId), null, null, null
+    ).use { it.moveToFirst() }
+
+    fun setPlaylistSync(accountId: String, playlist: MusicPlaylist, enabled: Boolean) {
+        val values = ContentValues().apply {
+            put("account_id", accountId); put("playlist_id", playlist.id); put("name", playlist.name)
+            put("kind", playlist.kind); put("enabled", if (enabled) 1 else 0)
+        }
+        writableDatabase.insertWithOnConflict("playlist_sync", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        if (!enabled) removePlaylistReferences(accountId, playlist.id, emptySet())
+    }
+
+    fun isPlaylistSyncEnabled(accountId: String, playlistId: String): Boolean = readableDatabase.rawQuery(
+        "SELECT enabled FROM playlist_sync WHERE account_id=? AND playlist_id=?", arrayOf(accountId, playlistId)
+    ).use { it.moveToFirst() && it.getInt(0) != 0 }
+
+    fun hasBackgroundSyncWork(accountId: String): Boolean {
+        val hasPlaylists = readableDatabase.rawQuery(
+            "SELECT 1 FROM playlist_sync WHERE account_id=? AND enabled=1 LIMIT 1", arrayOf(accountId)
+        ).use { it.moveToFirst() }
+        val hasEvents = readableDatabase.rawQuery(
+            "SELECT 1 FROM pending_listening_events WHERE account_id=? LIMIT 1", arrayOf(accountId)
+        ).use { it.moveToFirst() }
+        return hasPlaylists || hasEvents
+    }
+
+    fun wifiOnly(): Boolean = preferences.getBoolean("wifi_only", true)
+    fun setWifiOnly(enabled: Boolean) { preferences.edit().putBoolean("wifi_only", enabled).apply() }
+
+    fun isOnWifi(): Boolean {
+        val manager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    fun saveSnapshot(accountId: String, snapshot: LibrarySnapshot) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val savedArtwork = mutableMapOf<String, String>()
+            db.query("cached_tracks", arrayOf("track_id", "artwork_file"), "account_id=?", arrayOf(accountId), null, null, null).use { cursor ->
+                while (cursor.moveToNext()) savedArtwork[cursor.getString(0)] = cursor.getString(1)
+            }
+            db.delete("cached_tracks", "account_id=?", arrayOf(accountId))
+            snapshot.tracks.forEach { track ->
+                val values = ContentValues().apply {
+                    put("account_id", accountId); put("track_id", track.id); put("title", track.title)
+                    put("artist", track.artist); put("album", track.album); put("duration_seconds", track.durationSeconds)
+                    put("artwork_url", track.artworkUrl); put("sha256", track.contentSha256); put("byte_size", track.byteSize)
+                    put("favorite", if (track.favorite) 1 else 0); put("artwork_file", savedArtwork[track.id] ?: track.artworkFile)
+                }
+                db.insertWithOnConflict("cached_tracks", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.delete("cached_playlists", "account_id=?", arrayOf(accountId))
+            snapshot.playlists.forEach { playlist ->
+                val values = ContentValues().apply {
+                    put("account_id", accountId); put("playlist_id", playlist.id); put("name", playlist.name)
+                    put("kind", playlist.kind); put("track_ids", JSONArray(playlist.trackIds).toString())
+                }
+                db.insertWithOnConflict("cached_playlists", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                val selected = ContentValues().apply {
+                    put("account_id", accountId); put("playlist_id", playlist.id); put("name", playlist.name)
+                    put("kind", playlist.kind); put("enabled", 0)
+                }
+                db.insertWithOnConflict("playlist_sync", null, selected, SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun cachedSnapshot(accountId: String, onlyOfflineTracks: Boolean = false): LibrarySnapshot? {
+        if (accountId.isBlank()) return null
+        val db = readableDatabase
+        val tracks = mutableListOf<Track>()
+        db.query("cached_tracks", arrayOf("track_id", "title", "artist", "album", "duration_seconds", "artwork_url", "sha256", "byte_size", "favorite", "artwork_file"), "account_id=?", arrayOf(accountId), null, null, "title COLLATE NOCASE").use { cursor ->
+            while (cursor.moveToNext()) {
+                val track = Track(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getLong(4), cursor.getString(5), cursor.getString(6), cursor.getLong(7), cursor.getInt(8) != 0, cursor.getString(9))
+                if (!onlyOfflineTracks || localFile(accountId, track.id, track.contentSha256, track.byteSize) != null) tracks += track
+            }
+        }
+        val offlineIds = tracks.mapTo(mutableSetOf()) { it.id }
+        val playlists = mutableListOf<MusicPlaylist>()
+        db.query("cached_playlists", arrayOf("playlist_id", "name", "kind", "track_ids"), "account_id=?", arrayOf(accountId), null, null, "name COLLATE NOCASE").use { cursor ->
+            while (cursor.moveToNext()) {
+                val ids = JSONArray(cursor.getString(3))
+                val trackIds = List(ids.length()) { ids.optString(it) }.filter { !onlyOfflineTracks || it in offlineIds }
+                playlists += MusicPlaylist(cursor.getString(0), cursor.getString(1), trackIds, cursor.getString(2))
+            }
+        }
+        return LibrarySnapshot(accountId, tracks, playlists)
+    }
+
+    fun syncSelectedPlaylists(
+        api: ServerApi, accountId: String, snapshot: LibrarySnapshot,
+        onProgress: (String, Long, Long) -> Unit = { _, _, _ -> }
+    ): PlaylistSyncReport {
+        val selected = readableDatabase.query("playlist_sync", arrayOf("playlist_id"), "account_id=? AND enabled=1", arrayOf(accountId), null, null, null).use { cursor ->
+            buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+        val currentPlaylistIds = snapshot.playlists.mapTo(mutableSetOf()) { it.id }
+        (selected - currentPlaylistIds).forEach { removedPlaylist ->
+            writableDatabase.delete("playlist_sync", "account_id=? AND playlist_id=?", arrayOf(accountId, removedPlaylist))
+            removePlaylistReferences(accountId, removedPlaylist, emptySet())
+        }
+        val activeSelected = selected intersect currentPlaylistIds
+        val byId = snapshot.tracks.associateBy { it.id }
+        pruneUnavailableTracks(accountId, byId.keys)
+        if (activeSelected.isNotEmpty() && wifiOnly() && !isOnWifi()) return PlaylistSyncReport(0, emptyList(), deferredByWifiOnly = true)
+        var downloaded = 0
+        val failures = mutableListOf<String>()
+        snapshot.playlists.filter { it.id in activeSelected }.forEach { playlist ->
+            var complete = true
+            val desired = playlist.trackIds.toSet()
+            playlist.trackIds.distinct().forEach trackLoop@ { trackId ->
+                val track = byId[trackId]
+                if (track == null) { complete = false; failures += "${playlist.name}: a track is no longer available"; return@trackLoop }
+                try {
+                    downloadSerialized(api, accountId, track, "playlist", playlist.id) { done, total -> onProgress(track.title, done, total) }
+                    downloaded++
+                } catch (error: Exception) {
+                    complete = false
+                    failures += "${track.title}: ${error.message ?: "download failed"}"
+                }
+            }
+            if (complete) {
+                removePlaylistReferences(accountId, playlist.id, desired)
+                val values = ContentValues().apply { put("synced_at", Instant.now().toString()) }
+                writableDatabase.update("playlist_sync", values, "account_id=? AND playlist_id=?", arrayOf(accountId, playlist.id))
+            }
+        }
+        return PlaylistSyncReport(downloaded, failures)
+    }
+
+    fun cacheArtwork(api: ServerApi, accountId: String, track: Track): File? {
+        if (track.artworkUrl.isBlank() || (wifiOnly() && !isOnWifi())) return null
+        localArtwork(accountId, track.id)?.let { return it }
+        val bytes = api.artworkBytes(track.artworkUrl) ?: return null
+        val hash = sha256(bytes)
+        val file = File(artworkDirectory, "$hash.art")
+        if (!file.isFile) {
+            val temp = File(artworkDirectory, "$hash.part")
+            FileOutputStream(temp).use { it.write(bytes); it.fd.sync() }
+            if (!temp.renameTo(file)) throw IOException("Could not finalize cached artwork.")
+        }
+        writableDatabase.update("cached_tracks", ContentValues().apply { put("artwork_file", file.absolutePath) }, "account_id=? AND track_id=?", arrayOf(accountId, track.id))
+        return file
+    }
+
+    fun localArtwork(accountId: String, trackId: String): File? = readableDatabase.query(
+        "cached_tracks", arrayOf("artwork_file"), "account_id=? AND track_id=?", arrayOf(accountId, trackId), null, null, null
+    ).use { cursor ->
+        if (!cursor.moveToFirst()) null else cursor.getString(0).takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
+    }
+
+    fun queueListeningEvent(accountId: String, trackId: String, eventId: String, listenedMs: Long, occurredAt: String) {
+        if (accountId.isBlank() || trackId.isBlank() || eventId.isBlank() || listenedMs < 5_000) return
+        val values = ContentValues().apply {
+            put("id", eventId); put("account_id", accountId)
+            put("track_id", trackId); put("listened_ms", listenedMs); put("occurred_at", occurredAt)
+        }
+        val inserted = writableDatabase.insertWithOnConflict("pending_listening_events", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        if (inserted != -1L) PlaylistSyncScheduler.refresh(appContext)
+    }
+
+    fun pendingEvents(accountId: String): List<PendingListeningEvent> = readableDatabase.query(
+        "pending_listening_events", arrayOf("id", "track_id", "listened_ms", "occurred_at"), "account_id=?", arrayOf(accountId), null, null, "occurred_at", "500"
+    ).use { cursor -> buildList { while (cursor.moveToNext()) add(PendingListeningEvent(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getString(3))) } }
+
+    fun removeAcceptedEvents(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            ids.forEach { db.delete("pending_listening_events", "id=?", arrayOf(it)) }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    private fun removePlaylistReferences(accountId: String, playlistId: String, keepTrackIds: Set<String>) {
+        val db = writableDatabase
+        val remove = mutableListOf<Pair<String, String>>()
+        db.query("offline_track_refs", arrayOf("track_id", "sha256"), "account_id=? AND source_type='playlist' AND source_id=?", arrayOf(accountId, playlistId), null, null, null).use { cursor ->
+            while (cursor.moveToNext()) if (cursor.getString(0) !in keepTrackIds) remove += cursor.getString(0) to cursor.getString(1)
+        }
+        db.beginTransaction()
+        try {
+            remove.forEach { (trackId, hash) ->
+                db.delete("offline_track_refs", "account_id=? AND track_id=? AND source_type='playlist' AND source_id=?", arrayOf(accountId, trackId, playlistId))
+                deleteBlobIfUnreferenced(db, hash)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    private fun pruneUnavailableTracks(accountId: String, availableTrackIds: Set<String>) {
+        val db = writableDatabase
+        val stale = mutableListOf<Pair<String, String>>()
+        db.query("offline_track_refs", arrayOf("track_id", "sha256"), "account_id=?", arrayOf(accountId), null, null, null).use { cursor ->
+            while (cursor.moveToNext()) if (cursor.getString(0) !in availableTrackIds) stale += cursor.getString(0) to cursor.getString(1)
+        }
+        if (stale.isEmpty()) return
+        db.beginTransaction()
+        try {
+            stale.forEach { (trackId, hash) ->
+                db.delete("offline_track_refs", "account_id=? AND track_id=?", arrayOf(accountId, trackId))
+                deleteBlobIfUnreferenced(db, hash)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    private fun removeReference(accountId: String, trackId: String, sourceType: String, sourceId: String) {
+        val db = writableDatabase
+        val hash = db.query("offline_track_refs", arrayOf("sha256"), "account_id=? AND track_id=? AND source_type=? AND source_id=?", arrayOf(accountId, trackId, sourceType, sourceId), null, null, null).use { if (it.moveToFirst()) it.getString(0) else null } ?: return
+        db.delete("offline_track_refs", "account_id=? AND track_id=? AND source_type=? AND source_id=?", arrayOf(accountId, trackId, sourceType, sourceId))
+        deleteBlobIfUnreferenced(db, hash)
+    }
+
+    private fun deleteBlobIfUnreferenced(db: SQLiteDatabase, hash: String) {
+        val count = db.rawQuery("SELECT COUNT(*) FROM offline_track_refs WHERE sha256=?", arrayOf(hash)).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        if (count == 0) blobFile(hash).delete()
+    }
+
+    private fun blobFile(hash: String) = File(blobDirectory, hash)
+    private fun validHash(value: String) = value.matches(Regex("[a-fA-F0-9]{64}"))
+
+    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    companion object {
+        private val downloadLocks = ConcurrentHashMap<String, Any>()
+    }
+}
