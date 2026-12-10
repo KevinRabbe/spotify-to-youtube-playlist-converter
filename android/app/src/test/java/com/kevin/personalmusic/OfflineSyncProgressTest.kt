@@ -33,4 +33,18 @@ class OfflineSyncProgressTest {
         assertEquals(true, tracker.shouldPublish("next track", OfflineSyncProgress.fromBytes(0, 100)))
         assertEquals(false, tracker.shouldPublish("next track", OfflineSyncProgress.fromBytes(1, 1_000)))
     }
+
+    @Test
+    fun backgroundFailurePreferenceKeysAreIsolatedByAccount() {
+        assertEquals("background_sync_failed:account-a", OfflineSyncStatusPolicy.failurePreferenceKey("account-a"))
+        assertEquals("background_sync_failed:account-b", OfflineSyncStatusPolicy.failurePreferenceKey("account-b"))
+        assertEquals(false, OfflineSyncStatusPolicy.failurePreferenceKey("account-a") == OfflineSyncStatusPolicy.failurePreferenceKey("account-b"))
+    }
+
+    @Test
+    fun rejectedListeningEventsCountAsSyncFailures() {
+        assertEquals(false, OfflineSyncStatusPolicy.hasFailures(0, 0))
+        assertEquals(true, OfflineSyncStatusPolicy.hasFailures(1, 0))
+        assertEquals(true, OfflineSyncStatusPolicy.hasFailures(0, 1))
+    }
 }

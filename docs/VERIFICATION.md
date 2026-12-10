@@ -4,8 +4,8 @@
 
 ## Latest verification — M6 background offline-sync progress (2026-12-10)
 
-- Android: `JAVA_HOME=F:\android_studio\jbr; .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` passed with all 41 Gradle tasks executed. JUnit XML reports 33 JVM tests, 0 failures and 0 skips. New pure Kotlin tests cover notification percentage calculation, overflow-safe clamping, unknown transfer sizes, and notification update throttling.
-- The worker now updates its foreground notification from the existing transfer-byte callback, throttled to percentage or track changes. Compilation verifies the Android notification wiring; notification rendering and WorkManager callback behavior still need emulator/device observation. No Pixel was accessed.
+- Android: `JAVA_HOME=F:\android_studio\jbr; .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` passed with all 41 Gradle tasks executed. JUnit XML reports 35 JVM tests, 0 failures and 0 skips. New pure Kotlin tests cover notification percentage calculation, overflow-safe clamping, unknown transfer sizes, notification update throttling, account-key isolation and failure classification.
+- The worker updates its foreground notification from the existing transfer-byte callback, throttled to percentage or track changes. Background playlist/listening-event failures persist in an account-scoped flag and the app surfaces a generic warning on the next reconnect/offline-library open; a later successful sync clears the flag. Compilation verifies Android notification wiring and pure policy decisions are JVM-tested. Notification rendering, SharedPreferences behavior and WorkManager callback lifecycle still need emulator/device observation. No Pixel was accessed.
 - The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk` and is ignored by Git.
 
 ## Latest verification — M8 collection scope and columns (2026-12-10)

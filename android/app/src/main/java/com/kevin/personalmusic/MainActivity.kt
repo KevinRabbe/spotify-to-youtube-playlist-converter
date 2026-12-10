@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private var offlineMode = false
     private var latestSyncReport = PlaylistSyncReport(0, emptyList())
     private var latestListeningSyncIssue: String? = null
+    private var latestBackgroundSyncIssue: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -371,7 +372,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         showLibrary(snapshot, true)
-        status.text = "Offline library · ${snapshot.tracks.size} downloaded tracks"
+        status.text = listOfNotNull("Offline library · ${snapshot.tracks.size} downloaded tracks", offlineStore.backgroundSyncFailureMessage(savedAccount)).joinToString(" · ")
         connectController()
     }
 
@@ -379,6 +380,7 @@ class MainActivity : ComponentActivity() {
         val snapshot = api.loadLibrary()
         api.registerDevice(snapshot.userId)
         offlineStore.saveSnapshot(snapshot.userId, snapshot)
+        latestBackgroundSyncIssue = offlineStore.backgroundSyncFailureMessage(snapshot.userId)
         latestListeningSyncIssue = null
         runCatching { api.syncListeningEvents(offlineStore.pendingEvents(snapshot.userId)) }
             .onSuccess { listeningReport ->
@@ -395,6 +397,8 @@ class MainActivity : ComponentActivity() {
         latestSyncReport = offlineStore.syncSelectedPlaylists(api, snapshot.userId, snapshot) { title, done, total ->
             runOnUiThread { status.text = if (total > 0) "Syncing $title · ${done * 100 / total}%" else "Syncing $title…" }
         }
+        if (latestSyncReport.failures.isNotEmpty() || latestListeningSyncIssue != null) offlineStore.setBackgroundSyncFailed(snapshot.userId, true)
+        else if (!latestSyncReport.deferredByWifiOnly) offlineStore.setBackgroundSyncFailed(snapshot.userId, false)
         snapshot.tracks.filter { offlineStore.localFile(snapshot.userId, it.id, it.contentSha256, it.byteSize) != null }
             .forEach { runCatching { offlineStore.cacheArtwork(api, snapshot.userId, it) } }
         PlaylistSyncScheduler.refresh(applicationContext)
@@ -408,6 +412,7 @@ class MainActivity : ComponentActivity() {
             report.deferredByWifiOnly -> "playlist sync will start when Wi-Fi is available"
             else -> null
         },
+        if (report.failures.isEmpty()) latestBackgroundSyncIssue ?: offlineStore.backgroundSyncFailureMessage(accountId) else null,
         latestListeningSyncIssue
     ).joinToString(" · ")
 

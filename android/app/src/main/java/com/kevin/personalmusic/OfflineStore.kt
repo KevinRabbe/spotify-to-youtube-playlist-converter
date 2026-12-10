@@ -155,6 +155,14 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
 
     fun wifiOnly(): Boolean = preferences.getBoolean("wifi_only", true)
     fun setWifiOnly(enabled: Boolean) { preferences.edit().putBoolean("wifi_only", enabled).apply() }
+    fun setBackgroundSyncFailed(accountId: String, failed: Boolean) {
+        if (accountId.isBlank()) return
+        preferences.edit().putBoolean(OfflineSyncStatusPolicy.failurePreferenceKey(accountId), failed).apply()
+    }
+    fun backgroundSyncFailureMessage(accountId: String): String? =
+        if (accountId.isNotBlank() && preferences.getBoolean(OfflineSyncStatusPolicy.failurePreferenceKey(accountId), false)) {
+            OfflineSyncStatusPolicy.FAILURE_MESSAGE
+        } else null
     fun avoidSameArtistOnShuffle(): Boolean = preferences.getBoolean("shuffle_avoid_same_artist", true)
     fun setAvoidSameArtistOnShuffle(enabled: Boolean) { preferences.edit().putBoolean("shuffle_avoid_same_artist", enabled).apply() }
     fun favorFavoritesOnShuffle(): Boolean = preferences.getBoolean("shuffle_favor_favorites", false)

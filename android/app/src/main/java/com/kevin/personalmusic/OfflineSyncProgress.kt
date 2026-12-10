@@ -28,3 +28,11 @@ class OfflineSyncProgressTracker {
         return changed
     }
 }
+
+internal object OfflineSyncStatusPolicy {
+    const val FAILURE_MESSAGE = "A background offline sync needs attention; it will retry when available."
+
+    fun failurePreferenceKey(accountId: String): String = "background_sync_failed:$accountId"
+    fun hasFailures(playlistFailureCount: Int, rejectedListeningEventCount: Int): Boolean =
+        playlistFailureCount > 0 || rejectedListeningEventCount > 0
+}
