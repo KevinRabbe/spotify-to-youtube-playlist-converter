@@ -197,10 +197,23 @@ async function main() {
         await cdp.evaluate("document.querySelector('#home_configure').click()");
         await waitFor("Home customization dialog", async () => await cdp.evaluate("!document.querySelector('#home_preferences_modal').hidden && document.querySelectorAll('#home_section_options [data-home-enabled]').length===9"));
         await cdp.evaluate("(()=>{document.querySelector('#home_section_options [data-home-move=favorites]')?.click();const section=document.querySelector('#home_section_options [data-home-enabled=recently_added]');section.checked=false;section.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#home_preferences_save').click()})()");
-        await waitFor("saved Home layout", async () => await cdp.evaluate("document.querySelector('#home_preferences_modal').hidden && document.querySelector('[data-home-section=recently_added]').hidden && document.querySelector('[data-home-section=favorites]').style.order==='0'"));
+        await waitFor("saved Home layout", async () => await cdp.evaluate("document.querySelector('#home_preferences_modal').hidden && document.querySelector('[data-home-section=recently_added]').hidden && document.querySelector('[data-home-section=favorites]').style.order==='0' && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
         const savedHomePreferences = await (await fetch(`${base}/api/preferences`, { headers: { cookie } })).json();
         assert.ok(!savedHomePreferences.home_sections.includes("recently_added"), "disabled Home sections should persist to the server");
         assert.equal(savedHomePreferences.home_sections[0], "favorites", "Home section ordering should persist to the server");
+        await cdp.evaluate("document.querySelector('#home_configure').click()");
+        await waitFor("Home collection rule customization", async () => await cdp.evaluate("!document.querySelector('#home_preferences_modal').hidden && !!document.querySelector('#home_section_options [data-home-rule=frequently_played]')"));
+        await cdp.evaluate("document.querySelector('#home_section_options [data-home-rule=frequently_played]').click()");
+        await waitFor("Home rule editor", async () => await cdp.evaluate("!document.querySelector('#smart_modal').hidden && document.querySelector('#smart_modal_title').textContent.includes('Frequently played')"));
+        await cdp.evaluate("(()=>{const row=document.querySelector('#smart_rules .smart-rule-condition');const field=row.querySelector('.smart-rule-field');field.value='title';field.dispatchEvent(new Event('change',{bubbles:true}));row.querySelector('.smart-rule-value').value='Browser Fixture 02';document.querySelector('#smart_preview').click()})()");
+        await waitFor("Home rule preview", async () => await cdp.evaluate("document.querySelector('#smart_preview_result').textContent.includes('matching tracks')"));
+        await cdp.evaluate("document.querySelector('#smart_modal_save').click()");
+        await waitFor("Home rule added to draft", async () => await cdp.evaluate("document.querySelector('#smart_modal').hidden && !document.querySelector('#home_preferences_modal').hidden"));
+        await cdp.evaluate("document.querySelector('#home_preferences_save').click()");
+        await waitFor("Home rule preference saved", async () => await cdp.evaluate("document.querySelector('#home_preferences_modal').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
+        const homeRulePreferences = await (await fetch(`${base}/api/preferences`, { headers: { cookie } })).json();
+        assert.equal(homeRulePreferences.home_rules.frequently_played.rules[0].field, "title");
+        assert.equal(homeRulePreferences.home_rules.frequently_played.rules[0].value, "Browser Fixture 02", "edited Home collection rules should persist through the user workflow");
 
         await cdp.evaluate("document.querySelector('#nav_library').click()");
         await waitFor("Library navigation", async () => await cdp.evaluate("!document.querySelector('#view_library').hidden"));
@@ -335,7 +348,12 @@ async function main() {
         await waitFor("builder search reset", async () => await cdp.evaluate("document.querySelectorAll('#builder_available .builder-track-row').length===13"));
         await cdp.evaluate("(()=>{let boxes=[...document.querySelectorAll('#builder_available input[data-builder-select]')];boxes[0].checked=true;boxes[0].dispatchEvent(new Event('change',{bubbles:true}));boxes=[...document.querySelectorAll('#builder_available input[data-builder-select]')];boxes[1].checked=true;boxes[1].dispatchEvent(new Event('change',{bubbles:true}))})()");
         await cdp.evaluate("document.querySelector('#builder_add_selected').click()");
-        await waitFor("tracks added to manual playlist", async () => await cdp.evaluate("document.querySelectorAll('#builder_current .builder-current-row').length===2 && document.querySelector('#builder_status').textContent.includes('2 tracks added')"));
+        try {
+            await waitFor("tracks added to manual playlist", async () => await cdp.evaluate("document.querySelectorAll('#builder_current .builder-current-row').length===2 && document.querySelector('#builder_status').textContent.includes('2 tracks added')"));
+        } catch (error) {
+            const state = await cdp.evaluate("({status:document.querySelector('#builder_status').textContent,current:document.querySelectorAll('#builder_current .builder-current-row').length,available:document.querySelectorAll('#builder_available input[data-builder-select]').length,selected:document.querySelectorAll('#builder_available input[data-builder-select]:checked').length,locked:document.querySelector('#builder_add_selected').disabled})");
+            throw new Error(`${error.message}; manual builder state: ${JSON.stringify(state)}`);
+        }
         let manualBuilderState = await cdp.evaluate("({tracks:[...document.querySelectorAll('#builder_current .builder-current-row')].map(row=>row.querySelector('[data-builder-remove]').dataset.builderRemove),summary:document.querySelector('#builder_playlist_summary').textContent.trim()})");
         assert.equal(manualBuilderState.tracks.length, 2);
         const playlistBeforeReorder = manualBuilderState.tracks.slice();
@@ -418,7 +436,7 @@ async function main() {
         assert.ok(mobile.width <= mobile.viewport + 1, `mobile page overflows horizontally: ${JSON.stringify(mobile)}`);
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, savedHomePreferences: savedHomePreferences.home_sections, library, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}
