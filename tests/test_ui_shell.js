@@ -107,6 +107,7 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
         addEventListener(name,fn){(this.listeners[name]??=[]).push(fn);}
         send(body){this.body=body;xhrRequests.push(this);}
         emit(name){for(const fn of this.listeners[name]||[])fn({target:this,currentTarget:this});}
+        abort(){this.aborted=true;this.emit("abort");}
         respond(status,payload){this.status=status;this.responseText=JSON.stringify(payload);this.emit("load");}
     }
     let failed=initialFailure;
@@ -169,7 +170,7 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     };
     const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
-    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto","XMLHttpRequest",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,smartShuffleUpcoming,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox,loadStatsActivity,openStatsFocus,renderStats,restoreServerBackup};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")},FakeXHR);
+    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto","XMLHttpRequest",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,cancelMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,smartShuffleUpcoming,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox,loadStatsActivity,openStatsFocus,renderStats,restoreServerBackup};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")},FakeXHR);
     return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;},listeningRequests,backupRequests,conversionRequests,smartPlaylists,xhrRequests};
 }
 async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}
@@ -328,13 +329,31 @@ test("file import reports upload percent and server processing before completion
     assert.equal(a.get("import_progress").hidden,false);
     assert.equal(a.get("import_progress").value,25);
     assert.match(a.get("import_result_text").textContent,/Uploading files · 25%/);
+    assert.equal(a.get("import_cancel").hidden,false);
     xhr.upload.emit("load");
     assert.equal(a.get("import_progress").value,100);
     assert.match(a.get("import_result_text").textContent,/Processing on server/);
+    assert.equal(a.get("import_cancel").hidden,true);
     xhr.respond(200,{ok:true,imported_count:1,skipped_duplicates:0,imported:[{track_id:"track-0"}]});
     await completed;
     assert.equal(a.get("import_progress").hidden,true);
     assert.equal(a.get("import_result").dataset.phase,"done");
+});
+
+test("cancel stops an active file transfer and warns to refresh before retry",async()=>{
+    assert.match(html,/\$\("#import_cancel"\)\.addEventListener\("click",cancelMusicImport\)/);
+    const a=createHarness(html,ui);await settle();
+    const upload=new FormData();upload.append("files",new Blob(["synthetic audio"]),"fixture.wav");
+    const completed=a.app.runMusicImport("/api/library/import",{method:"POST",body:upload,headers:{Accept:"application/json"}},"Importing 1 file");
+    const xhr=a.xhrRequests[0];
+    xhr.upload.emit("progress",{lengthComputable:true,loaded:25,total:100});
+    assert.equal(a.app.cancelMusicImport(),true);
+    await completed;
+    assert.equal(xhr.aborted,true);
+    assert.equal(a.get("import_result").dataset.phase,"error");
+    assert.match(a.get("import_result_text").textContent,/Upload canceled or interrupted/);
+    assert.match(a.get("import_result_text").textContent,/refresh before retrying/);
+    assert.equal(a.get("import_cancel").hidden,true);
 });
 
 test("playlist overview filters and sorts without changing input; shuffled snapshot preserves membership",()=>{

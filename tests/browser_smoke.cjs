@@ -328,7 +328,7 @@ async function main() {
         await cdp.evaluate("document.querySelector('#btn_convert_smart_playlist').click()");
         await waitFor("manual-copy naming dialog", async () => await cdp.evaluate("!document.querySelector('#modal').hidden"));
         await cdp.evaluate(`(() => {const field=document.querySelector('#modal_name');field.value='Browser named copy';document.querySelector('#modal_save').click()})()`);
-        await waitFor("named manual playlist builder", async () => await cdp.evaluate("!document.querySelector('#playlist_builder').hidden && document.querySelector('#playlist_title')?.textContent.trim()==='Browser named copy'"));
+        await waitFor("named manual playlist builder", async () => await cdp.evaluate("!document.querySelector('#playlist_builder').hidden && document.querySelector('#playlist_title')?.textContent.trim()==='Browser named copy' && document.querySelectorAll('#builder_current .builder-current-row').length===13 && !document.querySelector('#playlist_builder_close').disabled"));
         const builder = await cdp.evaluate("({title:document.querySelector('#playlist_title').textContent.trim(), tracks:document.querySelectorAll('#builder_current .builder-current-row').length})");
         assert.equal(builder.title, "Browser named copy");
         assert.equal(builder.tracks, 13, "the builder should include the kept distinct same-name recording");

@@ -81,7 +81,7 @@
                 </div>
             </header>
             <div id="library_state_panel" role="status" aria-live="polite">Loading your music library…</div>
-            <div id="import_result" class="import-result" role="status" aria-live="polite" hidden><span id="import_result_text"></span><progress id="import_progress" class="import-progress" max="100" value="0" aria-label="Music upload progress" hidden></progress><button class="btn btn-secondary btn-sm" id="import_view_tracks" type="button" hidden>View imported tracks</button><button class="icon-btn icon-btn-xs" id="import_dismiss" type="button" aria-label="Dismiss import status" data-icon="close"></button></div>
+            <div id="import_result" class="import-result" role="status" aria-live="polite" hidden><span id="import_result_text"></span><progress id="import_progress" class="import-progress" max="100" value="0" aria-label="Music upload progress" hidden></progress><button class="btn btn-secondary btn-sm" id="import_cancel" type="button" hidden>Cancel upload</button><button class="btn btn-secondary btn-sm" id="import_view_tracks" type="button" hidden>View imported tracks</button><button class="icon-btn icon-btn-xs" id="import_dismiss" type="button" aria-label="Dismiss import status" data-icon="close"></button></div>
 
             <section class="view" id="view_home" hidden>
                 <div class="panel home-welcome">
@@ -658,6 +658,7 @@
             setText($("#import_result_text"),message);
             const progress=$("#import_progress");progress.hidden=uploadPercent===null;
             if(uploadPercent!==null)progress.value=Math.max(0,Math.min(100,Number(uploadPercent)||0));
+            $("#import_cancel").hidden=!state.importCancel;
             $("#import_dismiss").disabled=state.importBusy;
             $("#import_view_tracks").hidden=phase!=="done"||!state.importedTrackIds.length||!state.catalogReady;
         }
@@ -668,9 +669,9 @@
                 xhr.open(options.method||"POST",url,true);
                 for(const [name,value] of Object.entries(options.headers||{}))xhr.setRequestHeader(name,value);
                 xhr.upload.addEventListener("progress",event=>{
-                    if(event.lengthComputable&&event.total>0)onUploadProgress(Math.floor(event.loaded*100/event.total),false);
+                    if(event.lengthComputable&&event.total>0)onUploadProgress(Math.floor(event.loaded*100/event.total),false,()=>xhr.abort());
                 });
-                xhr.upload.addEventListener("load",()=>onUploadProgress(100,true));
+                xhr.upload.addEventListener("load",()=>onUploadProgress(100,true,null));
                 xhr.addEventListener("load",()=>resolve({ok:xhr.status>=200&&xhr.status<300,json:async()=>JSON.parse(xhr.responseText||"{}")}));
                 xhr.addEventListener("error",()=>reject(Error("Network error while uploading music.")));
                 xhr.addEventListener("abort",()=>reject(Error("Music upload was interrupted.")));
@@ -679,11 +680,12 @@
         }
         async function runMusicImport(url,options,label) {
             if(state.importBusy)return toast("An import is already running.");
-            state.importBusy=true;state.importedTrackIds=[];
+            state.importBusy=true;state.importCancel=null;state.importCancelRequested=false;state.importedTrackIds=[];
             for(const id of ["btn_import_music","btn_import_folder","btn_scan_server_folder","btn_new_collection"])$("#"+id).disabled=true;
             showImportStatus(label+"… You can continue listening and browsing.","running");
             try{
-                const response=await sendMusicImportRequest(url,options,(percent,uploaded)=>{
+                const response=await sendMusicImportRequest(url,options,(percent,uploaded,cancel)=>{
+                    state.importCancel=uploaded?null:cancel;
                     showImportStatus(uploaded?label+" · Processing on server…":label+" · Uploading files · "+percent+"%","running",percent);
                 });
                 let payload={};try{payload=await response.json();}catch(_){}
@@ -693,12 +695,21 @@
                 try{await refresh();showImportStatus(summary,"done");}
                 catch(_){showImportStatus(summary+" Library refresh failed; retry the connection to see imported tracks.","done");}
             }catch(error){
-                showImportStatus("Import could not be confirmed: "+(error.message||error)+". Refresh before retrying.","error");
+                showImportStatus(state.importCancelRequested?"Upload canceled or interrupted. The server may have completed processing if transfer had nearly finished; refresh before retrying.":"Import could not be confirmed: "+(error.message||error)+". Refresh before retrying.","error");
             }finally{
-                state.importBusy=false;
+                state.importBusy=false;state.importCancel=null;state.importCancelRequested=false;
                 $("#import_dismiss").disabled=false;
                 for(const id of ["btn_import_music","btn_import_folder","btn_scan_server_folder","btn_new_collection"])$("#"+id).disabled=false;
             }
+        }
+        function cancelMusicImport() {
+            if(!state.importBusy||typeof state.importCancel!=="function")return false;
+            const cancel=state.importCancel;
+            state.importCancel=null;
+            state.importCancelRequested=true;
+            showImportStatus("Stopping upload…","running");
+            cancel();
+            return true;
         }
         async function uploadMusicFiles(fileList) {
             if(!fileList||!fileList.length)return;
@@ -2998,6 +3009,7 @@
         $("#server_backup_create").addEventListener("click", () => createServerBackup().catch(err => toast(err.message || err)));
         $("#server_backup_refresh").addEventListener("click", () => loadServerBackups().catch(err => toast(err.message || err)));
         $("#server_backup_restore").addEventListener("click", () => restoreServerBackup().catch(err => toast(err.message || err)));
+        $("#import_cancel").addEventListener("click",cancelMusicImport);
         $("#import_dismiss").addEventListener("click",()=>{if(!state.importBusy)$("#import_result").hidden=true;});
         $("#import_view_tracks").addEventListener("click",()=>{
             clearLibraryFilters();state.importedFilterIds=state.importedTrackIds.slice();setView("library");

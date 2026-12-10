@@ -2,6 +2,11 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — M8 cancellable browser file uploads (2026-12-10)
+
+- `node --test tests/test_ui_shell.js` — 41/41 passed. Added a synthetic XHR regression for upload percentage, cancel availability during transfer, cancel removal at server processing, and abort feedback that tells the user to refresh before retrying. The simulated abort verifies browser behavior only; it does not assert server rollback. Configured server-folder scans are not cancellable.
+- `node tests/browser_smoke.cjs` passed against a temporary isolated server, account and generated audio. It exercised streamed/natural transitions, nested smart rules, manual builder search/add/reorder/remove, Statistics, account isolation and compact layout; 0 JS exceptions and 0 horizontal overflow. The builder check now waits for loading to finish before closing, removing an asynchronous smoke-test race. This smoke does not exercise upload cancellation; that path is covered by the synthetic XHR test. `node --check tests/browser_smoke.cjs` and `git diff --check` pass. No live library was used.
+
 ## Latest verification — M6 crash recovery and playlist-sync serialization (2026-12-10)
 
 - Android: `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; JUnit XML reports 61 tests, 0 failures, 0 errors, 0 skips. Four new JVM cases verify orphan-final-blob selection while keeping `.part` resume files, same-account sync/selection exclusion, independent account sync, and blank-account rejection. APK: `android/app/build/outputs/apk/debug/app-debug.apk` (ignored).
