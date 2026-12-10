@@ -68,6 +68,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var playlistEditorContent: LinearLayout
     private lateinit var playlistEditorSearch: EditText
     private lateinit var playlistEditorAddButton: TextView
+    private lateinit var globalSearchInput: EditText
+    private lateinit var globalSearchResults: LinearLayout
     private lateinit var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>
     private var controller: MediaController? = null
     private var tracks: List<Track> = emptyList()
@@ -104,6 +106,7 @@ class MainActivity : ComponentActivity() {
     private var latestBackgroundSyncIssue: String? = null
     private var appShellVisible = false
     private var activeDestination = "home"
+    private var globalSearchQuery = ""
     private var appStatusMessage = "Connected"
     private var statisticsAccountId = ""
     private var statisticsServerUrl = ""
@@ -241,7 +244,9 @@ class MainActivity : ComponentActivity() {
             setPadding(18.dp, 10.dp, 12.dp, 6.dp)
         }
         top.addView(AndroidUi.label(this, "Personal Music", 20f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(AndroidUi.action(this, "Search") { showDestination("library"); searchInput.requestFocus() })
+        top.addView(AndroidUi.action(this, "Search") { showDestination("search"); globalSearchInput.requestFocus() }.apply {
+            contentDescription = "Search tracks, artists, albums and playlists"
+        })
         top.addView(AndroidUi.action(this, "Account") { showDestination("account") }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 8.dp }
         })
@@ -347,6 +352,7 @@ class MainActivity : ComponentActivity() {
         if (!appShellVisible) buildAppShell()
         appPageTitle.text = when (destination) {
             "library" -> "Library"
+            "search" -> "Search"
             "playlists" -> "Playlists"
             "downloads" -> "Downloads"
             "now_playing" -> "Now Playing"
@@ -378,6 +384,7 @@ class MainActivity : ComponentActivity() {
         appPage.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         when (destination) {
             "library" -> renderLibrary(body)
+            "search" -> renderGlobalSearch(body)
             "playlists" -> renderPlaylists(body)
             "downloads" -> renderDownloads(body)
             "now_playing" -> renderNowPlaying(body)
@@ -637,7 +644,7 @@ class MainActivity : ComponentActivity() {
                 if (generation == homeRequestGeneration && owner == accountId) homeError = error.message ?: "Could not load your Home collections."
             } finally {
                 if (generation == homeRequestGeneration) homeLoadingFor = null
-                if (generation == homeRequestGeneration && appShellVisible && activeDestination in setOf("home", "customize_home", "playlists") && owner == accountId) renderDestination(activeDestination)
+                if (generation == homeRequestGeneration && appShellVisible && activeDestination in setOf("home", "customize_home", "playlists", "search") && owner == accountId) renderDestination(activeDestination)
             }
         }
     }
@@ -697,6 +704,106 @@ class MainActivity : ComponentActivity() {
         showLibraryActions()
         showFilters()
         showTracks()
+    }
+
+    private fun renderGlobalSearch(body: LinearLayout) {
+        globalSearchInput = EditText(this).apply {
+            hint = "Search tracks, artists, albums and playlists"
+            setSingleLine()
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            setText(globalSearchQuery)
+            setTextColor(AndroidUi.PRIMARY_TEXT)
+            setHintTextColor(AndroidUi.SECONDARY_TEXT)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    globalSearchQuery = s?.toString().orEmpty()
+                    renderGlobalSearchResults()
+                }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+        }
+        body.addView(globalSearchInput, matchWrap())
+        body.addView(AndroidUi.label(this, "Searches only music and playlists already authorized for this account.", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 5.dp, 2.dp, 7.dp) })
+        globalSearchResults = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(globalSearchResults, matchWrap())
+        renderGlobalSearchResults()
+        if (!offlineMode && homePreferencesAccountId != accountId && homeLoadingFor != accountId) loadHomeData()
+    }
+
+    private fun renderGlobalSearchResults() {
+        if (!::globalSearchResults.isInitialized) return
+        globalSearchResults.removeAllViews()
+        val query = globalSearchQuery.trim()
+        if (query.isBlank()) {
+            globalSearchResults.addView(emptyState("Search your music", "Find tracks, artists, albums and saved playlists."))
+            return
+        }
+        val matchingTracks = GlobalSearchModel.tracks(tracks, query)
+        addSectionTitle(globalSearchResults, "Tracks", "${matchingTracks.size} matches")
+        if (matchingTracks.isEmpty()) globalSearchResults.addView(emptyState("No matching tracks", "Try a different title, artist, album or personal tag."))
+        matchingTracks.take(30).forEach { track ->
+            globalSearchResults.addView(trackRow(track, showDownload = !offlineMode) { playTracks(matchingTracks, track.id, "Search results") })
+        }
+        if (matchingTracks.size > 30) globalSearchResults.addView(AndroidUi.label(this, "Showing the first 30 tracks.", 12f, AndroidUi.SECONDARY_TEXT))
+
+        val artists = GlobalSearchModel.groups(LibraryBrowserModel.artists(matchingTracks), query)
+        addSectionTitle(globalSearchResults, "Artists", "${artists.size} matches")
+        if (artists.isEmpty()) globalSearchResults.addView(AndroidUi.label(this, "No matching artists.", 13f, AndroidUi.SECONDARY_TEXT))
+        artists.take(10).forEach { group -> addGlobalSearchGroup(group, "artist") }
+
+        val albums = GlobalSearchModel.groups(LibraryBrowserModel.albums(matchingTracks), query)
+        addSectionTitle(globalSearchResults, "Albums", "${albums.size} matches")
+        if (albums.isEmpty()) globalSearchResults.addView(AndroidUi.label(this, "No matching albums.", 13f, AndroidUi.SECONDARY_TEXT))
+        albums.take(10).forEach { group -> addGlobalSearchGroup(group, "album") }
+
+        val matchingPlaylists = GlobalSearchModel.playlists(playlists, query)
+        val smartPlaylistsReady = !offlineMode && homePreferencesAccountId == accountId && homeError == null
+        val matchingSmart = if (!smartPlaylistsReady) emptyList() else homeSmartPlaylists.filter { it.name.contains(query, ignoreCase = true) }
+        addSectionTitle(globalSearchResults, "Playlists", "${matchingPlaylists.size + matchingSmart.size} matches")
+        if (homeLoadingFor == accountId && homePreferencesAccountId != accountId && !offlineMode) {
+            globalSearchResults.addView(AndroidUi.label(this, "Checking saved smart playlists…", 13f, AndroidUi.SECONDARY_TEXT))
+        } else if (homeError != null && homePreferencesAccountId != accountId && !offlineMode) {
+            globalSearchResults.addView(AndroidUi.label(this, "Saved smart playlists unavailable · ${homeError}", 13f, AndroidUi.SECONDARY_TEXT))
+            globalSearchResults.addView(AndroidUi.action(this, "Retry") { loadHomeData(force = true) })
+        }
+        if (matchingPlaylists.isEmpty() && matchingSmart.isEmpty() && (offlineMode || smartPlaylistsReady)) {
+            globalSearchResults.addView(AndroidUi.label(this, "No matching playlists.", 13f, AndroidUi.SECONDARY_TEXT))
+        }
+        matchingPlaylists.take(10).forEach { playlist ->
+            val ordered = playlist.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(AndroidUi.label(this, "${playlist.name} · ${ordered.size} tracks", 14f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(AndroidUi.action(this, "Open") { selectedPlaylistId = playlist.id; showDestination("playlists") })
+            row.addView(AndroidUi.action(this, "Play") { playTracks(ordered, null, playlist.name) }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 5.dp } })
+            globalSearchResults.addView(row)
+            globalSearchResults.addView(AndroidUi.divider(this))
+        }
+        matchingSmart.take(10).forEach { smart ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(AndroidUi.label(this, "${smart.name} · ${smart.count} tracks", 14f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(AndroidUi.action(this, "View") { openSmartPlaylist(smart, play = false) })
+            row.addView(AndroidUi.action(this, "Play") { openSmartPlaylist(smart, play = true) }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 5.dp } })
+            globalSearchResults.addView(row)
+            globalSearchResults.addView(AndroidUi.divider(this))
+        }
+    }
+
+    private fun addGlobalSearchGroup(group: LibraryEntityGroup, mode: String) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(AndroidUi.label(this, "${group.name} · ${group.tracks.size} tracks", 14f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(AndroidUi.action(this, "Browse") {
+            libraryMode = if (mode == "artist") "artists" else "albums"
+            selectedTag = null
+            selectedLibraryGroup = group
+            searchInput.setText("")
+            showDestination("library")
+        })
+        row.addView(AndroidUi.action(this, "Play") { playTracks(group.tracks, null, group.name) }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 5.dp }
+        })
+        globalSearchResults.addView(row)
+        globalSearchResults.addView(AndroidUi.divider(this))
     }
 
     private fun renderPlaylists(body: LinearLayout) {

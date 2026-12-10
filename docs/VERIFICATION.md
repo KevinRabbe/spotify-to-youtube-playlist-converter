@@ -299,14 +299,13 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Android period/ranking workflow | Source implemented; app-to-server round trip pending | Android requests the selected account activity period, shows period totals/trend, selects listening-time/meaningful-play/start rankings, and offers Play for authorized returned track rows. No emulator AVD is installed; no Android UI automation was run. |
 | Physical device | Pending | Pixel was not accessed or updated. Tomorrow's acceptance list includes all three time windows, switching ranking metrics, refresh/error recovery and playing a ranked track. |
 
-## 2026-12-10 — Android Statistics periods
+## 2026-12-10 — Android Global Search
 
 | Area | Result | Evidence |
 | --- | --- | --- |
-| Android build and JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 51 tests, 0 failures, 0 errors, 0 skips. New policy checks cover period/metric labels and listened-time formatting. |
-| Statistics API | Pass | `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -p test_stats_and_rename.py -v` — 6/6 passed, including 30-day, 12-month, all-time and account-isolated activity. |
-| Android period/ranking workflow | Source implemented; app-to-server round trip pending | Android requests the selected account activity period, shows period totals/trend, selects listening-time/meaningful-play/start rankings, and offers Play for authorized returned track rows. No emulator AVD is installed; no Android UI automation was run. |
-| Physical device | Pending | Pixel was not accessed or updated. Tomorrow's acceptance list includes all three time windows, switching ranking metrics, refresh/error recovery and playing a ranked track. |
+| Android build and JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 52 tests, 0 failures, 0 errors, 0 skips. New coverage checks case-insensitive title/artist/album/tag search, playlist-name ordering, artist groups and empty queries. |
+| Search behavior | Source implemented; UI acceptance pending | Search reads the current account's authorized local library/playlist snapshot and server-loaded smart playlists, then offers explicit Browse/View and Play actions. It introduces no new API or storage behavior. No emulator AVD is installed; no Android UI automation was run. |
+| Physical device | Pending | Pixel was not accessed or updated. Tomorrow's acceptance list includes search by title, artist, album, personal tag and manual/smart playlist name, plus browse/play actions and keyboard layout. |
 
 ## 2026-12-10 — Android Library browse modes
 

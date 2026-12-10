@@ -108,6 +108,20 @@ class AndroidUiTest {
     }
 
     @Test
+    fun globalSearchCoversTrackMetadataTagsPlaylistsAndGroups() {
+        val north = Track("a", "Night Drive", "North", "Signals", 210, "", "", 100, true, tags = listOf("road trip"))
+        val south = Track("b", "Quiet Rain", "South", "Signals", 180, "", "", 90, false)
+        assertEquals(listOf(north), GlobalSearchModel.tracks(listOf(north, south), "ROAD TRIP"))
+        assertEquals(listOf(north, south), GlobalSearchModel.tracks(listOf(north, south), "signals"))
+        assertEquals(listOf("Evening", "Evening Drive"), GlobalSearchModel.playlists(listOf(
+            MusicPlaylist("2", "Evening Drive", emptyList(), "manual"),
+            MusicPlaylist("1", "Evening", emptyList(), "imported"),
+        ), "evening").map { it.name })
+        assertEquals(listOf("North"), GlobalSearchModel.groups(LibraryBrowserModel.artists(listOf(north, south)), "north").map { it.name })
+        assertEquals(emptyList<Track>(), GlobalSearchModel.tracks(listOf(north), " "))
+    }
+
+    @Test
     fun queueInsertPolicyAddsNextAfterCurrentAndAppendAtTail() {
         assertEquals(0, PlaybackQueuePolicy.insertionIndex(0, -1, true))
         assertEquals(3, PlaybackQueuePolicy.insertionIndex(5, 2, true))
