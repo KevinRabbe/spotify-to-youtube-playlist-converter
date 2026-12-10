@@ -53,6 +53,20 @@ class AndroidUiTest {
     }
 
     @Test
+    fun collectionScopeFiltersOnlyTracksPresentInTheSelectedAuthorizedCollection() {
+        val first = Track("a", "Night Drive", "North", "Signals", 210, "", "", 100, true)
+        val second = Track("b", "Quiet Rain", "South", "Weather", 180, "", "", 90, false)
+        val third = Track("c", "Morning Light", "East", "Daybreak", 190, "", "", 80, false)
+        assertEquals(listOf(third, first), LibraryBrowserModel.visible(listOf(first, second, third), "", false, false, false, emptySet(), collectionTrackIds = setOf("a", "c")))
+        assertEquals(emptyList<Track>(), LibraryBrowserModel.visible(listOf(first, second), "", false, false, false, emptySet(), collectionTrackIds = emptySet()))
+        assertEquals(listOf(first), LibraryBrowserModel.visible(listOf(first, second), "", true, false, false, emptySet(), collectionTrackIds = setOf("a", "b")))
+        val collections = listOf(MusicCollection("one", "One", setOf("a")))
+        assertEquals(null, LibraryBrowserModel.collectionScopeIds(null, collections))
+        assertEquals(setOf("a"), LibraryBrowserModel.collectionScopeIds("one", collections))
+        assertEquals(emptySet<String>(), LibraryBrowserModel.collectionScopeIds("removed", collections))
+    }
+
+    @Test
     fun queueInsertPolicyAddsNextAfterCurrentAndAppendAtTail() {
         assertEquals(0, PlaybackQueuePolicy.insertionIndex(0, -1, true))
         assertEquals(3, PlaybackQueuePolicy.insertionIndex(5, 2, true))

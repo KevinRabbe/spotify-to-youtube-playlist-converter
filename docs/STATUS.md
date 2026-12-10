@@ -333,3 +333,8 @@ Updated: 2026-12-10
 - The persistent playback dock now opens an expanded Now Playing workspace with actual Media3 title/artist, streaming/offline and buffering/paused state, seek position, transport controls, current favorite state, and a repeat-off/all/one cycle.
 - The queue workspace shows actual queued items and remaining known duration. Users can play an entry, reorder upcoming items without crossing/moving the active item, remove an entry, or clear upcoming entries after confirmation; saved playlists are unaffected. Queue rows refresh on Media3 timeline updates.
 - Added JVM tests for repeat-mode cycling and the active-item queue movement boundary. Android build and JVM suite pass with 46 tests, 0 failures/errors/skips. No emulator/system image is installed, so Now Playing, queue gestures and Media3 controls remain device-acceptance pending. This change does not resolve or claim to resolve the intermittent Android 17 lock-screen controls.
+
+### Android Library collection scope follow-up
+
+- Android now parses only the authorized collection entries already returned by the authenticated `/api/library` response and offers an All accessible music / collection selector above the Library modes. Scope composes with existing search, favorite/offline filters, sort and artist/album/tag browsing; it resets on account/server/offline context changes.
+- Added JVM coverage for membership filtering, empty collections and composition with favorites while retaining the current sort order. Android build/JVM suite passes with 47 tests, 0 failures/errors/skips. The related backend account/collection authorization suite passes 11/11. No emulator is installed; the collection picker and actual API JSON-to-view flow remain acceptance pending.

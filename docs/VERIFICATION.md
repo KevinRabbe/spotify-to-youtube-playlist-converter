@@ -254,6 +254,16 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Android build/JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 46 tests, 0 failures, 0 errors, 0 skipped. The APK at `android/app/build/outputs/apk/debug/app-debug.apk` is ignored. |
 | Emulator / physical acceptance | Pending | The SDK has no installed emulator system image/AVD, and the Pixel was not accessed or updated. The existing Android 17 lock-screen media-controls issue remains unresolved and unverified by this source-only change. |
 
+## 2026-12-10 — Android Library collection scope
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Authorized collection model | Pass | Android parses the authenticated `/api/library` collections list and its `source_ids`; the selector offers All accessible music plus only those returned collections. The selected scope composes before existing quick filters, search, sort and browse grouping, and is cleared across account/server/offline changes. |
+| Scope filtering | Pass | JVM tests cover two collections, an empty collection, composition with favorites and preservation of title ordering. |
+| Backend authorization regression | Pass | `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -p test_accounts_and_access.py -v` — 11/11 passed, including collection access isolation and revocation. |
+| Android build/JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 47 tests, 0 failures, 0 errors, 0 skipped. The APK at `android/app/build/outputs/apk/debug/app-debug.apk` is ignored. |
+| UI acceptance | Pending | No emulator system image/AVD is installed; no physical phone was accessed or updated. |
+
 ## 2026-12-10 — Android Library browse modes
 
 | Area | Result | Evidence |

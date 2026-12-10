@@ -37,8 +37,9 @@ data class Track(
 )
 
 data class MusicPlaylist(val id: String, val name: String, val trackIds: List<String>, val kind: String)
+data class MusicCollection(val id: String, val name: String, val sourceIds: Set<String>)
 data class SmartPlaylistSummary(val id: String, val name: String, val count: Int)
-data class LibrarySnapshot(val userId: String, val tracks: List<Track>, val playlists: List<MusicPlaylist>)
+data class LibrarySnapshot(val userId: String, val tracks: List<Track>, val playlists: List<MusicPlaylist>, val collections: List<MusicCollection> = emptyList())
 data class PendingListeningEvent(val id: String, val trackId: String, val listenedMs: Long, val occurredAt: String, val eventType: String = "played")
 data class ListeningSyncReport(val accepted: Set<String>, val rejected: Set<String>)
 
@@ -201,7 +202,17 @@ class ServerApi(context: Context) {
                     playlists += MusicPlaylist(id, name, List(entries.length()) { entries.optString(it) }, if (kind == "local_playlists") "manual" else "imported")
                 }
             }
-            return LibrarySnapshot(userId, tracks.sortedBy { it.title.lowercase() }, playlists)
+            val collections = payload.optJSONArray("collections") ?: JSONArray()
+            val scopes = List(collections.length()) { index ->
+                val row = collections.optJSONObject(index) ?: JSONObject()
+                val sources = row.optJSONArray("source_ids") ?: JSONArray()
+                MusicCollection(
+                    row.nonNullString("id").orEmpty(),
+                    row.nonNullString("name") ?: "Untitled collection",
+                    buildSet { repeat(sources.length()) { sourceIndex -> sources.optString(sourceIndex).takeIf(String::isNotBlank)?.let(::add) } },
+                )
+            }.filter { it.id.isNotBlank() }
+            return LibrarySnapshot(userId, tracks.sortedBy { it.title.lowercase() }, playlists, scopes)
         }
     }
 

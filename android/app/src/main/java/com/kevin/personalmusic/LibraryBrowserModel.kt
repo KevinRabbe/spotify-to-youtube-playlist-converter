@@ -8,6 +8,9 @@ internal data class LibraryEntityGroup(val name: String, val tracks: List<Track>
 internal object LibraryBrowserModel {
     val sortFields = listOf("Title", "Artist", "Album", "Duration", "Play count")
 
+    fun collectionScopeIds(collectionId: String?, collections: List<MusicCollection>): Set<String>? =
+        collectionId?.let { id -> collections.firstOrNull { it.id == id }?.sourceIds ?: emptySet() }
+
     fun visible(
         tracks: List<Track>,
         query: String,
@@ -18,10 +21,12 @@ internal object LibraryBrowserModel {
         selectedTag: String? = null,
         sortField: String = "Title",
         ascending: Boolean = true,
+        collectionTrackIds: Set<String>? = null,
     ): List<Track> {
         val needle = query.trim().lowercase(Locale.ROOT)
         val filtered = tracks.filter { track ->
-            (!favoritesOnly || track.favorite) &&
+            (collectionTrackIds == null || track.id in collectionTrackIds) &&
+                (!favoritesOnly || track.favorite) &&
                 (!downloadedOnly || track.id in downloadedIds) &&
                 (!offlineMode || track.id in downloadedIds) &&
                 (selectedTag == null || track.tags.any { it.equals(selectedTag, ignoreCase = true) }) &&

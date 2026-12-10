@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
     private var controller: MediaController? = null
     private var tracks: List<Track> = emptyList()
     private var playlists: List<MusicPlaylist> = emptyList()
+    private var libraryCollections: List<MusicCollection> = emptyList()
     private var visibleTracks: List<Track> = emptyList()
     private var favoritesOnly = false
     private var downloadedOnly = false
@@ -79,6 +80,7 @@ class MainActivity : ComponentActivity() {
     private var librarySortField = "Title"
     private var librarySortAscending = true
     private var selectedTag: String? = null
+    private var selectedCollectionId: String? = null
     private var selectedLibraryGroup: LibraryEntityGroup? = null
     private val selectedTrackIds = linkedSetOf<String>()
     private var selectedPlaylistId: String? = null
@@ -656,6 +658,12 @@ class MainActivity : ComponentActivity() {
     private fun renderLibrary(body: LinearLayout) {
         librarySummary = AndroidUi.label(this, "", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 0, 0, 8.dp) }
         body.addView(librarySummary)
+        if (!offlineMode && libraryCollections.isNotEmpty()) {
+            val selectedName = libraryCollections.firstOrNull { it.id == selectedCollectionId }?.name ?: "All accessible music"
+            body.addView(AndroidUi.action(this, "Collection · $selectedName") { showCollectionScopePicker() }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 7.dp }
+            })
+        }
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf("tracks" to "Tracks", "artists" to "Artists", "albums" to "Albums", "tags" to "Tags").forEach { (id, label) ->
             modes.addView(AndroidUi.action(this, label, primary = libraryMode == id) {
@@ -1852,6 +1860,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun showCollectionScopePicker() {
+        if (offlineMode || libraryCollections.isEmpty()) return
+        val selected = libraryCollections.indexOfFirst { it.id == selectedCollectionId } + 1
+        val labels = listOf("All accessible music") + libraryCollections.map { it.name }
+        AlertDialog.Builder(this).setTitle("Browse collection")
+            .setSingleChoiceItems(labels.toTypedArray(), selected) { dialog, index ->
+                selectedCollectionId = libraryCollections.getOrNull(index - 1)?.id
+                selectedLibraryGroup = null
+                selectedTag = null
+                showTracks()
+                renderDestination("library")
+                dialog.dismiss()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
     private fun showLibrary(library: LibrarySnapshot, offline: Boolean) {
         val accountChanged = accountId != library.userId
         val serverChanged = statisticsServerUrl.isNotBlank() && statisticsServerUrl != api.serverUrl()
@@ -1875,12 +1898,14 @@ class MainActivity : ComponentActivity() {
         accountId = library.userId
         if (offline) homePreferencesAccountId = accountId
         playlists = library.playlists
+        libraryCollections = if (offline) emptyList() else library.collections
         offlineMode = offline
         favoritesOnly = false
         downloadedOnly = false
         selectedPlaylistId = null
         selectedLibraryGroup = null
         selectedTag = null
+        if (accountChanged || serverChanged || reconnectingFromOffline || offline) selectedCollectionId = null
         selectedTrackIds.clear()
         verifiedOfflineTrackIds.clear()
         offlineAvailabilityReady = false
@@ -1964,7 +1989,8 @@ class MainActivity : ComponentActivity() {
     private fun visibleLibraryTracks(): List<Track> {
         val query = if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
         val source = selectedLibraryGroup?.tracks ?: tracks
-        return LibraryBrowserModel.visible(source, query, favoritesOnly, downloadedOnly, offlineMode, verifiedOfflineTrackIds, selectedTag, librarySortField, librarySortAscending)
+        val scopedIds = LibraryBrowserModel.collectionScopeIds(selectedCollectionId, libraryCollections)
+        return LibraryBrowserModel.visible(source, query, favoritesOnly, downloadedOnly, offlineMode, verifiedOfflineTrackIds, selectedTag, librarySortField, librarySortAscending, scopedIds)
     }
 
     private fun detach(view: View) { (view.parent as? ViewGroup)?.removeView(view) }
