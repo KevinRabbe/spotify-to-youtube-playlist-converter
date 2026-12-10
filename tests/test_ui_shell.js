@@ -42,7 +42,7 @@ test("actual inline browser script parses and IDs remain unique",()=>{
 });
 test("approved shell bindings and distinct playlist search are present",()=>{
     for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_close_inspector","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search"]) assert.match(html,new RegExp('id="'+id+'"'));
-    assert.ok(html.includes('setQueue(data.name, rows.map(x => x.video_id), idx)'));
+    assert.ok(html.includes('playPlaylistRows(data,rows,rows[idx].video_id)'));
     assert.ok(!html.includes("setInspectorHidden("));
 });
 
@@ -91,7 +91,8 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
         songs[id]={title:"Synthetic track "+i,artist:"Artist "+(i%8),album:"Album "+(i%5),genre:i%2?"Rock":"Jazz",duration_seconds:180+i,added_at:"2026-12-01",play_count:i%9,favorite:i%4===0,health_status:i===119?"missing_file":"ok"};
         tags[id]=i%2?["energetic"]:["calm"];
     }
-    const playlists=[{id:"pl1",name:"Pinned collection",type:"local",count:12,pinned:true}];
+    const playlists=[{id:"pl1",name:"Pinned collection",type:"local",count:2,pinned:true}];
+    let playlistIds=["track-1","track-2"];let rejectedMutation=false;
     const homeRules={favorites:{logic:"and",rules:[{field:"favorite",operator:"eq",value:true}],limit:5000},recently_played:{logic:"and",rules:[],limit:5000}};
     const homeSections=["recently_played","favorites"];
     const stats={total_songs:120,total_plays:100,total_duration_seconds:28800,favorite_songs:30,home_collections:{recently_played:[{video_id:"track-0"}],favorites:[{video_id:"track-0"}]},home_collection_counts:{favorites:30,recently_played:120},top_songs:[],top_artists:[]};
@@ -99,7 +100,20 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     let writes=0;
     const fetch=async (url,options={})=>{
         if(failed)throw new TypeError("network disconnected");
-        if(url==="/api/library/query"){const rule=JSON.parse(options.body),condition=rule.rules[0];return {ok:true,json:async()=>Object.entries(songs).filter(([id,song])=>!condition||condition.field==="favorite"&&song.favorite===condition.value||condition.field==="artist"&&song.artist===condition.value).map(([video_id,song])=>({video_id,...song}))};}
+        if(url==="/api/library/query"){
+            const rule=JSON.parse(options.body);
+            const matches=(song,node)=>node.rules?(node.logic==="or"?node.rules.some(r=>matches(song,r)):node.rules.every(r=>matches(song,r))):node.operator==="eq"?song[node.field]===node.value:String(song[node.field]||"").toLowerCase().includes(String(node.value).toLowerCase());
+            return {ok:true,json:async()=>Object.entries(songs).filter(([id,song])=>matches(song,rule)).slice(0,rule.limit||5000).map(([video_id,song])=>({video_id,...song}))};
+        }
+        if(url==="/api/playlist/local/pl1")return {ok:true,json:async()=>({id:"pl1",type:"local",name:"Pinned collection",tracks:playlistIds.map(video_id=>({video_id,...songs[video_id]}))})};
+        if(["/api/local-playlists/pl1/tracks","/api/local-playlists/pl1/reorder","/api/playlists/local/pl1/remove-tracks"].includes(url)){
+            if(rejectedMutation)return {ok:false,text:async()=>"conflict"};
+            const ids=JSON.parse(options.body).video_ids;
+            if(url.endsWith("/reorder"))playlistIds=ids.slice();
+            else if(url.endsWith("/remove-tracks"))playlistIds=playlistIds.filter(id=>!ids.includes(id));
+            else playlistIds=[...new Set([...playlistIds,...ids])];
+            writes++;return {ok:true,json:async()=>({ok:true})};
+        }
         if(url==="/api/library/import")return {ok:true,json:async()=>({ok:true,imported_count:2,skipped_duplicates:1,imported:[{track_id:"track-0"},{track_id:"track-1"}]})};
         if(url==="/api/preferences" && options.method==="PUT") { writes++;const patch=JSON.parse(options.body);payloads[url]={...payloads[url],home_sections:patch.home_sections};return {ok:true,json:async()=>payloads[url]}; }
         if(!(url in payloads))throw Error("Unexpected request "+url);
@@ -107,8 +121,8 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     };
     const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
-    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>"test-event"});
-    return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes};
+    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>"test-event"});
+    return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;}};
 }
 async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}
 
@@ -255,4 +269,52 @@ test("confirmed import reports duplicates and exposes imported tracks without st
     assert.equal(a.get("audio").playCalls,0);
     a.app.clearLibraryFilters();
     assert.equal(a.app.state.visibleSongIds.length,120);
+});
+
+test("playlist overview filters and sorts without changing input; shuffled snapshot preserves membership",()=>{
+    const rows=[{id:"a",type:"local",name:"Evening",count:2},{id:"b",type:"imported",name:"Morning",count:3,pinned:true}];
+    assert.deepEqual(ui.playlistOverview(rows,[{id:"c",name:"Smart",count:9}],"","all","count").map(p=>p.id),["c","b","a"]);
+    assert.deepEqual(ui.playlistOverview(rows,[],"mor","imported","name").map(p=>p.id),["b"]);
+    assert.deepEqual(ui.shuffledCopy(["a","b","c"],()=>0).slice().sort(),["a","b","c"]);
+    assert.deepEqual(ui.moveItem(["a","b","c"],0,2),["b","c","a"]);
+    assert.equal(ui.moveItem(["a"],0,3),null);
+});
+test("builder composes nested rules with search, retaining top-level sort and limit",()=>{
+    const advanced={logic:"or",rules:[{field:"favorite",operator:"eq",value:true}],sort:{field:"title",direction:"desc"},limit:20};
+    const query=ui.builderQuery("Jazz",{field:"artist",operator:"eq",value:"Aster"},advanced);
+    assert.equal(query.logic,"and");assert.equal(query.rules.length,3);assert.equal(query.rules[2].logic,"or");
+    assert.deepEqual(query.sort,advanced.sort);assert.equal(query.limit,20);
+});
+test("builder mutations follow visible order, confirm membership, and block filtered reorder",async()=>{
+    const a=createHarness(html,ui);await settle();a.app.setView("playlists");
+    await a.app.selectPlaylist("local","pl1");await a.app.openPlaylistBuilder();
+    a.app.state.builderSelectedTracks.add("track-4");a.app.state.builderSelectedTracks.add("track-3");
+    await a.app.addBuilderSelection();
+    assert.deepEqual(a.playlistIds(),["track-1","track-2","track-3","track-4"]);
+    assert.match(a.get("builder_status").textContent,/2 tracks added/);
+    a.get("builder_current_search").value="Synthetic";await a.app.moveBuilderTrack(0,1);
+    assert.deepEqual(a.playlistIds(),["track-1","track-2","track-3","track-4"]);
+    a.get("builder_current_search").value="";await a.app.reorderBuilderTrack(0,3);
+    assert.deepEqual(a.playlistIds(),["track-2","track-3","track-4","track-1"]);
+    await a.app.removeBuilderTrack(["track-3","track-4"]);
+    assert.deepEqual(a.playlistIds(),["track-2","track-1"]);
+    a.rejectMutation(true);
+    await assert.rejects(a.app.moveBuilderTrack(0,1),/conflict/);
+    assert.equal(a.app.state.builderNeedsReload,true);
+    assert.deepEqual(a.playlistIds(),["track-2","track-1"]);
+});
+test("isolated preview keeps queue, source and position and resumes only previously playing music",async()=>{
+    const a=createHarness(html,ui);await settle();a.app.setView("playlists");
+    await a.app.selectPlaylist("local","pl1");await a.app.openPlaylistBuilder();
+    const main=a.get("audio"),preview=a.get("builder_preview_audio");
+    a.app.state.queue=["track-8","track-9"];a.app.state.queueIndex=1;main.src="/library/song/track-9";main.currentTime=42;main.paused=false;
+    await a.app.startBuilderPreview("track-1");
+    assert.equal(main.paused,true);assert.equal(preview.paused,false);
+    assert.equal(main.currentTime,42);assert.equal(main.src,"/library/song/track-9");
+    assert.deepEqual(a.app.state.queue,["track-8","track-9"]);
+    await a.app.startBuilderPreview("track-2");a.app.closePlaylistBuilder();
+    assert.equal(preview.paused,true);assert.equal(main.paused,false);assert.equal(main.playCalls,1);
+    assert.equal(main.currentTime,42);assert.equal(a.app.state.queueIndex,1);
+    await a.app.openPlaylistBuilder();main.paused=true;await a.app.startBuilderPreview("track-1");a.app.previewController.stop(true);
+    assert.equal(main.paused,true);assert.equal(main.playCalls,1);
 });

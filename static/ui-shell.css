@@ -204,3 +204,32 @@ body.app-console {
 .app-console .import-result[data-phase=error]{background:#392b2d}
 @media(max-width:1100px){.app-console .library-album-column{display:none}}
 @media(max-width:650px){.app-console .library-plays-column{display:none}}
+
+.app-console #playlist_list .list-row{grid-template-columns:minmax(0,1fr) 30px 30px;gap:3px}
+.app-console .playlist-overview-filters{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 10px}
+.app-console #playlist_overview_search{width:100%;min-width:0}
+.app-console .playlist-detail-summary{font-size:12px;color:var(--text-secondary);margin:0 0 9px}
+.app-console .modal-builder{width:min(1220px,96vw);max-height:calc(100dvh - 100px);padding:16px}
+.app-console .playlist-builder-toolbar{grid-template-columns:minmax(0,1fr) auto auto}
+.app-console .playlist-builder-pane{border-radius:6px}
+.app-console .builder-track-row{min-height:40px;border-radius:4px;padding:4px}
+.app-console .builder-current-row{grid-template-columns:45px minmax(0,1fr) auto auto}
+.app-console .builder-current-row[draggable=true]{cursor:grab}
+.app-console .builder-track-position{display:flex;align-items:center;gap:3px}
+.app-console .builder-current-tools{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+.app-console #builder_current_search{flex:1;min-width:90px}
+.app-console #builder_select_available{margin-bottom:8px}
+.app-console .builder-status,.app-console .builder-preview-status{font-size:13px;line-height:1.5;margin:8px 0}
+.app-console .builder-preview-status{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;background:#263b39;padding:8px;border-radius:5px}
+.app-console .builder-tabs{display:none;gap:6px;margin:8px 0}
+.app-console .builder-tabs [aria-pressed=true]{background:#364e4b;color:#bce3d8}
+.app-console #smart_modal_backdrop{z-index:64}
+.app-console #smart_modal{z-index:65}
+@media(max-width:850px){
+.app-console .builder-tabs{display:flex}
+.app-console .playlist-builder-grid{grid-template-columns:minmax(0,1fr)}
+.app-console #builder_grid[data-pane=available] .builder-pane-current,.app-console #builder_grid[data-pane=current] .builder-pane-available{display:none}
+.app-console .playlist-builder-toolbar{grid-template-columns:minmax(0,1fr) auto}
+.app-console #builder_search{grid-column:1/-1}
+.app-console .playlist-builder-list{max-height:45vh}
+}

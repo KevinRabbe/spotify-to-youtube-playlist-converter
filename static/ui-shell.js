@@ -236,5 +236,55 @@
         return rows.sort(comparators[sort]||comparators.recent);
     }
     function orderedSelection(visible,selected){return visible.filter(id=>selected.has(id));}
-    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection};
+    function playlistOverview(manual,smart,query="",filter="all",sort="pinned"){
+        const q=query.trim().toLowerCase();
+        const rows=[...manual,...smart.map(p=>({...p,type:"smart"}))].filter(p=>(filter==="all"||filter==="imported"&&p.type!=="local"&&p.type!=="smart"||p.type===filter)&&String(p.name||"").toLowerCase().includes(q));
+        const name=(a,b)=>String(a.name||"").localeCompare(String(b.name||""),undefined,{sensitivity:"base"});
+        return rows.sort((a,b)=>sort==="count"?(b.count||0)-(a.count||0)||name(a,b):sort==="name"?name(a,b):Number(!!b.pinned)-Number(!!a.pinned)||name(a,b));
+    }
+    function shuffledCopy(values,random=Math.random){
+        const result=values.slice();
+        for(let i=result.length-1;i>0;i--){const k=Math.floor(random()*(i+1));[result[i],result[k]]=[result[k],result[i]];}
+        return result;
+    }
+    function moveItem(values,from,to){
+        if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<0||from>=values.length||to>=values.length||from===to)return null;
+        const result=values.slice(),[item]=result.splice(from,1);result.splice(to,0,item);return result;
+    }
+    function builderQuery(query,quick,advanced){
+        const filters=[];
+        if(query.trim())filters.push({logic:"or",rules:["title","artist","album","genre","custom_tags"].map(field=>({field,operator:"contains",value:query.trim()}))});
+        if(quick)filters.push(quick);
+        if(advanced)filters.push({logic:advanced.logic||"and",rules:advanced.rules||[]});
+        return {logic:"and",rules:filters,limit:advanced?.limit||5000,...(advanced?.sort?{sort:advanced.sort}:{})};
+    }
+    function createPreviewController(main,preview,{onState=()=>{},onError=()=>{},beforeStart=()=>{},canResume=()=>true}={}){
+        let snapshot=null,generation=0,trackId=null;
+        function stop(resume=true){
+            if(!snapshot)return;
+            const saved=snapshot;snapshot=null;trackId=null;generation++;
+            preview.pause();preview.removeAttribute("src");preview.load();onState(null);
+            if(resume&&saved.wasPlaying&&main.getAttribute("src")===saved.source&&canResume()){
+                main.play().catch(()=>onError("Preview stopped. Press Play to resume your music."));
+            }
+        }
+        function fail(message){stop(true);onError(message);}
+        async function start(id,source){
+            if(!snapshot){
+                beforeStart();
+                snapshot={source:main.getAttribute("src"),wasPlaying:!main.paused};
+                main.pause();
+            }
+            const request=++generation;trackId=id;preview.pause();
+            preview.volume=main.volume;preview.muted=main.muted;
+            preview.src=source;onState(id);
+            try{await preview.play();if(request===generation&&!snapshot)preview.pause();}
+            catch(error){if(request===generation&&snapshot)fail("Preview unavailable. Main playback restored.");}
+        }
+        preview.addEventListener("ended",()=>{if(snapshot&&preview.ended!==false)stop(true);});
+        preview.addEventListener("error",()=>{if(snapshot&&preview.error)fail("Preview could not be played. Main playback restored.");});
+        main.addEventListener("volumechange",()=>{preview.volume=main.volume;preview.muted=main.muted;});
+        return {start,stop,active:()=>!!snapshot,track:()=>trackId};
+    }
+    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,moveItem,builderQuery,createPreviewController};
 });
