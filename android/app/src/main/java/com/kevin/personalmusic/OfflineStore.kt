@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
 data class PlaylistSyncReport(val downloaded: Int, val failures: List<String>, val deferredByWifiOnly: Boolean = false)
 
 /** Hash-addressed app-private audio, cached library metadata, playlist sync selections and pending events. */
-class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "offline_library.db", null, 2) {
+class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "offline_library.db", null, 3) {
     private val appContext = context.applicationContext
     private val blobDirectory = File(appContext.filesDir, "offline-audio").apply { mkdirs() }
     private val artworkDirectory = File(appContext.filesDir, "offline-artwork").apply { mkdirs() }
@@ -35,6 +35,13 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
             )
             db.execSQL("DROP TABLE offline_tracks")
         }
+        if (oldVersion < 3) {
+            val hasEventType = db.rawQuery("PRAGMA table_info(pending_listening_events)", null).use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                generateSequence { if (cursor.moveToNext()) cursor.getString(nameIndex) else null }.any { it == "event_type" }
+            }
+            if (!hasEventType) db.execSQL("ALTER TABLE pending_listening_events ADD COLUMN event_type TEXT NOT NULL DEFAULT 'played'")
+        }
     }
 
     private fun createSchema(db: SQLiteDatabase) {
@@ -43,7 +50,7 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
         db.execSQL("CREATE TABLE cached_tracks (account_id TEXT NOT NULL, track_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, duration_seconds INTEGER NOT NULL, artwork_url TEXT NOT NULL, sha256 TEXT NOT NULL, byte_size INTEGER NOT NULL, favorite INTEGER NOT NULL, artwork_file TEXT NOT NULL DEFAULT '', PRIMARY KEY(account_id,track_id))")
         db.execSQL("CREATE TABLE cached_playlists (account_id TEXT NOT NULL, playlist_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, track_ids TEXT NOT NULL, PRIMARY KEY(account_id,playlist_id))")
         db.execSQL("CREATE TABLE playlist_sync (account_id TEXT NOT NULL, playlist_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, enabled INTEGER NOT NULL, synced_at TEXT NOT NULL DEFAULT '', PRIMARY KEY(account_id,playlist_id))")
-        db.execSQL("CREATE TABLE pending_listening_events (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, track_id TEXT NOT NULL, listened_ms INTEGER NOT NULL, occurred_at TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE pending_listening_events (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, track_id TEXT NOT NULL, listened_ms INTEGER NOT NULL, occurred_at TEXT NOT NULL, event_type TEXT NOT NULL DEFAULT 'played')")
     }
 
     fun localFile(accountId: String, trackId: String, expectedHash: String, expectedSize: Long): File? {
@@ -277,19 +284,19 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
         if (!cursor.moveToFirst()) null else cursor.getString(0).takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
     }
 
-    fun queueListeningEvent(accountId: String, trackId: String, eventId: String, listenedMs: Long, occurredAt: String) {
-        if (accountId.isBlank() || trackId.isBlank() || eventId.isBlank() || listenedMs < 5_000) return
+    fun queueListeningEvent(accountId: String, trackId: String, eventId: String, listenedMs: Long, occurredAt: String, eventType: String = "played") {
+        if (accountId.isBlank() || trackId.isBlank() || eventId.isBlank() || listenedMs < 1_000 || eventType !in setOf("played", "skipped")) return
         val values = ContentValues().apply {
             put("id", eventId); put("account_id", accountId)
-            put("track_id", trackId); put("listened_ms", listenedMs); put("occurred_at", occurredAt)
+            put("track_id", trackId); put("listened_ms", listenedMs); put("occurred_at", occurredAt); put("event_type", eventType)
         }
         val inserted = writableDatabase.insertWithOnConflict("pending_listening_events", null, values, SQLiteDatabase.CONFLICT_REPLACE)
         if (inserted != -1L) PlaylistSyncScheduler.refresh(appContext)
     }
 
     fun pendingEvents(accountId: String): List<PendingListeningEvent> = readableDatabase.query(
-        "pending_listening_events", arrayOf("id", "track_id", "listened_ms", "occurred_at"), "account_id=?", arrayOf(accountId), null, null, "occurred_at", "500"
-    ).use { cursor -> buildList { while (cursor.moveToNext()) add(PendingListeningEvent(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getString(3))) } }
+        "pending_listening_events", arrayOf("id", "track_id", "listened_ms", "occurred_at", "event_type"), "account_id=?", arrayOf(accountId), null, null, "occurred_at", "500"
+    ).use { cursor -> buildList { while (cursor.moveToNext()) add(PendingListeningEvent(cursor.getString(0), cursor.getString(1), cursor.getLong(2), cursor.getString(3), cursor.getString(4))) } }
 
     fun removeAcceptedEvents(ids: Set<String>) {
         if (ids.isEmpty()) return

@@ -35,7 +35,7 @@ data class Track(
 
 data class MusicPlaylist(val id: String, val name: String, val trackIds: List<String>, val kind: String)
 data class LibrarySnapshot(val userId: String, val tracks: List<Track>, val playlists: List<MusicPlaylist>)
-data class PendingListeningEvent(val id: String, val trackId: String, val listenedMs: Long, val occurredAt: String)
+data class PendingListeningEvent(val id: String, val trackId: String, val listenedMs: Long, val occurredAt: String, val eventType: String = "played")
 data class ListeningSyncReport(val accepted: Set<String>, val rejected: Set<String>)
 
 private fun JSONObject.nonNullString(name: String): String? {
@@ -233,7 +233,7 @@ class ServerApi(context: Context) {
         if (events.isEmpty()) return ListeningSyncReport(emptySet(), emptySet())
         val payload = JSONObject().put("events", JSONArray().apply {
             events.take(500).forEach { event ->
-                put(JSONObject().put("id", event.id).put("track_id", event.trackId).put("listened_ms", event.listenedMs).put("occurred_at", event.occurredAt))
+                put(JSONObject(listeningEventPayload(event)))
             }
         }).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         client.newCall(Request.Builder().url(url("api/listening-events")).post(payload).build()).execute().use { response ->

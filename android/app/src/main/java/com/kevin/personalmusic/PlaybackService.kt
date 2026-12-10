@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionResult
+import android.os.Bundle
 import android.util.Log
 import android.os.SystemClock
 import java.time.Instant
@@ -27,8 +28,9 @@ class PlaybackService : MediaSessionService() {
     private lateinit var offlineStore: OfflineStore
     private lateinit var api: ServerApi
     private var listeningTrackId = ""
-    private var listeningLocally = false
     private var listeningMs = 0L
+    private var listeningDurationMs = 0L
+    private var listeningEventType = "played"
     private var segmentStartedAt = 0L
     private var listeningEventId = ""
     private var listeningOccurredAt = ""
@@ -60,6 +62,9 @@ class PlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 Log.i(TAG, "media transition reason=$reason index=${exoPlayer.currentMediaItemIndex} count=${exoPlayer.mediaItemCount} playing=${exoPlayer.isPlaying} local=${mediaItem?.localConfiguration?.uri?.scheme == "file"}")
                 captureListeningSegment()
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && listeningMs < meaningfulListeningThreshold()) {
+                    listeningEventType = "skipped"
+                }
                 flushOfflineListeningEvent()
                 beginListeningTrack(mediaItem)
             }
@@ -75,7 +80,7 @@ class PlaybackService : MediaSessionService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
                     if (listeningTrackId.isBlank()) beginListeningTrack(player?.currentMediaItem)
-                    if (listeningLocally && segmentStartedAt == 0L) segmentStartedAt = SystemClock.elapsedRealtime()
+                    if (segmentStartedAt == 0L) segmentStartedAt = SystemClock.elapsedRealtime()
                 } else {
                     captureListeningSegment()
                     saveOfflineListeningEvent()
@@ -117,12 +122,17 @@ class PlaybackService : MediaSessionService() {
 
     private fun beginListeningTrack(mediaItem: MediaItem?) {
         listeningTrackId = mediaItem?.mediaId.orEmpty()
-        listeningLocally = mediaItem?.localConfiguration?.uri?.scheme == "file"
         listeningMs = 0L
+        listeningDurationMs = mediaItem?.mediaMetadata?.extras?.getLong("duration_seconds")?.times(1000L) ?: 0L
+        listeningEventType = "played"
         listeningEventId = UUID.randomUUID().toString().replace("-", "")
         listeningOccurredAt = Instant.now().toString()
-        segmentStartedAt = if (listeningLocally && player?.isPlaying == true) SystemClock.elapsedRealtime() else 0L
+        segmentStartedAt = if (player?.isPlaying == true) SystemClock.elapsedRealtime() else 0L
     }
+
+    private fun meaningfulListeningThreshold(): Long = if (listeningDurationMs > 0) {
+        minOf(30_000L, maxOf(1_000L, listeningDurationMs / 2L))
+    } else 30_000L
 
     private fun captureListeningSegment() {
         if (segmentStartedAt != 0L) {
@@ -134,9 +144,9 @@ class PlaybackService : MediaSessionService() {
     private fun flushOfflineListeningEvent() = saveOfflineListeningEvent()
 
     private fun saveOfflineListeningEvent() {
-        if (listeningLocally && listeningTrackId.isNotBlank() && listeningEventId.isNotBlank()) {
+        if (listeningTrackId.isNotBlank() && listeningEventId.isNotBlank()) {
             offlineStore.queueListeningEvent(
-                api.savedAccountId(), listeningTrackId, listeningEventId, listeningMs, listeningOccurredAt
+                api.savedAccountId(), listeningTrackId, listeningEventId, listeningMs, listeningOccurredAt, listeningEventType
             )
         }
     }
@@ -153,10 +163,12 @@ class PlaybackService : MediaSessionService() {
         }
 
         fun mediaItems(api: ServerApi, offlineStore: OfflineStore, accountId: String, tracks: List<Track>): List<MediaItem> = tracks.map { track ->
+            val extras = Bundle().apply { putLong("duration_seconds", track.durationSeconds) }
             val metadata = MediaMetadata.Builder()
                 .setTitle(track.title)
                 .setArtist(track.artist)
                 .setAlbumTitle(track.album)
+                .setExtras(extras)
                 .setArtworkUri(
                     offlineStore.localArtwork(accountId, track.id)?.let { android.net.Uri.fromFile(it) }
                         ?: api.artworkUrl(track.artworkUrl).takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
