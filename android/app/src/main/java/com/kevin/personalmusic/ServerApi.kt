@@ -113,13 +113,7 @@ class ServerApi(context: Context) {
     fun serverUrl(): String = preferences.getString("base_url", "") ?: ""
 
     fun setServerUrl(value: String) {
-        val normalized = value.trim().trimEnd('/')
-        val parsed = normalized.toHttpUrlOrNull() ?: throw IOException("Enter a valid HTTPS server URL.")
-        if (parsed.scheme != "https" || parsed.host.isBlank()) throw IOException("The server address must use HTTPS.")
-        if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty() || parsed.encodedPath != "/" || parsed.encodedQuery != null || parsed.encodedFragment != null) {
-            throw IOException("Enter only the HTTPS server address, without credentials, paths, or query parameters.")
-        }
-        preferences.edit().putString("base_url", normalized).apply()
+        preferences.edit().putString("base_url", ServerEndpointPolicy.normalizeBaseUrl(value)).apply()
     }
 
     fun login(username: String, password: String): String {
@@ -203,12 +197,7 @@ class ServerApi(context: Context) {
     fun audioUrl(trackId: String): String = url("library/song/${Uri.encode(trackId)}")
 
     fun artworkUrl(path: String): String {
-        if (path.isBlank()) return ""
-        val base = serverUrl().toHttpUrlOrNull() ?: return ""
-        val target = if (path.startsWith("/")) base.resolve(path) else path.toHttpUrlOrNull() ?: base.resolve(path)
-        if (target == null || target.scheme != "https" || target.host != base.host || target.port != base.port) return ""
-        if (target.username.isNotEmpty() || target.password.isNotEmpty() || target.encodedFragment != null) return ""
-        return target.toString()
+        return ServerEndpointPolicy.resolveSameOriginHttps(serverUrl(), path).orEmpty()
     }
 
     fun artworkBytes(path: String): ByteArray? {
@@ -311,4 +300,26 @@ class ServerApi(context: Context) {
     }
 
     private fun url(path: String): String = "${serverUrl().trimEnd('/')}/$path"
+}
+
+/** Validates the server origin and keeps authenticated media URLs on that HTTPS origin. */
+internal object ServerEndpointPolicy {
+    fun normalizeBaseUrl(value: String): String {
+        val normalized = value.trim().trimEnd('/')
+        val parsed = normalized.toHttpUrlOrNull() ?: throw IOException("Enter a valid HTTPS server URL.")
+        if (parsed.scheme != "https" || parsed.host.isBlank()) throw IOException("The server address must use HTTPS.")
+        if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty() || parsed.encodedPath != "/" || parsed.encodedQuery != null || parsed.encodedFragment != null) {
+            throw IOException("Enter only the HTTPS server address, without credentials, paths, or query parameters.")
+        }
+        return normalized
+    }
+
+    fun resolveSameOriginHttps(baseUrl: String, path: String): String? {
+        if (path.isBlank()) return null
+        val base = baseUrl.toHttpUrlOrNull() ?: return null
+        val target = if (path.startsWith("/")) base.resolve(path) else path.toHttpUrlOrNull() ?: base.resolve(path)
+        if (target == null || target.scheme != "https" || target.host != base.host || target.port != base.port) return null
+        if (target.username.isNotEmpty() || target.password.isNotEmpty() || target.encodedFragment != null) return null
+        return target.toString()
+    }
 }

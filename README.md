@@ -29,6 +29,8 @@ Use **Import music** to choose audio files or **Import folder** to scan a select
 
 - [Approved roadmap](docs/ROADMAP.md)
 - [Current architecture](docs/ARCHITECTURE.md)
+- [Codebase map](docs/CODEBASE_MAP.md)
+- [Verification plan](docs/VERIFICATION.md)
 - [Remote access setup](docs/REMOTE_ACCESS.md)
 - [Android client](android/README.md)
 - [Milestone status and baseline](docs/STATUS.md)

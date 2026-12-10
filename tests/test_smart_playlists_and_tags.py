@@ -1,0 +1,107 @@
+import json
+import os
+import tempfile
+import unittest
+
+from test_support import AuthenticatedTestClient
+
+import database
+import main
+
+
+class SmartPlaylistsAndTagsTests(unittest.TestCase):
+    def setUp(self):
+        self.old_library = main.LIBRARY_PATH
+        self.old_songs = main.SONGS_DIR
+        self.temp = tempfile.TemporaryDirectory()
+        main.LIBRARY_PATH = os.path.join(self.temp.name, "library.json")
+        main.SONGS_DIR = os.path.join(self.temp.name, "songs")
+        os.makedirs(main.SONGS_DIR, exist_ok=True)
+        with open(main.LIBRARY_PATH, "w", encoding="utf-8") as stream:
+            json.dump({
+                "songs": {
+                    "track01": {"title": "Blue Morning", "artist": "Aster", "album": "First", "genre": "Jazz", "duration_seconds": 180, "favorite": True, "play_count": 4},
+                    "track02": {"title": "Red Evening", "artist": "Birch", "album": "Second", "genre": "Rock", "duration_seconds": 240, "favorite": False, "play_count": 1},
+                },
+                "playlists": {},
+                "local_playlists": {},
+            }, stream)
+        self.client = AuthenticatedTestClient(main.app)
+        self.assertEqual(self.client.get("/api/library").status_code, 200)
+
+    def tearDown(self):
+        main.LIBRARY_PATH = self.old_library
+        main.SONGS_DIR = self.old_songs
+        self.temp.cleanup()
+
+    def test_tags_are_normalized_persistent_and_account_private(self):
+        response = self.client.put("/api/songs/track01/tags", json={"tags": ["  Late   night ", "late night", "Warm"]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["tags"], ["Late night", "Warm"])
+        self.assertEqual(self.client.get("/api/tags").json(), [{"tag": "Late night", "track_count": 1}, {"tag": "Warm", "track_count": 1}])
+        self.assertEqual(self.client.get("/api/library").json()["track_tags"]["track01"], ["Late night", "Warm"])
+        state = database.load_state(main._database_path())
+        self.assertEqual(state["users"][main.DEFAULT_USER_ID]["track_tags"]["track01"], ["Late night", "Warm"])
+
+        created = self.client.post("/api/users", json={"username": "guest", "password": "guest-password-123", "role": "user"})
+        self.assertEqual(created.status_code, 201, created.text)
+        self.client.post("/auth/logout")
+        guest = AuthenticatedTestClient(main.app)
+        self.assertEqual(guest.post("/auth/login", json={"username": "guest", "password": "guest-password-123"}).status_code, 200)
+        self.assertEqual(guest.get("/api/tags").json(), [])
+        self.assertEqual(guest.get("/api/smart-playlists").json(), [])
+
+    def test_smart_playlist_evaluates_converts_edits_and_deletes(self):
+        rules = {"logic": "and", "rules": [
+            {"field": "artist", "operator": "contains", "value": "aster"},
+            {"field": "duration_seconds", "operator": "gte", "value": 120},
+        ], "sort": {"field": "title", "direction": "asc"}, "limit": 10}
+        created = self.client.post("/api/smart-playlists", json={"name": "Evening jazz", "rules": rules})
+        self.assertEqual(created.status_code, 201, created.text)
+        playlist_id = created.json()["id"]
+        with database.connection(main._database_path()) as conn:
+            saved_rules = conn.execute("SELECT rules_json FROM smart_playlists WHERE user_id=? AND id=?", (main.DEFAULT_USER_ID, playlist_id)).fetchone()
+        self.assertEqual(json.loads(saved_rules["rules_json"]), rules)
+        self.assertEqual(self.client.get("/api/smart-playlists").json()[0]["count"], 1)
+        self.assertEqual([row["video_id"] for row in self.client.get(f"/api/smart-playlists/{playlist_id}/tracks").json()], ["track01"])
+        converted = self.client.post(f"/api/smart-playlists/{playlist_id}/convert")
+        self.assertEqual(converted.status_code, 201, converted.text)
+        manual_id = converted.json()["id"]
+        self.assertEqual(self.client.get(f"/api/playlist/local/{manual_id}").json()["tracks"][0]["video_id"], "track01")
+
+        updated = self.client.patch(f"/api/smart-playlists/{playlist_id}", json={"name": "Aster tracks", "rules": {"logic": "and", "rules": [{"field": "favorite", "operator": "eq", "value": True}]}})
+        self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual(self.client.get(f"/api/smart-playlists/{playlist_id}/tracks").json()[0]["video_id"], "track01")
+        self.assertEqual(self.client.delete(f"/api/smart-playlists/{playlist_id}").status_code, 200)
+        self.assertEqual(self.client.get("/api/smart-playlists").json(), [])
+
+    def test_query_supports_tags_and_rejects_cycles_or_invalid_limits(self):
+        self.client.put("/api/songs/track02/tags", json={"tags": ["road"]})
+        response = self.client.post("/api/library/query", json={"logic": "or", "rules": [
+            {"field": "custom_tags", "operator": "contains", "value": "road"},
+            {"field": "favorite", "operator": "eq", "value": True},
+        ]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual({row["video_id"] for row in response.json()}, {"track01", "track02"})
+        self.assertEqual(self.client.post("/api/library/query", json={"logic": "and", "rules": [], "limit": 0}).status_code, 400)
+        cycle = self.client.post("/api/smart-playlists", json={"name": "Cycle", "rules": {"logic": "and", "rules": [{"field": "playlist_ids", "operator": "contains", "value": "sp_abc123"}]}})
+        self.assertEqual(cycle.status_code, 400)
+
+    def test_stats_use_persisted_listening_duration_and_skip_events(self):
+        now = main.now_iso()
+        response = self.client.post("/api/listening-events", json={"events": [
+            {"id": "a" * 32, "track_id": "track01", "event_type": "played", "listened_ms": 45000, "occurred_at": now},
+            {"id": "b" * 32, "track_id": "track02", "event_type": "skipped", "listened_ms": 4000, "occurred_at": now},
+        ]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(len(response.json()["accepted"]), 2)
+        stats = self.client.get("/api/stats").json()
+        self.assertEqual(stats["total_listening_ms"], 49000)
+        self.assertEqual(stats["meaningful_play_count"], 1)
+        self.assertEqual(stats["skip_count"], 1)
+        self.assertEqual(stats["listening_sessions"], 2)
+        self.assertEqual(stats["daily_listening"][-1]["listened_ms"], 49000)
+
+
+if __name__ == "__main__":
+    unittest.main()

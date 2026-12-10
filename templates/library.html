@@ -86,6 +86,12 @@
                 <div class="home-columns">
                     <section class="panel"><div class="panel-header"><div class="panel-title">Recently played</div></div><div id="home_recent" class="home-track-list"></div></section>
                     <section class="panel"><div class="panel-header"><div class="panel-title">Favorites</div></div><div id="home_favorites" class="home-track-list"></div></section>
+                    <section class="panel"><div class="panel-header"><div class="panel-title">Recently added</div></div><div id="home_added" class="home-track-list"></div></section>
+                    <section class="panel"><div class="panel-header"><div class="panel-title">Frequently played</div></div><div id="home_frequent" class="home-track-list"></div></section>
+                    <section class="panel"><div class="panel-header"><div class="panel-title">Forgotten favorites</div></div><div id="home_forgotten" class="home-track-list"></div></section>
+                    <section class="panel"><div class="panel-header"><div class="panel-title">Unplayed</div></div><div id="home_unplayed" class="home-track-list"></div></section>
+                    <section class="panel"><div class="panel-header"><div class="panel-title">Your playlists</div></div><div id="home_playlists" class="home-track-list"></div></section>
+                    <section class="panel"><div class="panel-header"><div class="panel-title">Smart collections</div><button class="btn btn-secondary btn-sm" type="button" id="home_new_smart_playlist">Create</button></div><div id="home_smart" class="home-track-list"></div></section>
                 </div>
             </section>
 
@@ -119,6 +125,7 @@
                             <div class="panel-title">Playlists</div>
                             <div class="panel-tools">
                                 <button class="btn btn-primary btn-sm" id="btn_new_playlist" type="button">New</button>
+                                <button class="btn btn-secondary btn-sm" id="btn_new_smart_playlist" type="button">Smart playlist</button>
 
                             </div>
                         </div>
@@ -130,6 +137,8 @@
                             <div class="panel-title" id="playlist_title">Playlist</div>
                             <div class="panel-tools">
                                 <button class="btn btn-secondary btn-sm" id="btn_rename_playlist" type="button" hidden>Rename</button>
+                                <button class="btn btn-secondary btn-sm" id="btn_edit_smart_playlist" type="button" hidden>Edit rules</button>
+                                <button class="btn btn-secondary btn-sm" id="btn_convert_smart_playlist" type="button" hidden>Make manual copy</button>
                                 <button class="btn btn-danger btn-sm" id="btn_delete_playlist" type="button" hidden>Delete</button>
                             </div>
                         </div>
@@ -153,7 +162,7 @@
                             <div class="stat-value" id="stat_total_songs">0</div>
                         </div>
                         <div class="stat-card">
-                            <div class="stat-label">Total Plays</div>
+                            <div class="stat-label">Track Starts</div>
                             <div class="stat-value" id="stat_total_plays">0</div>
                         </div>
                         <div class="stat-card">
@@ -163,6 +172,18 @@
                         <div class="stat-card">
                             <div class="stat-label">Favorite Songs</div>
                             <div class="stat-value" id="stat_favorite_songs">0</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Listening Time</div>
+                            <div class="stat-value" id="stat_listening_time">0:00</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Meaningful Plays</div>
+                            <div class="stat-value" id="stat_meaningful_plays">0</div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-label">Skips</div>
+                            <div class="stat-value" id="stat_skip_count">0</div>
                         </div>
                     </div>
 
@@ -176,6 +197,8 @@
                             <div class="stats-list" id="stat_top_artists"></div>
                         </div>
                     </div>
+                    <div class="stats-title" style="margin-top: 1.2rem;">Listening trend · last 30 days</div>
+                    <div class="stats-list" id="stat_daily_listening"></div>
                 </div>
             </section>
 
@@ -256,6 +279,27 @@
                 <div class="queue-list" id="queue_list"></div>
             </section>
         </aside>
+    </div>
+
+    <!-- Modal: smart playlist rules -->
+    <div class="modal-backdrop" id="smart_modal_backdrop" hidden></div>
+    <div class="modal modal-wide" id="smart_modal" hidden role="dialog" aria-modal="true" aria-labelledby="smart_modal_title">
+        <div class="modal-header">
+            <div class="modal-title" id="smart_modal_title">Smart playlist rules</div>
+            <button class="icon-btn" id="smart_modal_close" type="button" title="Close">x</button>
+        </div>
+        <div class="modal-body">
+            <div class="field"><label for="smart_name">Name</label><input id="smart_name" class="input" maxlength="100"></div>
+            <div class="field"><label for="smart_logic">Match conditions</label><select id="smart_logic" class="select"><option value="and">All conditions (AND)</option><option value="or">Any condition (OR)</option></select></div>
+            <div id="smart_rules" class="smart-rules"></div>
+            <button class="btn btn-secondary btn-sm" id="smart_add_rule" type="button">Add condition</button>
+            <div class="smart-rule-options">
+                <label>Order by<select id="smart_sort" class="select"><option value="">Default order</option><option value="title">Title</option><option value="artist">Artist</option><option value="added_at">Date added</option><option value="play_count">Play count</option><option value="last_played_at">Last played</option></select></label>
+                <label>Direction<select id="smart_direction" class="select"><option value="asc">Ascending</option><option value="desc">Descending</option></select></label>
+                <label>Maximum tracks<input id="smart_limit" class="input" type="number" min="1" max="5000" value="500"></label>
+            </div>
+        </div>
+        <div class="modal-footer"><button class="btn btn-secondary" id="smart_modal_cancel" type="button">Cancel</button><button class="btn btn-primary" id="smart_modal_save" type="button">Save smart playlist</button></div>
     </div>
 
     <!-- Playerbar (engine + controls) -->
@@ -353,6 +397,26 @@
         </div>
     </div>
 
+    <!-- Modal: per-user track tags -->
+    <div class="modal-backdrop" id="tags_modal_backdrop" hidden></div>
+    <div class="modal" id="tags_modal" hidden role="dialog" aria-modal="true" aria-labelledby="tags_modal_title">
+        <div class="modal-header">
+            <div class="modal-title" id="tags_modal_title">Personal tags</div>
+            <button class="icon-btn" id="tags_modal_close" type="button" title="Close">x</button>
+        </div>
+        <div class="modal-body">
+            <div class="confirm-text" id="tags_modal_track"></div>
+            <div class="field" style="margin-top: .8rem;">
+                <label for="tags_modal_input">Comma-separated tags</label>
+                <input id="tags_modal_input" class="input" maxlength="2048" placeholder="road trip, mellow, live">
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="tags_modal_cancel" type="button">Cancel</button>
+            <button class="btn btn-primary" id="tags_modal_save" type="button">Save tags</button>
+        </div>
+    </div>
+
     <!-- Modal: remove a track from this library -->
     <div class="modal-backdrop" id="modal4_backdrop" hidden></div>
     <div class="modal" id="modal4" hidden role="dialog" aria-modal="true" aria-labelledby="modal4_title">
@@ -381,6 +445,7 @@
             view: "library", // library | playlists | stats
             library: null,
             playlists: [],
+            smartPlaylists: [],
             songs: [],
             stats: null,
             selectedPlaylist: null, // { type, id }
@@ -399,6 +464,7 @@
             audioRetryCount: 0,
             playbackDesired: false,
             lastPlayedMark: { video_id: null, ts: 0 },
+            activeListeningEvent: null,
             // modal state
             modalMode: null, // new_playlist | rename_playlist | rename_song
             modalTarget: null, // { type, id } or { video_id }
@@ -411,6 +477,7 @@
             pendingBatchAdd: null,
             pendingCreateFromQueue: false,
             deleteSongTarget: null,
+            pendingTagVideoId: null,
             inspectorHidden: false,
             visibleSongIds: [],
             queueFlashVideoId: null,
@@ -581,6 +648,7 @@
                 <button class="menu-item" data-act="favorite">${favorite ? "Remove from favorites" : "Add to favorites"}</button>
                 <button class="menu-item" data-act="rename">Rename title</button>
                 <button class="menu-item" data-act="clean">Clean title</button>
+                <button class="menu-item" data-act="tags">Personal tags</button>
                 ${canRemoveFromPlaylist ? `<button class="menu-item" data-act="rm_pl">Remove from this playlist</button>` : ``}
                 <button class="menu-item danger" data-act="del_song">Remove from library</button>
             `;
@@ -612,6 +680,7 @@
                         }
                         if (act === "add_playlist") return openAddModal(videoId);
                         if (act === "favorite") return toggleSongFavorite(videoId, !isSongFavorite(videoId));
+                        if (act === "tags") return openTagsModal(videoId);
                         if (act === "rename") return openModal("rename_song", { video_id: videoId }, getSongTitle(videoId));
                         if (act === "clean") {
                             await apiSend(`/api/songs/${encodeURIComponent(videoId)}/clean-title`, "POST", { mode: "both" });
@@ -631,6 +700,22 @@
                     }
                 });
             });
+        }
+
+        function openTagsModal(videoId) {
+            const tags = state.library?.track_tags?.[videoId] || [];
+            state.pendingTagVideoId = videoId;
+            setText($("#tags_modal_track"), getSongTitle(videoId));
+            $("#tags_modal_input").value = Array.isArray(tags) ? tags.join(", ") : "";
+            $("#tags_modal_backdrop").hidden = false;
+            $("#tags_modal").hidden = false;
+            $("#tags_modal_input").focus();
+        }
+
+        function closeTagsModal() {
+            $("#tags_modal_backdrop").hidden = true;
+            $("#tags_modal").hidden = true;
+            state.pendingTagVideoId = null;
         }
 
         function getSongTitle(videoId) {
@@ -889,6 +974,7 @@
         async function refresh() {
             state.library = await apiGet("/api/library");
             state.playlists = await apiGet("/api/playlists");
+            state.smartPlaylists = await apiGet("/api/smart-playlists");
             state.stats = await apiGet("/api/stats");
             // Songs list comes from library so we can show title overrides consistently.
             state.songs = Object.entries(state.library.songs || {}).map(([video_id, s]) => ({
@@ -899,9 +985,24 @@
                 duration_seconds: Number(s.duration_seconds) || 0,
                 play_count: Number(s.play_count) || 0,
                 filename: s.filename || "",
+                tags: Array.isArray(state.library.track_tags?.[video_id]) ? state.library.track_tags[video_id] : [],
                 favorite: !!s.favorite,
                 health_status: s.health_status || "ok",
             }));
+
+            const filter = $("#song_filter");
+            const previousFilter = filter.value;
+            filter.querySelectorAll("option[data-personal-tag]").forEach(option => option.remove());
+            const personalTags = [...new Set(state.songs.flatMap(song => song.tags))].sort((a, b) => a.localeCompare(b));
+            personalTags.forEach(tag => {
+                const option = document.createElement("option");
+                option.value = `tag:${encodeURIComponent(tag)}`;
+                option.textContent = `Tag: ${tag}`;
+                option.dataset.personalTag = "1";
+                filter.appendChild(option);
+            });
+            filter.value = [...filter.options].some(option => option.value === previousFilter) ? previousFilter : "all";
+            state.filterMode = filter.value;
 
             // Sort default "recently added" desc
             state.songs.sort((a, b) => String(b.added_at || "").localeCompare(String(a.added_at || "")));
@@ -926,13 +1027,19 @@
             setText($("#stat_total_plays"), s.total_plays);
             setText($("#stat_total_length"), fmtDuration(s.total_duration_seconds));
             setText($("#stat_favorite_songs"), Number(s.favorite_songs) || 0);
+            setText($("#stat_listening_time"), fmtDuration((Number(s.total_listening_ms) || 0) / 1000));
+            setText($("#stat_meaningful_plays"), Number(s.meaningful_play_count) || 0);
+            setText($("#stat_skip_count"), Number(s.skip_count) || 0);
+            $("#stat_daily_listening").innerHTML = (s.daily_listening || []).map(day => `
+                <div class="stat-row"><div class="stat-main"><div class="stat-name">${escapeHtml(day.date)}</div><div class="stat-sub">${fmtDuration((Number(day.listened_ms) || 0) / 1000)}</div></div></div>
+            `).join("") || `<div class="empty">Listening trends appear after playback has been recorded.</div>`;
 
             $("#stat_top_songs").innerHTML = (s.top_songs || []).map((x, i) => `
                 <div class="stat-row">
                     <div class="stat-rank">${i + 1}</div>
                     <div class="stat-main">
                         <div class="stat-name">${escapeHtml(x.title)}</div>
-                        <div class="stat-sub">${x.play_count} plays</div>
+                        <div class="stat-sub">${x.play_count} starts</div>
                     </div>
                 </div>
             `).join("") || `<div class="empty">Play songs to build stats.</div>`;
@@ -942,7 +1049,7 @@
                     <div class="stat-rank">${i + 1}</div>
                     <div class="stat-main">
                         <div class="stat-name">${escapeHtml(x.artist)}</div>
-                        <div class="stat-sub">${x.play_count} plays</div>
+                <div class="stat-sub">${x.play_count} starts</div>
                     </div>
                 </div>
             `).join("") || `<div class="empty">Play songs to build stats.</div>`;
@@ -954,6 +1061,8 @@
             const entries = Object.entries(state.library?.songs || {}).map(([id, song]) => ({ id, song: song || {} }));
             const recent = entries.filter(row => row.song.last_played_at).sort((a, b) => String(b.song.last_played_at).localeCompare(String(a.song.last_played_at))).slice(0, 8);
             const favorites = entries.filter(row => row.song.favorite).sort((a, b) => String(b.song.added_at || "").localeCompare(String(a.song.added_at || ""))).slice(0, 8);
+            const added = entries.filter(row => row.song.added_at).sort((a, b) => String(b.song.added_at).localeCompare(String(a.song.added_at))).slice(0, 8);
+            const fromStats = rows => (rows || []).map(row => ({ id: row.video_id, song: state.library.songs[row.video_id] || {} }));
             const renderRows = (rows, emptyText) => rows.map(({id, song}) => `
                 <button class="home-track" type="button" data-home-track="${escapeHtml(id)}">
                     <span><strong>${escapeHtml(song.title_override || song.title || id)}</strong><small>${escapeHtml(song.artist || "")}</small></span><span class="home-play">Play</span>
@@ -961,6 +1070,22 @@
             `).join("") || `<div class="empty">${emptyText}</div>`;
             $("#home_recent").innerHTML = renderRows(recent, "Your recently played tracks will appear here.");
             $("#home_favorites").innerHTML = renderRows(favorites, "Favorite a track to keep it close.");
+            $("#home_added").innerHTML = renderRows(added, "Newly imported music will show up here.");
+            $("#home_frequent").innerHTML = renderRows(fromStats(state.stats?.frequently_played), "Play tracks to build your frequent list.");
+            $("#home_forgotten").innerHTML = renderRows(fromStats(state.stats?.forgotten_favorites), "Favorites return here after some time away.");
+            $("#home_unplayed").innerHTML = renderRows(fromStats(state.stats?.unplayed_tracks), "Every track has been played.");
+            const playlists = state.playlists || [];
+            $("#home_playlists").innerHTML = playlists.slice(0, 8).map(playlist => `
+                <button class="home-track" type="button" data-home-playlist="${escapeHtml(playlist.id)}" data-home-playlist-type="${escapeHtml(playlist.type)}">
+                    <span><strong>${escapeHtml(playlist.name)}</strong><small>${Number(playlist.count) || 0} tracks</small></span><span class="home-play">Open</span>
+                </button>
+            `).join("") || `<div class="empty">Create a playlist from your library.</div>`;
+            const smart = state.smartPlaylists || [];
+            $("#home_smart").innerHTML = smart.slice(0, 8).map(playlist => `
+                <button class="home-track" type="button" data-home-smart="${escapeHtml(playlist.id)}">
+                    <span><strong>${escapeHtml(playlist.name)}</strong><small>${Number(playlist.count) || 0} matching tracks</small></span><span class="home-play">Play</span>
+                </button>
+            `).join("") || `<div class="empty">Create a smart playlist from your library rules.</div>`;
         }
 
         async function renderAccount() {
@@ -1106,16 +1231,7 @@
             list.innerHTML = "";
             const pls = state.playlists || [];
             if (!pls.length) {
-                list.innerHTML = `
-                    <div class="empty-state">
-                        <div class="empty-title">No playlists yet.</div>
-                        <div class="empty-copy">Create a playlist from music already in your library.</div>
-                        <button class="btn btn-primary btn-sm" type="button" id="empty_new_playlist">New Playlist</button>
-                    </div>
-                `;
-                const newBtn = $("#empty_new_playlist");
-                if (newBtn) newBtn.addEventListener("click", () => openModal("new_playlist", null, ""));
-                return;
+                list.innerHTML = `<div class="empty">No manual playlists yet.</div>`;
             }
             pls.forEach(pl => {
                 const isActive = state.selectedPlaylist && state.selectedPlaylist.type === pl.type && state.selectedPlaylist.id === pl.id;
@@ -1150,12 +1266,31 @@
                 row.appendChild(pin);
                 list.appendChild(row);
             });
+            (state.smartPlaylists || []).forEach(pl => {
+                const row = document.createElement("div");
+                row.className = "list-row";
+                const item = document.createElement("button");
+                item.type = "button";
+                item.className = "list-item" + (state.selectedPlaylist?.type === "smart" && state.selectedPlaylist.id === pl.id ? " active" : "");
+                item.innerHTML = `<div class="li-title">${escapeHtml(pl.name)}</div><div class="li-sub">Smart playlist - ${pl.count} tracks</div>`;
+                item.addEventListener("click", () => selectPlaylist("smart", pl.id).catch(err => toast(err)));
+                const edit = document.createElement("button");
+                edit.type = "button";
+                edit.className = "icon-btn pin-btn";
+                edit.title = "Edit smart playlist rules";
+                edit.textContent = "E";
+                edit.addEventListener("click", e => { e.stopPropagation(); openSmartPlaylistEditor(pl); });
+                row.append(item, edit);
+                list.appendChild(row);
+            });
         }
 
         async function selectPlaylist(type, id) {
             state.selectedPlaylist = { type, id };
             renderPlaylistsList();
-            const data = await apiGet(`/api/playlist/${encodeURIComponent(type)}/${encodeURIComponent(id)}`);
+            const data = type === "smart"
+                ? { ...(state.smartPlaylists || []).find(item => item.id === id), type, tracks: await apiGet(`/api/smart-playlists/${encodeURIComponent(id)}/tracks`) }
+                : await apiGet(`/api/playlist/${encodeURIComponent(type)}/${encodeURIComponent(id)}`);
             state.currentPlaylistData = data;
             updateCommandStatus(`${(data.tracks || []).length} tracks - ${data.type}`);
             renderPlaylistTracks(data);
@@ -1163,13 +1298,16 @@
 
         function renderPlaylistTracks(data) {
             setText($("#playlist_title"), data ? `${data.name}` : "Playlist");
-            $("#btn_rename_playlist").hidden = !data;
+            const smart = data?.type === "smart";
+            $("#btn_rename_playlist").hidden = !data || smart;
+            $("#btn_edit_smart_playlist").hidden = !smart;
+            $("#btn_convert_smart_playlist").hidden = !smart;
             $("#btn_delete_playlist").hidden = !data;
 
             const content = $("#playlist_content");
             const search = $("#search").value.trim().toLowerCase();
             let rows = (data && data.tracks) ? data.tracks.slice() : [];
-            if (search) rows = rows.filter(t => ((t.title || "").toLowerCase().includes(search)) || ((t.artist || "").toLowerCase().includes(search)));
+            if (search) rows = rows.filter(t => ((t.title || "").toLowerCase().includes(search)) || ((t.artist || "").toLowerCase().includes(search)) || (t.tags || []).some(tag => String(tag).toLowerCase().includes(search)));
             updateCommandStatus(`${rows.length} tracks - ${data.type}`);
 
             if (!rows.length) {
@@ -1239,11 +1377,115 @@
             });
         }
 
+        const smartRuleFields = [
+            ["title", "Title"], ["artist", "Artist"], ["album", "Album"], ["genre", "Genre"],
+            ["custom_tags", "Personal tag"], ["duration_seconds", "Duration (seconds)"],
+            ["added_at", "Date added"], ["play_count", "Play count"], ["skip_count", "Skip count"],
+            ["last_played_at", "Last played"], ["favorite", "Favorite"],
+        ];
+
+        function addSmartRuleRow(rule = {}) {
+            const row = document.createElement("div");
+            row.className = "smart-rule-row";
+            const field = document.createElement("select");
+            field.className = "select smart-rule-field";
+            field.setAttribute("aria-label", "Rule field");
+            smartRuleFields.forEach(([value, label]) => field.add(new Option(label, value)));
+            field.value = smartRuleFields.some(([value]) => value === rule.field) ? rule.field : "artist";
+            const operator = document.createElement("select");
+            operator.className = "select smart-rule-operator";
+            operator.setAttribute("aria-label", "Comparison");
+            [["contains", "contains"], ["not_contains", "does not contain"], ["eq", "is"], ["neq", "is not"], ["gt", "greater than"], ["gte", "at least"], ["lt", "less than"], ["lte", "at most"]].forEach(([value, label]) => operator.add(new Option(label, value)));
+            operator.value = rule.operator || "contains";
+            const value = document.createElement("input");
+            value.className = "input smart-rule-value";
+            value.setAttribute("aria-label", "Rule value");
+            value.placeholder = "Value";
+            value.value = rule.value == null ? "" : String(rule.value);
+            if (rule.field === "favorite") value.placeholder = "true or false";
+            const excludeLabel = document.createElement("label");
+            excludeLabel.className = "smart-rule-exclude";
+            const exclude = document.createElement("input");
+            exclude.type = "checkbox";
+            exclude.checked = !!rule.exclude;
+            excludeLabel.append(exclude, document.createTextNode("Exclude"));
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "icon-btn";
+            remove.textContent = "x";
+            remove.title = "Remove condition";
+            remove.addEventListener("click", () => row.remove());
+            field.addEventListener("change", () => {
+                value.placeholder = field.value === "favorite" ? "true or false" : "Value";
+                operator.value = field.value === "favorite" ? "eq" : ["duration_seconds", "play_count", "skip_count"].includes(field.value) ? "gte" : "contains";
+            });
+            row.append(field, operator, value, excludeLabel, remove);
+            $("#smart_rules").appendChild(row);
+        }
+
+        function openSmartPlaylistEditor(playlist) {
+            if (playlist?.rules?.rules?.some(item => Array.isArray(item.rules))) {
+                toast("This playlist uses nested rule groups, which the current editor cannot safely modify yet.");
+                return;
+            }
+            state.editingSmartPlaylistId = playlist?.id || null;
+            $("#smart_modal_title").textContent = playlist ? "Edit smart playlist" : "New smart playlist";
+            $("#smart_modal_save").textContent = playlist ? "Save changes" : "Create smart playlist";
+            $("#smart_name").value = playlist?.name || "";
+            $("#smart_logic").value = playlist?.rules?.logic === "or" ? "or" : "and";
+            $("#smart_sort").value = playlist?.rules?.sort?.field || "";
+            $("#smart_direction").value = playlist?.rules?.sort?.direction || "asc";
+            $("#smart_limit").value = String(playlist?.rules?.limit || 500);
+            $("#smart_rules").replaceChildren();
+            const existing = playlist?.rules?.rules || [];
+            existing.filter(item => !item.rules).forEach(addSmartRuleRow);
+            if (!existing.length) addSmartRuleRow();
+            $("#smart_modal_backdrop").hidden = false;
+            $("#smart_modal").hidden = false;
+            $("#smart_name").focus();
+        }
+
+        function closeSmartPlaylistEditor() {
+            $("#smart_modal_backdrop").hidden = true;
+            $("#smart_modal").hidden = true;
+        }
+
+        async function saveSmartPlaylist() {
+            const name = $("#smart_name").value.trim();
+            const rules = Array.from($("#smart_rules").querySelectorAll(".smart-rule-row")).map(row => {
+                const field = row.querySelector(".smart-rule-field").value;
+                const operator = row.querySelector(".smart-rule-operator").value;
+                const raw = row.querySelector(".smart-rule-value").value.trim();
+                if (!raw) throw new Error("Enter a value for each rule condition.");
+                let value = raw;
+                if (["duration_seconds", "play_count", "skip_count"].includes(field)) {
+                    value = Number(raw);
+                    if (!Number.isFinite(value)) throw new Error("Numeric conditions need a valid number.");
+                } else if (field === "favorite") {
+                    if (!/^(true|false)$/i.test(raw)) throw new Error("Favorite value must be true or false.");
+                    value = raw.toLowerCase() === "true";
+                }
+                return { field, operator, value, exclude: row.querySelector(".smart-rule-exclude input").checked };
+            });
+            if (!name) throw new Error("Give the smart playlist a name.");
+            if (!rules.length) throw new Error("Add at least one rule condition.");
+            const sortField = $("#smart_sort").value;
+            const ruleSet = { logic: $("#smart_logic").value, rules, limit: Number($("#smart_limit").value) || 500 };
+            if (sortField) ruleSet.sort = { field: sortField, direction: $("#smart_direction").value };
+            const id = state.editingSmartPlaylistId;
+            if (id) await apiSend(`/api/smart-playlists/${encodeURIComponent(id)}`, "PATCH", { name, rules: ruleSet });
+            else await apiSend("/api/smart-playlists", "POST", { name, rules: ruleSet });
+            closeSmartPlaylistEditor();
+            await refresh();
+            if (id && state.selectedPlaylist?.type === "smart" && state.selectedPlaylist.id === id) await selectPlaylist("smart", id);
+            toast("Smart playlist saved");
+        }
+
         function renderSongs() {
             const content = $("#library_content");
             const search = $("#search").value.trim().toLowerCase();
             let rows = state.songs || [];
-            if (search) rows = rows.filter(t => ((t.title || "").toLowerCase().includes(search)) || ((t.artist || "").toLowerCase().includes(search)));
+            if (search) rows = rows.filter(t => ((t.title || "").toLowerCase().includes(search)) || ((t.artist || "").toLowerCase().includes(search)) || (t.tags || []).some(tag => String(tag).toLowerCase().includes(search)));
 
             if (state.filterMode === "available") {
                 rows = rows.filter(t => t.health_status === "ok");
@@ -1253,6 +1495,9 @@
                 rows = rows.filter(t => (t.play_count || 0) === 0);
             } else if (state.filterMode === "most") {
                 rows = rows.slice().sort((a, b) => (b.play_count || 0) - (a.play_count || 0));
+            } else if (state.filterMode.startsWith("tag:")) {
+                const tag = decodeURIComponent(state.filterMode.slice(4)).toLowerCase();
+                rows = rows.filter(t => (t.tags || []).some(value => String(value).toLowerCase() === tag));
             }
 
             if (state.sortMode === "az") {
@@ -1300,7 +1545,7 @@
                                 <td><button class="icon-btn" data-action="play" data-index="${idx}" title="Play">&gt;</button></td>
                                 <td>
                                     <div class="t-title">${escapeHtml(title)}</div>
-                                    <div class="t-sub">${escapeHtml(t.artist || "")}${t.added_at ? " - " + escapeHtml(t.added_at) : ""} ${songHealthBadge(t.video_id)}</div>
+                                    <div class="t-sub">${escapeHtml(t.artist || "")}${t.added_at ? " - " + escapeHtml(t.added_at) : ""}${t.tags?.length ? " · Tags: " + escapeHtml(t.tags.join(", ")) : ""} ${songHealthBadge(t.video_id)}</div>
                                 </td>
                                 <td class="dur">${escapeHtml(dur)}</td>
                                 <td class="actions">
@@ -1386,7 +1631,16 @@
         function playCurrent() {
             const audio = $("#audio");
             if (state.queueIndex < 0 || state.queueIndex >= state.queue.length) return;
+            finishListeningEvent(false);
             const videoId = state.queue[state.queueIndex];
+            state.activeListeningEvent = {
+                id: crypto.randomUUID().replaceAll("-", ""),
+                trackId: videoId,
+                listenedMs: 0,
+                lastPositionSeconds: null,
+                lastSentAt: 0,
+                occurredAt: new Date().toISOString(),
+            };
             state.restorePositionSeconds = null;
             state.audioRetryCount = 0;
             clearTimeout(state.audioRetryTimer);
@@ -1450,6 +1704,7 @@
         function nextTrack(dir) {
             if (!state.queue.length) return;
             if (state.queueIndex < 0) state.queueIndex = 0;
+            finishListeningEvent(false);
             if (state.repeat === "one") return playCurrent();
             const next = state.queueIndex + (dir > 0 ? 1 : -1);
             if (next < 0) state.queueIndex = state.repeat === "all" ? state.queue.length - 1 : 0;
@@ -1472,6 +1727,7 @@
         }
 
         function onEnded() {
+            finishListeningEvent(true);
             if (state.repeat === "one") return playCurrent();
             if (state.shuffle) {
                 const next = Math.floor(Math.random() * state.queue.length);
@@ -1479,6 +1735,41 @@
                 return playCurrent();
             }
             nextTrack(1);
+        }
+
+        function sendListeningCheckpoint(eventType = "played", keepalive = false) {
+            const event = state.activeListeningEvent;
+            if (!event || (event.listenedMs <= 0 && eventType === "played")) return;
+            const payload = { events: [{
+                id: event.id,
+                track_id: event.trackId,
+                event_type: eventType,
+                listened_ms: Math.max(0, Math.round(event.listenedMs)),
+                occurred_at: event.occurredAt,
+            }] };
+            fetch("/api/listening-events", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "Accept": "application/json" },
+                body: JSON.stringify(payload),
+                keepalive,
+            }).catch(() => {});
+            event.lastSentAt = Date.now();
+        }
+
+        function finishListeningEvent(completed) {
+            const event = state.activeListeningEvent;
+            if (!event) return;
+            state.activeListeningEvent = null;
+            const duration = Number($("#audio").duration) || 0;
+            const threshold = duration > 0 ? Math.min(30000, Math.max(1000, duration * 500)) : 30000;
+            const type = completed || event.listenedMs >= threshold ? "played" : "skipped";
+            const payload = { events: [{ id: event.id, track_id: event.trackId, event_type: type, listened_ms: Math.max(0, Math.round(event.listenedMs)), occurred_at: event.occurredAt }] };
+            fetch("/api/listening-events", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "Accept": "application/json" },
+                body: JSON.stringify(payload),
+                keepalive: true,
+            }).catch(() => {});
         }
 
         function openModal(mode, target, currentName) {
@@ -1568,7 +1859,8 @@
                 setText($("#playlist_title"), "Playlist");
                 $("#playlist_content").innerHTML = `<div class="empty">Select a playlist.</div>`;
             }
-            await apiSend(`/api/playlists/${encodeURIComponent(t.type)}/${encodeURIComponent(t.id)}`, "DELETE", null);
+            if (t.type === "smart") await apiSend(`/api/smart-playlists/${encodeURIComponent(t.id)}`, "DELETE", null);
+            else await apiSend(`/api/playlists/${encodeURIComponent(t.type)}/${encodeURIComponent(t.id)}`, "DELETE", null);
             await refresh();
             renderPlaylistsList();
             updateCommandStatus();
@@ -1618,11 +1910,28 @@
         $("#nav_account").addEventListener("click", () => setView("account"));
         $("#home_open_library").addEventListener("click", () => setView("library"));
         $("#home_import").addEventListener("click", () => $("#import_music_files").click());
+        $("#home_new_smart_playlist").addEventListener("click", () => openSmartPlaylistEditor(null));
         $(".home-columns").addEventListener("click", event => {
             const button = event.target.closest("button[data-home-track]");
-            if (!button) return;
-            const trackId = button.dataset.homeTrack;
-            setQueue("Home", [trackId], 0);
+            if (button) {
+                const trackId = button.dataset.homeTrack;
+                setQueue("Home", [trackId], 0);
+                return;
+            }
+            const playlist = event.target.closest("button[data-home-playlist]");
+            if (playlist) {
+                setView("playlists");
+                selectPlaylist(playlist.dataset.homePlaylistType, playlist.dataset.homePlaylist).catch(err => toast(err));
+                return;
+            }
+            const smart = event.target.closest("button[data-home-smart]");
+            if (smart) {
+                const id = smart.dataset.homeSmart;
+                apiGet(`/api/smart-playlists/${encodeURIComponent(id)}/tracks`).then(rows => {
+                    const ids = (rows || []).map(row => row.video_id);
+                    setQueue(smart.querySelector("strong")?.textContent || "Smart playlist", ids, 0);
+                }).catch(err => toast(err));
+            }
         });
 
         $("#btn_refresh").addEventListener("click", () => refresh().catch(err => toast(err)));
@@ -1686,6 +1995,21 @@
         $("#btn_toggle_inspector").addEventListener("click", () => setInspectorHidden(!state.inspectorHidden));
 
         $("#btn_new_playlist").addEventListener("click", () => openModal("new_playlist", null, ""));
+        $("#btn_new_smart_playlist").addEventListener("click", () => openSmartPlaylistEditor(null));
+        $("#btn_edit_smart_playlist").addEventListener("click", () => {
+            const playlist = (state.smartPlaylists || []).find(item => item.id === state.selectedPlaylist?.id);
+            if (playlist) openSmartPlaylistEditor(playlist);
+        });
+        $("#btn_convert_smart_playlist").addEventListener("click", async () => {
+            const id = state.selectedPlaylist?.id;
+            if (!id) return;
+            try {
+                const converted = await apiSend(`/api/smart-playlists/${encodeURIComponent(id)}/convert`, "POST", {});
+                await refresh();
+                await selectPlaylist("local", converted.id);
+                toast(`Created manual playlist with ${converted.count} tracks`);
+            } catch (err) { toast(err); }
+        });
         $("#btn_rename_playlist").addEventListener("click", () => {
             if (!state.selectedPlaylist) return;
             const current = state.selectedPlaylist.type === "local"
@@ -1696,8 +2020,8 @@
         $("#btn_delete_playlist").addEventListener("click", () => {
             if (!state.selectedPlaylist) return;
             const type = state.selectedPlaylist.type;
-            const kind = type === "local" ? "local playlist" : "imported playlist";
-            openDeleteModal(`Delete this ${kind}? Songs used only by this playlist will be removed from your library. The audio files remain on disk.`, state.selectedPlaylist);
+            const kind = type === "smart" ? "smart playlist" : type === "local" ? "local playlist" : "imported playlist";
+            openDeleteModal(type === "smart" ? `Delete the saved rules for “${state.currentPlaylistData?.name || "this playlist"}”?` : `Delete this ${kind}? Songs used only by this playlist will be removed from your library. The audio files remain on disk.`, state.selectedPlaylist);
         });
 
         $("#btn_queue_clear").addEventListener("click", () => clearQueue());
@@ -1772,8 +2096,19 @@
         $("#btn_repeat").addEventListener("click", () => cycleRepeat());
 
         $("#audio").addEventListener("ended", () => onEnded());
-        $("#audio").addEventListener("pause", () => { $("#btn_play").textContent = ">"; schedulePlaybackSync(); });
-        $("#audio").addEventListener("play", () => { $("#btn_play").textContent = "||"; schedulePlaybackSync(); });
+        $("#audio").addEventListener("pause", () => {
+            $("#btn_play").textContent = ">";
+            if (state.activeListeningEvent) {
+                state.activeListeningEvent.lastPositionSeconds = null;
+                sendListeningCheckpoint("played");
+            }
+            schedulePlaybackSync();
+        });
+        $("#audio").addEventListener("play", () => {
+            $("#btn_play").textContent = "||";
+            if (state.activeListeningEvent) state.activeListeningEvent.lastPositionSeconds = $("#audio").currentTime || 0;
+            schedulePlaybackSync();
+        });
 
         $("#audio").addEventListener("volumechange", () => {
             try { localStorage.setItem("sp_lite_volume", String($("#audio").volume)); } catch (e) {}
@@ -1792,6 +2127,16 @@
             const seek = $("#p_seek");
             if (!seek.dataset.dragging) {
                 seek.value = dur > 0 ? String(Math.floor((cur / dur) * 1000)) : "0";
+            }
+            const listening = state.activeListeningEvent;
+            if (listening && listening.trackId === state.queue[state.queueIndex]) {
+                const previous = listening.lastPositionSeconds;
+                if (!a.paused && previous != null) {
+                    const delta = cur - previous;
+                    if (delta > 0 && delta <= 4) listening.listenedMs += Math.round(delta * 1000);
+                }
+                listening.lastPositionSeconds = cur;
+                if (!a.paused && Date.now() - listening.lastSentAt >= 15000) sendListeningCheckpoint("played");
             }
             if (Date.now() - state.lastPlaybackSyncAt >= 15000) {
                 state.lastPlaybackSyncAt = Date.now();
@@ -1873,6 +2218,28 @@
         $("#modal3_backdrop").addEventListener("click", () => closeAddModal());
         $("#modal3_add").addEventListener("click", () => modalAddToLocal().catch(err => toast(err)));
 
+        $("#tags_modal_close").addEventListener("click", closeTagsModal);
+        $("#tags_modal_cancel").addEventListener("click", closeTagsModal);
+        $("#tags_modal_backdrop").addEventListener("click", closeTagsModal);
+        $("#smart_modal_close").addEventListener("click", closeSmartPlaylistEditor);
+        $("#smart_modal_cancel").addEventListener("click", closeSmartPlaylistEditor);
+        $("#smart_modal_backdrop").addEventListener("click", closeSmartPlaylistEditor);
+        $("#smart_add_rule").addEventListener("click", () => addSmartRuleRow());
+        $("#smart_modal_save").addEventListener("click", () => saveSmartPlaylist().catch(err => toast(err.message || err)));
+        $("#tags_modal_save").addEventListener("click", async () => {
+            const videoId = state.pendingTagVideoId;
+            if (!videoId) return closeTagsModal();
+            const tags = $("#tags_modal_input").value.split(",").map(tag => tag.trim()).filter(Boolean);
+            try {
+                await apiSend(`/api/songs/${encodeURIComponent(videoId)}/tags`, "PUT", { tags });
+                closeTagsModal();
+                await refresh();
+                toast("Personal tags saved");
+            } catch (err) {
+                toast(err);
+            }
+        });
+
         // Delete song modal wiring
         const close4 = () => {
             $("#modal4_backdrop").hidden = true;
@@ -1917,8 +2284,9 @@
             closeRowMenu();
         });
         window.addEventListener("keydown", (e) => {
-            if (e.key === "Escape") { closeRowMenu(); closeModal(); closeDeleteModal(); closeAddModal(); }
+            if (e.key === "Escape") { closeRowMenu(); closeModal(); closeDeleteModal(); closeAddModal(); closeTagsModal(); closeSmartPlaylistEditor(); }
         });
+        window.addEventListener("pagehide", () => finishListeningEvent(false));
 
         // Keyboard shortcuts
         window.addEventListener("keydown", (e) => {

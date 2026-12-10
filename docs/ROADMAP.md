@@ -35,7 +35,11 @@ The application must support independent simultaneous playback across users and 
 - Improve actual workflows instead of merely changing visual styling.
 - Prefer reusable, configurable systems over hardcoded functionality.
 - Keep dependencies and architectural complexity proportionate to a personal application.
-- Use lightweight automated regression testing.
+- Use automated tests as a normal part of implementation: Python, browser, Gradle/JVM, Android instrumentation/UI automation, API integration, ADB/logcat, media-session inspection, controlled network faults, and database/filesystem integrity checks where relevant.
+- Codex owns implementation, debugging, test setup, integration testing and regression testing. The owner is not the routine QA operator.
+- Do not interrupt the owner for checks that can reasonably be automated, repeat a manual reproduction without new diagnostic evidence, or install speculative fixes before investigating the cause.
+- Keep physical-device checks in one consolidated acceptance list. Distinguish implemented, automatically verified and manually verified functionality; never mark pending work as passed.
+- Continue independent approved work when a human-only check is pending. A physical acceptance gate may be deferred only when the owner is unavailable and has explicitly approved that temporary exception; actual implementation failures, security defects and data-integrity problems still block dependent work.
 - Do not introduce commercial release processes or excessive QA bureaucracy.
 - Never sacrifice music files, playlists or existing user data during migration.
 
@@ -552,6 +556,8 @@ For every milestone:
 7. Update project documentation and milestone status.
 8. Create a recoverable Git checkpoint.
 
+When a relevant automated check is missing, add a reusable test for the important behavior before relying on manual repetition. Use isolated temporary databases, synthetic audio and test accounts; never use the owner's live library for destructive tests. Keep credentials, personal data, generated APKs, build artifacts and local SDK configuration out of Git. Do not interact with or install updates on the owner's physical device without explicit authorization.
+
 Do not mark incomplete functionality as completed.
 
 Do not substitute placeholder implementations for required working functionality.
@@ -570,6 +576,9 @@ Maintain a small, practical documentation structure:
 - `docs/ROADMAP.md` — Approved development roadmap.
 - `docs/ARCHITECTURE.md` — Current architecture and important technical decisions.
 - `docs/STATUS.md` — Milestone progress, test results and known issues.
+- `docs/CODEBASE_MAP.md` — Component ownership and navigation aid.
+- `docs/VERIFICATION.md` — Reusable verification plan and pending acceptance checks.
+- `AGENTS.md` — Permanent repository-specific development and testing instructions.
 
 Keep documentation concise and synchronized with the implementation.
 

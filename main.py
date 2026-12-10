@@ -21,6 +21,7 @@ from starlette.middleware.sessions import SessionMiddleware
 import config
 import database
 import security
+from library_rules import RuleValidationError, evaluate as evaluate_library_rules, validate_rules
 
 DEFAULT_USER_ID = "u_default"
 LIBRARY_SCHEMA_VERSION = 2
@@ -146,6 +147,8 @@ def _canonical_to_legacy_view(canonical: dict, user_id: str = DEFAULT_USER_ID) -
         "songs": songs,
         "playlists": user.get("playlists") or {},
         "local_playlists": user.get("local_playlists") or {},
+        "track_tags": user.get("track_tags") or {},
+        "smart_playlists": user.get("smart_playlists") or {},
         "download_jobs": canonical.get("download_jobs") or [],
         "_canonical": canonical,
     }
@@ -170,6 +173,8 @@ def _legacy_view_to_canonical(lib_view: dict, user_id: str = DEFAULT_USER_ID) ->
     user = users.get(user_id) if isinstance(users.get(user_id), dict) else {}
     user["playlists"] = lib_view.get("playlists") or {}
     user["local_playlists"] = lib_view.get("local_playlists") or {}
+    user["track_tags"] = lib_view.get("track_tags") or {}
+    user["smart_playlists"] = lib_view.get("smart_playlists") or {}
     users[user_id] = user
     canonical["users"] = users
     catalog_songs = dict(catalog.get("songs") or {})
@@ -838,8 +843,13 @@ async def api_sync_listening_events(request: Request):
             listened_ms = max(0, min(int(event.get("listened_ms") or 0), 86_400_000))
         except (TypeError, ValueError):
             listened_ms = 0
+        event_type = str(event.get("event_type") or "played")
+        if event_type not in {"played", "skipped"}:
+            rejected.append(event_id)
+            continue
         saved = database.record_listening_event(
-            _database_path(), user_id, track_id, occurred_at, listened_ms, event_id=event_id
+            _database_path(), user_id, track_id, occurred_at, listened_ms,
+            event_id=event_id, event_type=event_type,
         )
         (accepted if saved else rejected).append(event_id)
     return JSONResponse({"ok": True, "accepted": accepted, "rejected": rejected})
@@ -1299,6 +1309,197 @@ def api_songs(request: Request):
     return JSONResponse(items)
 
 
+def _library_rule_rows(lib: dict) -> list[dict]:
+    songs = lib.get("songs") if isinstance(lib.get("songs"), dict) else {}
+    tags_by_track = lib.get("track_tags") if isinstance(lib.get("track_tags"), dict) else {}
+    playlist_ids_by_track: dict[str, list[str]] = {}
+    for group in (lib.get("playlists") or {}, lib.get("local_playlists") or {}):
+        if not isinstance(group, dict):
+            continue
+        for playlist_id, playlist in group.items():
+            if not isinstance(playlist, dict):
+                continue
+            for track_id in playlist.get("video_ids") or []:
+                if isinstance(track_id, str):
+                    playlist_ids_by_track.setdefault(track_id, []).append(str(playlist_id))
+    rows = []
+    for track_id, song in songs.items():
+        if not isinstance(song, dict):
+            continue
+        tags = tags_by_track.get(str(track_id), [])
+        if not isinstance(tags, list):
+            tags = []
+        rows.append({
+            "video_id": str(track_id),
+            "title": str(song.get("title_override") or song.get("title") or track_id),
+            "artist": str(song.get("artist") or ""),
+            "album": str(song.get("album") or ""),
+            "genre": str(song.get("genre") or ""),
+            "duration_seconds": max(0, int(song.get("duration_seconds") or 0)),
+            "added_at": str(song.get("added_at") or ""),
+            "play_count": max(0, int(song.get("play_count") or 0)),
+            "skip_count": max(0, int(song.get("skip_count") or 0)),
+            "last_played_at": str(song.get("last_played_at") or ""),
+            "favorite": bool(song.get("favorite")),
+            "custom_tags": [str(tag) for tag in tags if isinstance(tag, str)],
+            "playlist_ids": playlist_ids_by_track.get(str(track_id), []),
+        })
+    return rows
+
+
+@app.get("/api/tags")
+def api_list_tags(request: Request):
+    lib = CatalogService.load_user_library(_effective_user_id(request))
+    tags_by_track = lib.get("track_tags") if isinstance(lib.get("track_tags"), dict) else {}
+    counts: dict[str, int] = {}
+    for tags in tags_by_track.values():
+        if isinstance(tags, list):
+            for tag in set(str(item) for item in tags if isinstance(item, str)):
+                counts[tag] = counts.get(tag, 0) + 1
+    return JSONResponse([{"tag": tag, "track_count": count} for tag, count in sorted(counts.items(), key=lambda item: item[0].casefold())])
+
+
+@app.put("/api/songs/{video_id}/tags")
+def api_set_song_tags(request: Request, video_id: str, payload: dict = Body(...)):
+    if not VIDEO_ID_RE.fullmatch(video_id):
+        _raise_bad_request(request, "invalid_video_id", "Invalid video id", {"video_id": video_id})
+    tags = (payload or {}).get("tags")
+    if not isinstance(tags, list) or len(tags) > 50:
+        _raise_bad_request(request, "invalid_tags", "Provide up to 50 tags.")
+    normalized = []
+    seen = set()
+    for raw in tags:
+        if not isinstance(raw, str):
+            _raise_bad_request(request, "invalid_tags", "Tags must be text.")
+        tag = re.sub(r"\s+", " ", raw).strip()
+        if not tag or len(tag) > 40:
+            _raise_bad_request(request, "invalid_tags", "Tags must contain 1 to 40 characters.")
+        key = tag.casefold()
+        if key not in seen:
+            normalized.append(tag)
+            seen.add(key)
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    if video_id not in (lib.get("songs") or {}):
+        _raise_not_found(request, "song_not_found", "Song not found", {"video_id": video_id})
+    values = lib.setdefault("track_tags", {})
+    if normalized:
+        values[video_id] = normalized
+    else:
+        values.pop(video_id, None)
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"video_id": video_id, "tags": normalized})
+
+
+@app.post("/api/library/query")
+def api_library_query(request: Request, payload: dict = Body(...)):
+    try:
+        rows = evaluate_library_rules(_library_rule_rows(CatalogService.load_user_library(_effective_user_id(request))), payload or {})
+    except RuleValidationError as exc:
+        _raise_bad_request(request, "invalid_library_rules", str(exc))
+    return JSONResponse(rows)
+
+
+@app.get("/api/smart-playlists")
+def api_smart_playlists(request: Request):
+    lib = CatalogService.load_user_library(_effective_user_id(request))
+    saved = lib.get("smart_playlists") if isinstance(lib.get("smart_playlists"), dict) else {}
+    rows = _library_rule_rows(lib)
+    response = []
+    for playlist_id, playlist in saved.items():
+        if not isinstance(playlist, dict):
+            continue
+        try:
+            count = len(evaluate_library_rules(rows, playlist.get("rules") or {"logic": "and", "rules": []}))
+        except RuleValidationError:
+            count = 0
+        response.append({"id": playlist_id, "name": str(playlist.get("name") or playlist_id), "count": count, "rules": playlist.get("rules") or {"logic": "and", "rules": []}})
+    return JSONResponse(sorted(response, key=lambda row: row["name"].casefold()))
+
+
+@app.post("/api/smart-playlists")
+def api_smart_playlist_create(request: Request, payload: dict = Body(...)):
+    name = str((payload or {}).get("name") or "").strip()
+    if not name or len(name) > 100:
+        _raise_bad_request(request, "invalid_smart_playlist_name", "Name must contain 1 to 100 characters.")
+    try:
+        rules = validate_rules((payload or {}).get("rules"))
+    except RuleValidationError as exc:
+        _raise_bad_request(request, "invalid_library_rules", str(exc))
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    saved = lib.setdefault("smart_playlists", {})
+    playlist_id = f"sp_{uuid.uuid4().hex[:12]}"
+    saved[playlist_id] = {"name": name, "rules": rules, "created_at": now_iso(), "updated_at": now_iso()}
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"id": playlist_id, "name": name}, status_code=201)
+
+
+@app.patch("/api/smart-playlists/{playlist_id}")
+def api_smart_playlist_update(request: Request, playlist_id: str, payload: dict = Body(...)):
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    playlist = (lib.get("smart_playlists") or {}).get(playlist_id)
+    if not isinstance(playlist, dict):
+        _raise_not_found(request, "smart_playlist_not_found", "Smart playlist not found.")
+    if "name" in (payload or {}):
+        name = str(payload.get("name") or "").strip()
+        if not name or len(name) > 100:
+            _raise_bad_request(request, "invalid_smart_playlist_name", "Name must contain 1 to 100 characters.")
+        playlist["name"] = name
+    if "rules" in (payload or {}):
+        try:
+            playlist["rules"] = validate_rules(payload["rules"])
+        except RuleValidationError as exc:
+            _raise_bad_request(request, "invalid_library_rules", str(exc))
+    playlist["updated_at"] = now_iso()
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"ok": True})
+
+
+@app.delete("/api/smart-playlists/{playlist_id}")
+def api_smart_playlist_delete(request: Request, playlist_id: str):
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    saved = lib.get("smart_playlists") if isinstance(lib.get("smart_playlists"), dict) else {}
+    if playlist_id not in saved:
+        _raise_not_found(request, "smart_playlist_not_found", "Smart playlist not found.")
+    del saved[playlist_id]
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"ok": True})
+
+
+@app.get("/api/smart-playlists/{playlist_id}/tracks")
+def api_smart_playlist_tracks(request: Request, playlist_id: str):
+    lib = CatalogService.load_user_library(_effective_user_id(request))
+    playlist = (lib.get("smart_playlists") or {}).get(playlist_id)
+    if not isinstance(playlist, dict):
+        _raise_not_found(request, "smart_playlist_not_found", "Smart playlist not found.")
+    try:
+        rows = evaluate_library_rules(_library_rule_rows(lib), playlist.get("rules"))
+    except RuleValidationError as exc:
+        _raise_bad_request(request, "invalid_library_rules", str(exc))
+    return JSONResponse(rows)
+
+
+@app.post("/api/smart-playlists/{playlist_id}/convert")
+def api_smart_playlist_convert(request: Request, playlist_id: str):
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    playlist = (lib.get("smart_playlists") or {}).get(playlist_id)
+    if not isinstance(playlist, dict):
+        _raise_not_found(request, "smart_playlist_not_found", "Smart playlist not found.")
+    try:
+        rows = evaluate_library_rules(_library_rule_rows(lib), playlist.get("rules"))
+    except RuleValidationError as exc:
+        _raise_bad_request(request, "invalid_library_rules", str(exc))
+    local = lib.setdefault("local_playlists", {})
+    manual_id = f"lp_{uuid.uuid4().hex[:10]}"
+    local[manual_id] = {"name": str(playlist.get("name") or "Smart playlist"), "video_ids": [row["video_id"] for row in rows], "created_at": now_iso(), "updated_at": now_iso()}
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"id": manual_id, "count": len(rows)}, status_code=201)
+
+
 @app.patch('/api/playlists/{playlist_type}/{playlist_id}')
 def api_playlist_rename(request: Request, playlist_type: str, playlist_id: str, payload: dict = Body(...)):
     name = (payload or {}).get("name")
@@ -1591,7 +1792,8 @@ def api_song_played(request: Request, video_id: str):
 
 @app.get('/api/stats')
 def api_stats(request: Request):
-    lib = CatalogService.load_user_library(_effective_user_id(request))
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
     songs = lib.get("songs") or {}
     if not isinstance(songs, dict):
         songs = {}
@@ -1637,6 +1839,27 @@ def api_stats(request: Request):
     top_artists.sort(key=lambda x: (x["play_count"], x["artist"]), reverse=True)
     top_artists = top_artists[:10]
 
+    track_rows = []
+    for track_id, data in songs.items():
+        if not isinstance(data, dict):
+            continue
+        title = str(data.get("title_override") or data.get("title") or track_id)
+        track_rows.append({
+            "video_id": str(track_id),
+            "title": title,
+            "artist": str(data.get("artist") or "Unknown"),
+            "play_count": max(0, int(data.get("play_count") or 0)),
+            "favorite": bool(data.get("favorite")),
+            "last_played_at": str(data.get("last_played_at") or ""),
+            "added_at": str(data.get("added_at") or ""),
+        })
+    recent = sorted((row for row in track_rows if row["last_played_at"]), key=lambda row: row["last_played_at"], reverse=True)[:20]
+    frequent = sorted((row for row in track_rows if row["play_count"] > 0), key=lambda row: (row["play_count"], row["last_played_at"]), reverse=True)[:20]
+    rarely_played = sorted((row for row in track_rows if 0 < row["play_count"] <= 2), key=lambda row: row["last_played_at"])[:20]
+    forgotten_favorites = sorted((row for row in track_rows if row["favorite"] and (not row["last_played_at"] or row["last_played_at"] < time.strftime("%Y-%m-%d", time.gmtime(time.time() - 90 * 86400)))), key=lambda row: row["last_played_at"])[:20]
+    unplayed = [row for row in track_rows if row["play_count"] == 0][:20]
+    listening = database.listening_summary(_database_path(), user_id)
+
     return JSONResponse({
         "total_songs": total_songs,
         "total_duration_seconds": total_duration,
@@ -1644,6 +1867,12 @@ def api_stats(request: Request):
         "favorite_songs": favorite_songs,
         "top_songs": top_songs,
         "top_artists": top_artists,
+        **listening,
+        "recently_played": recent,
+        "frequently_played": frequent,
+        "rarely_played": rarely_played,
+        "forgotten_favorites": forgotten_favorites,
+        "unplayed_tracks": unplayed,
     })
 
 

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 MIGRATIONS = {
@@ -174,6 +174,26 @@ MIGRATIONS = {
         CREATE INDEX IF NOT EXISTS idx_track_artwork_hash ON track_artwork(sha256);
         """,
     ),
+    5: (
+        """
+        CREATE TABLE IF NOT EXISTS user_track_tags (
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+            tag TEXT NOT NULL,
+            PRIMARY KEY(user_id, track_id, tag)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_track_tags_tag ON user_track_tags(user_id, tag);
+        CREATE TABLE IF NOT EXISTS smart_playlists (
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            rules_json TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(user_id, id)
+        );
+        """,
+    ),
 }
 
 
@@ -331,6 +351,8 @@ def save_state(
         conn.execute("DELETE FROM library_items")
         conn.execute("DELETE FROM user_track_state")
         conn.execute("DELETE FROM track_artwork")
+        conn.execute("DELETE FROM user_track_tags")
+        conn.execute("DELETE FROM smart_playlists")
         collection_ids: dict[str, str] = {}
         for user_id in users:
             collection_id = f"private:{user_id}"
@@ -442,6 +464,27 @@ def save_state(
                                 "INSERT INTO playlist_tracks(playlist_id, track_id, position) VALUES (?, ?, ?)",
                                 (playlist_id, track_id, position),
                             )
+
+            track_tags = user.get("track_tags") if isinstance(user.get("track_tags"), dict) else {}
+            for source_id, tags in track_tags.items():
+                track_id = song_ids.get(str(source_id))
+                if not track_id or not isinstance(tags, list):
+                    continue
+                for tag in dict.fromkeys(str(value).strip() for value in tags if isinstance(value, str) and value.strip()):
+                    conn.execute(
+                        "INSERT INTO user_track_tags(user_id, track_id, tag) VALUES (?, ?, ?)",
+                        (uid, track_id, tag),
+                    )
+
+            smart_playlists = user.get("smart_playlists") if isinstance(user.get("smart_playlists"), dict) else {}
+            for smart_id, raw_smart in smart_playlists.items():
+                smart = raw_smart if isinstance(raw_smart, dict) else {}
+                conn.execute(
+                    "INSERT INTO smart_playlists(user_id, id, name, rules_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (uid, str(smart_id), str(smart.get("name") or smart_id),
+                     json.dumps(smart.get("rules") or {"logic": "and", "rules": []}, ensure_ascii=False, separators=(",", ":")),
+                     str(smart.get("created_at") or ""), str(smart.get("updated_at") or "")),
+                )
         conn.execute(
             "INSERT INTO sync_changes(entity_type, entity_id, user_id, operation, changed_at) "
             "VALUES ('library_snapshot', ?, ?, 'updated', ?)",
@@ -481,8 +524,12 @@ def record_listening_event(
     occurred_at: str,
     listened_ms: int = 0,
     event_id: str | None = None,
+    event_type: str = "played",
 ) -> bool:
     initialize(path)
+    event_type = str(event_type or "played")
+    if event_type not in {"played", "skipped"}:
+        return False
     with connection(path) as conn:
         row = conn.execute(
             "SELECT DISTINCT tracks.id AS track_id FROM track_source_ids "
@@ -498,16 +545,16 @@ def record_listening_event(
             return False
         event_id = str(event_id or uuid.uuid4().hex)
         existing = conn.execute(
-            "SELECT user_id, track_id, listened_ms FROM listening_events WHERE id=?", (event_id,)
+            "SELECT user_id, track_id, event_type, listened_ms FROM listening_events WHERE id=?", (event_id,)
         ).fetchone()
         if existing:
             if str(existing["user_id"]) != user_id or str(existing["track_id"]) != str(row["track_id"]):
                 return False
             updated_listened_ms = max(int(existing["listened_ms"]), max(0, int(listened_ms)))
-            if updated_listened_ms > int(existing["listened_ms"]):
+            if updated_listened_ms > int(existing["listened_ms"]) or event_type != str(existing["event_type"]):
                 conn.execute(
-                    "UPDATE listening_events SET listened_ms=? WHERE id=? AND user_id=?",
-                    (updated_listened_ms, event_id, user_id),
+                    "UPDATE listening_events SET listened_ms=?, event_type=? WHERE id=? AND user_id=?",
+                    (updated_listened_ms, event_type, event_id, user_id),
                 )
                 conn.execute(
                     "INSERT INTO sync_changes(entity_type, entity_id, user_id, operation, changed_at) "
@@ -517,8 +564,8 @@ def record_listening_event(
             return True
         conn.execute(
             "INSERT INTO listening_events(id, user_id, track_id, event_type, listened_ms, occurred_at) "
-            "VALUES (?, ?, ?, 'played', ?, ?)",
-            (event_id, user_id, row["track_id"], max(0, int(listened_ms)), occurred_at),
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (event_id, user_id, row["track_id"], event_type, max(0, int(listened_ms)), occurred_at),
         )
         conn.execute(
             "INSERT INTO sync_changes(entity_type, entity_id, user_id, operation, changed_at) "
@@ -526,6 +573,36 @@ def record_listening_event(
             (event_id, user_id, occurred_at),
         )
     return True
+
+
+def listening_summary(path: str | os.PathLike[str], user_id: str) -> dict[str, Any]:
+    """Return per-user listening duration, meaningful plays, skips and daily totals."""
+    initialize(path)
+    with connection(path) as conn:
+        totals = conn.execute(
+            "SELECT COALESCE(SUM(listening_events.listened_ms),0) AS listened_ms, "
+            "COUNT(*) AS sessions, "
+            "SUM(CASE WHEN listening_events.event_type='skipped' THEN 1 ELSE 0 END) AS skips, "
+            "SUM(CASE WHEN listening_events.event_type='played' AND listening_events.listened_ms >= "
+            "CASE WHEN tracks.duration_seconds > 0 THEN MIN(30000, MAX(1000, tracks.duration_seconds * 500)) ELSE 30000 END "
+            "THEN 1 ELSE 0 END) AS meaningful_plays "
+            "FROM listening_events JOIN tracks ON tracks.id=listening_events.track_id "
+            "WHERE listening_events.user_id=?",
+            (user_id,),
+        ).fetchone()
+        days = conn.execute(
+            "SELECT substr(occurred_at,1,10) AS day, SUM(listened_ms) AS listened_ms "
+            "FROM listening_events WHERE user_id=? AND date(occurred_at)>=date('now','-29 days') "
+            "GROUP BY substr(occurred_at,1,10) ORDER BY day",
+            (user_id,),
+        ).fetchall()
+    return {
+        "total_listening_ms": int(totals["listened_ms"] or 0),
+        "listening_sessions": int(totals["sessions"] or 0),
+        "skip_count": int(totals["skips"] or 0),
+        "meaningful_play_count": int(totals["meaningful_plays"] or 0),
+        "daily_listening": [{"date": str(row["day"]), "listened_ms": int(row["listened_ms"] or 0)} for row in days],
+    }
 
 
 def initial_setup_required(path: str | os.PathLike[str], default_user_id: str) -> bool:

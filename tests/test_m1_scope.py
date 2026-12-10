@@ -52,7 +52,8 @@ class M1ScopeTests(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn("Music Library", page.text)
         self.assertNotIn("youtube.com", page.text.lower())
-        self.assertNotIn("/convert", page.text)
+        # `/convert` is now also used by the local smart-playlist copy action;
+        # the retired external form route is asserted as a 404 above.
 
         library = self.client.get("/api/library").json()
         self.assertNotIn("_canonical", library)

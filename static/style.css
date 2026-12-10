@@ -747,4 +747,11 @@ input[type="search"]:focus, input[type="url"]:focus, input[type="text"]:focus {
 .home-track small { color: var(--text-tertiary); }
 .home-play { color: var(--accent); opacity: 0; }
 .home-track:hover .home-play, .home-track:focus-visible .home-play { opacity: 1; }
+.smart-rules { display: grid; gap: .55rem; margin: .75rem 0; }
+.smart-rule-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(125px, 1fr) minmax(120px, 1.2fr) auto auto; gap: .45rem; align-items: center; }
+.smart-rule-exclude { display: flex; align-items: center; gap: .3rem; color: var(--text-secondary); font-size: .78rem; white-space: nowrap; }
+.smart-rule-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .65rem; margin-top: .9rem; }
+.smart-rule-options label { display: grid; gap: .35rem; color: var(--text-secondary); font-size: .82rem; }
+.smart-rule-options input { min-width: 0; }
 @media (max-width: 620px) { .home-welcome { align-items: flex-start; flex-direction: column; } }
+@media (max-width: 760px) { .smart-rule-row { grid-template-columns: 1fr 1fr; } .smart-rule-row .smart-rule-value { grid-column: 1 / -1; } }
