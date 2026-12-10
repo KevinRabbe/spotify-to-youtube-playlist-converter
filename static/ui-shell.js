@@ -168,5 +168,22 @@
         render();
         return {render,model,setQueueOpen,closeOverlays,resizePanel};
     }
-    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout};
+    function homeDraft(enabled, known, rules) {
+        const ids = [...new Set(enabled.filter(id => known.includes(id)))];
+        return { order:[...ids,...known.filter(id => !ids.includes(id))], enabled:[...ids], rules:JSON.parse(JSON.stringify(rules || {})), changes:{} };
+    }
+    function moveHomeSection(draft,id,direction) {
+        const index=draft.order.indexOf(id), next=index+direction;
+        if(index<0||next<0||next>=draft.order.length)return;
+        [draft.order[index],draft.order[next]]=[draft.order[next],draft.order[index]];
+    }
+    function homeDraftPayload(draft) {
+        return {home_sections:draft.order.filter(id=>draft.enabled.includes(id)),home_rules:draft.changes};
+    }
+    function resetHomeDraft(draft,order,rules) {
+        const reset=homeDraft(order,draft.order,rules);
+        reset.changes=Object.fromEntries(Object.keys(rules).map(id=>[id,null]));
+        return reset;
+    }
+    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft};
 });

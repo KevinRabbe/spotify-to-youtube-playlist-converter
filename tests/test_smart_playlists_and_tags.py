@@ -250,6 +250,25 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         self.assertNotEqual(guest_preferences["home_rules"]["favorites"], preset)
         self.assertEqual(guest.get("/api/stats").json()["home_collections"]["favorites"], [])
 
+    def test_home_defaults_remain_dynamic_and_restore_removes_only_overrides(self):
+        initial = self.client.get("/api/preferences").json()
+        forgotten = initial["home_rules"]["forgotten_favorites"]
+        self.assertEqual(forgotten["rules"][1]["rules"][1]["operator"], "older_than_days")
+        self.assertEqual(forgotten["rules"][1]["rules"][1]["value"], 90)
+        sections = ["rarely_played", "favorites"]
+        preset = {"logic": "and", "rules": [{"field": "artist", "operator": "eq", "value": "Birch"}], "limit": 4}
+        response = self.client.put("/api/preferences", json={"home_sections": sections, "home_rules": {"favorites": preset}})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["home_sections"], sections)
+        stored = database.load_state(main._database_path())["users"][main.DEFAULT_USER_ID]["preferences"]["home_rules"]
+        self.assertEqual(stored, {"favorites": preset})
+        stats = self.client.get("/api/stats").json()
+        self.assertEqual(stats["home_collection_counts"]["rarely_played"], 1)
+        self.assertEqual([row["video_id"] for row in stats["home_collections"]["rarely_played"]], ["track02"])
+        reset = self.client.put("/api/preferences", json={"home_sections": sections, "home_rules": {"favorites": None}})
+        self.assertEqual(reset.status_code, 200, reset.text)
+        self.assertEqual(reset.json()["home_rules"]["favorites"], initial["home_default_rules"]["favorites"])
+
     def test_home_preferences_reject_unknown_and_duplicate_sections(self):
         unknown = self.client.put("/api/preferences", json={"home_sections": ["not-a-section"]})
         self.assertEqual(unknown.status_code, 400)

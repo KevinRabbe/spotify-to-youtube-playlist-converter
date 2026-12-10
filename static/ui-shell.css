@@ -168,3 +168,25 @@ body.app-console {
 }
 
 .app-console #shell[data-library-ready=false] #pinned_shortcuts { display:none; }
+
+/* Home: compact listening sections and a single transactional customization draft. */
+.app-console .home-section { min-width:0; }
+.app-console .home-section .panel-header { align-items:flex-start; }
+.app-console .home-section-count { color:var(--text-secondary);font-size:12px;margin-top:3px; }
+.app-console .home-section .panel-tools .btn { padding:5px 8px;font-size:12px; }
+.app-console .home-song-row { min-height:40px;display:grid;grid-template-columns:minmax(0,1fr) auto 27px 27px;align-items:center;gap:4px;border-top:1px solid var(--panel-border-2); }
+.app-console .home-song-row:hover { background:#28323d; }
+.app-console .home-song-main { display:flex;align-items:center;gap:9px;text-align:left;background:none;border:0;color:var(--text-primary);cursor:pointer;min-width:0;padding:5px 3px; }
+.app-console .home-song-main>.ui-icon { color:var(--accent);width:15px;height:15px; }
+.app-console .home-song-main>span { display:grid;gap:2px;min-width:0; }
+.app-console .home-song-main strong,.app-console .home-song-main small { white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.app-console .home-song-main strong { font-weight:550;font-size:13px; }
+.app-console .home-song-main small,.app-console .home-duration { color:var(--text-secondary);font-size:11px; }
+.app-console .home-duration { font-variant-numeric:tabular-nums; }
+.app-console .home-collection-row { grid-template-columns:minmax(0,1fr) 27px; }
+.app-console .home-section .empty { padding:8px 0;font-size:12px; }
+.app-console .home-section-options { display:grid;grid-template-columns:minmax(0,1fr);gap:5px; }
+.app-console .home-section-option { display:flex;justify-content:space-between;align-items:center;gap:6px;border-radius:5px;min-height:36px;padding:5px 8px; }
+.app-console .home-section-option label { display:flex;align-items:center;gap:7px;min-width:0; }
+.app-console .home-order-actions { display:flex;align-items:center;gap:3px;flex:none; }
+.app-console #home_preferences_modal .modal-footer { flex-wrap:wrap; }

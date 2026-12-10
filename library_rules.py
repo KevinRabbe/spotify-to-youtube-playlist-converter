@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from datetime import datetime, timedelta, timezone
 
 
 FIELDS = {
@@ -12,7 +13,7 @@ FIELDS = {
 TEXT_FIELDS = {"title", "artist", "album", "genre", "added_at", "last_played_at"}
 NUMBER_FIELDS = {"duration_seconds", "play_count", "skip_count"}
 LIST_FIELDS = {"custom_tags", "playlist_ids"}
-OPERATORS = {"eq", "neq", "contains", "not_contains", "gt", "gte", "lt", "lte", "in", "not_in"}
+OPERATORS = {"eq", "neq", "contains", "not_contains", "gt", "gte", "lt", "lte", "in", "not_in", "older_than_days"}
 MAX_DEPTH = 6
 MAX_RULES = 100
 MAX_LIMIT = 5000
@@ -62,6 +63,10 @@ def _validate_group(group: dict[str, Any], depth: int, count: list[int]) -> None
             raise RuleValidationError("A condition needs a supported field, operator and value.")
         if "exclude" in rule and not isinstance(rule["exclude"], bool):
             raise RuleValidationError("Condition exclude must be a boolean.")
+        if operator == "older_than_days":
+            if field not in {"added_at", "last_played_at"} or not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 36500:
+                raise RuleValidationError("Relative date comparisons require a date field and 1 to 36500 days.")
+            continue
         if field in NUMBER_FIELDS and (not isinstance(value, (int, float)) or isinstance(value, bool)):
             raise RuleValidationError(f"{field} comparisons require a number.")
         if field == "favorite" and not isinstance(value, bool):
@@ -76,7 +81,17 @@ def _validate_group(group: dict[str, Any], depth: int, count: list[int]) -> None
             raise RuleValidationError(f"{field} comparisons require text.")
 
 
-def _compare(actual: Any, operator: str, expected: Any) -> bool:
+def _compare(actual: Any, operator: str, expected: Any, now: datetime | None = None) -> bool:
+    if operator == "older_than_days":
+        if not isinstance(actual, str) or not actual:
+            return False
+        try:
+            timestamp = datetime.fromisoformat(actual.replace("Z", "+00:00"))
+        except ValueError:
+            return False
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        return timestamp < (now or datetime.now(timezone.utc)) - timedelta(days=expected)
     if operator == "eq":
         return actual == expected
     if operator == "neq":
@@ -102,22 +117,23 @@ def _compare(actual: Any, operator: str, expected: Any) -> bool:
     return False
 
 
-def _matches_group(track: dict[str, Any], group: dict[str, Any]) -> bool:
+def _matches_group(track: dict[str, Any], group: dict[str, Any], now: datetime) -> bool:
     results = []
     for rule in group["rules"]:
         if "rules" in rule:
-            result = _matches_group(track, rule)
+            result = _matches_group(track, rule, now)
         else:
-            result = _compare(track.get(rule["field"]), rule["operator"], rule["value"])
+            result = _compare(track.get(rule["field"]), rule["operator"], rule["value"], now)
             if rule.get("exclude", False):
                 result = not result
         results.append(result)
     return all(results) if group.get("logic", "and") == "and" else any(results)
 
 
-def evaluate(tracks: list[dict[str, Any]], rule_set: Any) -> list[dict[str, Any]]:
+def evaluate(tracks: list[dict[str, Any]], rule_set: Any, *, now: datetime | None = None) -> list[dict[str, Any]]:
     rules = validate_rules(rule_set)
-    result = [track for track in tracks if isinstance(track, dict) and _matches_group(track, rules)]
+    evaluation_time = now or datetime.now(timezone.utc)
+    result = [track for track in tracks if isinstance(track, dict) and _matches_group(track, rules, evaluation_time)]
     sort = rules.get("sort")
     if sort:
         field = sort["field"]

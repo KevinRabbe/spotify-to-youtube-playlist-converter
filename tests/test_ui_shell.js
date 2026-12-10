@@ -92,17 +92,22 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
         tags[id]=i%2?["energetic"]:["calm"];
     }
     const playlists=[{id:"pl1",name:"Pinned collection",type:"local",count:12,pinned:true}];
-    const stats={total_songs:120,total_plays:100,total_duration_seconds:28800,favorite_songs:30,home_collections:{recently_played:[{video_id:"track-0"}],favorites:[{video_id:"track-0"}]},top_songs:[],top_artists:[]};
-    const payloads={"/api/library":{songs,track_tags:tags,context:{user_id:"test-user",username:"Test",role:"user"}},"/api/playlists":playlists,"/api/smart-playlists":[],"/api/preferences":{},"/api/stats":stats,"/api/devices":{devices:[{id:"d1",name:"Browser"}],device:{id:"d1"}},"/api/playback-sessions":{sessions:[]},"/api/library/import-roots":{roots:[]},"/auth/sessions":{sessions:[]}};
+    const homeRules={favorites:{logic:"and",rules:[{field:"favorite",operator:"eq",value:true}],limit:5000},recently_played:{logic:"and",rules:[],limit:5000}};
+    const homeSections=["recently_played","favorites"];
+    const stats={total_songs:120,total_plays:100,total_duration_seconds:28800,favorite_songs:30,home_collections:{recently_played:[{video_id:"track-0"}],favorites:[{video_id:"track-0"}]},home_collection_counts:{favorites:30,recently_played:120},top_songs:[],top_artists:[]};
+    const payloads={"/api/library":{songs,track_tags:tags,context:{user_id:"test-user",username:"Test",role:"user"}},"/api/playlists":playlists,"/api/smart-playlists":[],"/api/preferences":{home_sections:homeSections,home_rules:homeRules,home_default_rules:homeRules,home_default_sections:homeSections},"/api/stats":stats,"/api/devices":{devices:[{id:"d1",name:"Browser"}],device:{id:"d1"}},"/api/playback-sessions":{sessions:[]},"/api/library/import-roots":{roots:[]},"/auth/sessions":{sessions:[]}};
+    let writes=0;
     const fetch=async (url,options={})=>{
         if(failed)throw new TypeError("network disconnected");
+        if(url==="/api/library/query")return {ok:true,json:async()=>Object.entries(songs).filter(([id,song])=>song.favorite).map(([video_id])=>({video_id}))};
+        if(url==="/api/preferences" && options.method==="PUT") { writes++;const patch=JSON.parse(options.body);payloads[url]={...payloads[url],home_sections:patch.home_sections};return {ok:true,json:async()=>payloads[url]}; }
         if(!(url in payloads))throw Error("Unexpected request "+url);
         return {ok:true,status:200,redirected:false,json:async()=>payloads[url]};
     };
     const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
-    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>"test-event"});
-    return {get,app,resize,setFailure:v=>{failed=v;},storage,window};
+    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>"test-event"});
+    return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes};
 }
 async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}
 
@@ -166,4 +171,41 @@ test("failed startup, retry and stale catalog states (DOM stub)",async()=>{
     assert.equal(a.app.state.catalogReady,true);
     assert.match(a.get("library_state_panel").textContent,/last loaded/);
     assert.equal(a.app.state.songs.length,120);
+});
+
+test("Home draft reorders enabled sections and resets overrides without mutating saved state",()=>{
+    const saved=["favorites","recently_played"],known=["recently_played","favorites","rarely_played"],rules={favorites:{limit:12}};
+    const draft=ui.homeDraft(saved,known,rules);
+    ui.moveHomeSection(draft,"recently_played",-1);
+    assert.deepEqual(ui.homeDraftPayload(draft).home_sections,["recently_played","favorites"]);
+    draft.rules.favorites.limit=5;
+    assert.equal(rules.favorites.limit,12);
+    assert.deepEqual(saved,["favorites","recently_played"]);
+    const reset=ui.resetHomeDraft(draft,known,{favorites:{limit:5000}});
+    assert.deepEqual(ui.homeDraftPayload(reset),{home_sections:known,home_rules:{favorites:null}});
+});
+test("Home view all queries complete rule result and does not play or replace queue",async()=>{
+    const a=createHarness(html,ui);
+    await settle();
+    a.app.state.queue=["track-1","track-2"];a.app.state.queueIndex=1;
+    await a.app.openHomeCollection("favorites","view");
+    assert.equal(a.app.state.visibleSongIds.length,30);
+    assert.equal(a.get("view_title").textContent,"Favorites");
+    assert.equal(a.get("audio").playCalls,0);
+    assert.deepEqual(a.app.state.queue,["track-1","track-2"]);
+    a.get("clear_home_collection").emit("click");
+    assert.equal(a.app.state.visibleSongIds.length,120);
+});
+test("Home customization cancel performs no writes; save persists chosen order",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.app.openHomePreferences();
+    ui.moveHomeSection(a.app.state.homeDraft,"favorites",-1);
+    a.app.closeHomePreferences();
+    assert.equal(a.writes(),0);
+    assert.deepEqual(a.app.state.homeSections,["recently_played","favorites"]);
+    a.app.openHomePreferences();
+    ui.moveHomeSection(a.app.state.homeDraft,"favorites",-1);
+    await a.app.saveHomePreferences();
+    assert.equal(a.writes(),1);
+    assert.deepEqual(a.app.state.homeSections,["favorites","recently_played"]);
 });

@@ -83,14 +83,15 @@
                     <div class="home-actions"><button class="btn btn-secondary" id="home_open_library" type="button">Open library</button><button class="btn btn-secondary" id="home_configure" type="button">Configure Home</button></div>
                 </div>
                 <div class="home-columns">
-                    <section class="panel" data-home-section="recently_played"><div class="panel-header"><div class="panel-title">Recently played</div></div><div id="home_recent" class="home-track-list"></div></section>
-                    <section class="panel" data-home-section="favorites"><div class="panel-header"><div class="panel-title">Favorites</div></div><div id="home_favorites" class="home-track-list"></div></section>
-                    <section class="panel" data-home-section="recently_added"><div class="panel-header"><div class="panel-title">Recently added</div></div><div id="home_added" class="home-track-list"></div></section>
-                    <section class="panel" data-home-section="frequently_played"><div class="panel-header"><div class="panel-title">Frequently played</div></div><div id="home_frequent" class="home-track-list"></div></section>
-                    <section class="panel" data-home-section="forgotten_favorites"><div class="panel-header"><div class="panel-title">Forgotten favorites</div></div><div id="home_forgotten" class="home-track-list"></div></section>
-                    <section class="panel" data-home-section="unplayed_tracks"><div class="panel-header"><div class="panel-title">Unplayed</div></div><div id="home_unplayed" class="home-track-list"></div></section>
-                    <section class="panel" data-home-section="manual_playlists"><div class="panel-header"><div class="panel-title">Your playlists</div></div><div id="home_playlists" class="home-track-list"></div></section>
-                    <section class="panel" data-home-section="smart_playlists"><div class="panel-header"><div class="panel-title">Smart collections</div><button class="btn btn-secondary btn-sm" type="button" id="home_new_smart_playlist">Create</button></div><div id="home_smart" class="home-track-list"></div></section>
+                    <section class="panel home-section" data-home-section="recently_played"><div class="panel-header"><div><div class="panel-title">Recently played</div><div class="home-section-count" data-home-count="recently_played"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="recently_played">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="recently_played">View all</button></div></div><div id="home_recent" class="home-track-list"></div></section>
+                    <section class="panel home-section" data-home-section="favorites"><div class="panel-header"><div><div class="panel-title">Favorites</div><div class="home-section-count" data-home-count="favorites"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="favorites">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="favorites">View all</button></div></div><div id="home_favorites" class="home-track-list"></div></section>
+                    <section class="panel home-section" data-home-section="recently_added"><div class="panel-header"><div><div class="panel-title">Recently added</div><div class="home-section-count" data-home-count="recently_added"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="recently_added">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="recently_added">View all</button></div></div><div id="home_added" class="home-track-list"></div></section>
+                    <section class="panel home-section" data-home-section="frequently_played"><div class="panel-header"><div><div class="panel-title">Frequently played</div><div class="home-section-count" data-home-count="frequently_played"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="frequently_played">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="frequently_played">View all</button></div></div><div id="home_frequent" class="home-track-list"></div></section>
+                    <section class="panel home-section" data-home-section="forgotten_favorites"><div class="panel-header"><div><div class="panel-title">Forgotten favorites</div><div class="home-section-count" data-home-count="forgotten_favorites"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="forgotten_favorites">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="forgotten_favorites">View all</button></div></div><div id="home_forgotten" class="home-track-list"></div></section>
+                    <section class="panel home-section" data-home-section="rarely_played"><div class="panel-header"><div><div class="panel-title">Rarely played</div><div class="home-section-count" data-home-count="rarely_played"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="rarely_played">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="rarely_played">View all</button></div></div><div id="home_rare" class="home-track-list"></div></section>
+                    <section class="panel home-section" data-home-section="unplayed_tracks"><div class="panel-header"><div><div class="panel-title">Unplayed tracks</div><div class="home-section-count" data-home-count="unplayed_tracks"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="unplayed_tracks">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="unplayed_tracks">View all</button></div></div><div id="home_unplayed" class="home-track-list"></div></section>
+                    <section class="panel home-section" data-home-section="manual_playlists"><div class="panel-header"><div><div class="panel-title">Your playlists</div><div class="home-section-count" data-home-count="manual_playlists"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-overview="manual_playlists">View all</button></div></div><div id="home_playlists" class="home-track-list"></div></section>
+                    <section class="panel home-section" data-home-section="smart_playlists"><div class="panel-header"><div><div class="panel-title">Smart collections</div><div class="home-section-count" data-home-count="smart_playlists"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-overview="smart_playlists">View all</button><button class="btn btn-secondary btn-sm" type="button" id="home_new_smart_playlist">Create</button></div></div><div id="home_smart" class="home-track-list"></div></section>
                 </div>
             </section>
 
@@ -98,7 +99,7 @@
             <section class="view" id="view_library" hidden>
                 <div class="panel panel-compact">
                     <div class="panel-header">
-                        <div class="panel-title" id="library_title">Songs</div>
+                        <div class="panel-title" id="library_title">Songs</div><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button>
                     </div>
 
                     <div class="selection-bar sticky-bar" id="selection_bar" hidden>
@@ -291,8 +292,8 @@
     <div class="modal-backdrop" id="home_preferences_backdrop" hidden></div>
     <div class="modal" id="home_preferences_modal" hidden role="dialog" aria-modal="true" aria-labelledby="home_preferences_title">
         <div class="modal-header"><div class="modal-title" id="home_preferences_title">Configure Home</div><button class="icon-btn" id="home_preferences_close" type="button" title="Close">x</button></div>
-        <div class="modal-body"><div class="confirm-text">Choose the sections shown on your Home page. This setting follows your account across devices.</div><div id="home_section_options" class="home-section-options"></div></div>
-        <div class="modal-footer"><button class="btn btn-secondary" id="home_preferences_cancel" type="button">Cancel</button><button class="btn btn-primary" id="home_preferences_save" type="button">Save Home</button></div>
+        <div class="modal-body"><div class="confirm-text">Choose and order Home sections. Edit collection rules here; changes are saved together when you select Save Home.</div><div id="home_section_options" class="home-section-options"></div></div>
+        <div class="modal-footer"><button class="btn btn-secondary" id="home_preferences_reset" type="button">Restore defaults</button><button class="btn btn-secondary" id="home_preferences_cancel" type="button">Cancel</button><button class="btn btn-primary" id="home_preferences_save" type="button">Save Home</button></div>
     </div>
 
     <!-- Modal: side-by-side manual playlist builder -->
@@ -509,8 +510,8 @@
         const $$ = (sel) => Array.from(document.querySelectorAll(sel));
         const HOME_SECTIONS = [
             ["recently_played", "Recently played"], ["favorites", "Favorites"], ["recently_added", "Recently added"],
-            ["frequently_played", "Frequently played"], ["forgotten_favorites", "Forgotten favorites"],
-            ["unplayed_tracks", "Unplayed tracks"], ["manual_playlists", "Your playlists"], ["smart_playlists", "Smart collections"],
+            ["manual_playlists", "Your playlists"], ["forgotten_favorites", "Forgotten favorites"], ["frequently_played", "Frequently played"],
+            ["rarely_played", "Rarely played"], ["unplayed_tracks", "Unplayed tracks"], ["smart_playlists", "Smart collections"],
         ];
 
         const state = {
@@ -520,6 +521,11 @@
             smartPlaylists: [],
             homeSections: HOME_SECTIONS.map(([id]) => id),
             homeRules: {},
+            homeDefaults: {},
+            homeDefaultSections: HOME_SECTIONS.map(([id]) => id),
+            homeDraft: null,
+            homeCollection: null,
+            homeRequest: 0,
             editingHomeSectionId: null,
             songs: [],
             stats: null,
@@ -772,7 +778,8 @@
             m.hidden = false;
             m.setAttribute("data-video", videoId);
             const isPlaylist = ctx && ctx.context === "playlist" && state.currentPlaylistData;
-            const canRemoveFromPlaylist = isPlaylist;
+            const canRemoveFromPlaylist = isPlaylist && state.currentPlaylistData.type !== "smart";
+            const homeContext = ctx?.context === "home";
             const favorite = isSongFavorite(videoId);
 
             m.innerHTML = `
@@ -780,11 +787,9 @@
                 <button class="menu-item" data-act="add_queue">Add to queue</button>
                 <button class="menu-item" data-act="add_playlist">Add to playlist</button>
                 <button class="menu-item" data-act="favorite">${favorite ? "Remove from favorites" : "Add to favorites"}</button>
-                <button class="menu-item" data-act="rename">Rename title</button>
-                <button class="menu-item" data-act="clean">Clean title</button>
-                <button class="menu-item" data-act="tags">Personal tags</button>
+                ${homeContext ? "" : `<button class="menu-item" data-act="rename">Rename title</button><button class="menu-item" data-act="clean">Clean title</button><button class="menu-item" data-act="tags">Personal tags</button>`}
                 ${canRemoveFromPlaylist ? `<button class="menu-item" data-act="rm_pl">Remove from this playlist</button>` : ``}
-                <button class="menu-item danger" data-act="del_song">Remove from library</button>
+                ${homeContext ? "" : `<button class="menu-item danger" data-act="del_song">Remove from library</button>`}
             `;
 
             m.querySelectorAll("button[data-act]").forEach(btn => {
@@ -1052,6 +1057,7 @@
         }
 
         function setView(view) {
+            if (view !== state.view) state.homeRequest++;
             state.view = view;
             $("#nav_home").classList.toggle("active", view === "home");
             $("#nav_library").classList.toggle("active", view === "library");
@@ -1076,7 +1082,7 @@
                 setText($("#view_status"), state.catalogReady ? `${state.songs.length} tracks in your library` : MusicShell.connectionPresentation(state.connectionPhase, false)[0]);
                 renderHome();
             } else if (view === "library") {
-                setText($("#view_title"), "Library");
+                setText($("#view_title"), state.homeCollection ? homeLabel(state.homeCollection.id) : "Library");
                 updateCommandStatus();
                 renderSongs();
             } else if (view === "playlists") {
@@ -1144,6 +1150,8 @@
             state.smartPlaylists = smartPlaylists;
             state.homeSections = preferences.home_sections || HOME_SECTIONS.map(([id]) => id);
             state.homeRules = preferences.home_rules || {};
+            state.homeDefaults = preferences.home_default_rules || {};
+            state.homeDefaultSections = preferences.home_default_sections || HOME_SECTIONS.map(([id]) => id);
             state.stats = stats;
             // Songs list comes from library so we can show title overrides consistently.
             state.songs = Object.entries(state.library.songs || {}).map(([video_id, s]) => ({
@@ -1185,7 +1193,15 @@
             renderQueue();
             renderRecent();
             if (state.view === "home") renderHome();
-            if (state.view === "library") renderSongs();
+            if (state.view === "library") {
+                const current = state.homeCollection;
+                if (current && state.homeRules[current.id]) {
+                    const rows = await getHomeCollection(current.id);
+                    if (generation !== refreshGeneration) return;
+                    if (state.homeCollection === current) current.ids = rows.map(row=>row.video_id);
+                }
+                renderSongs();
+            }
             if (state.view === "playlists") renderPlaylistsList();
             if (state.view === "stats") renderStats();
             updateCommandStatus();
@@ -1207,6 +1223,8 @@
                     state.currentPlaylistData = null;
                     state.selectedPlaylist = null;
                     state.stats = null;
+                    state.homeCollection = null;
+                    state.homeDraft = null;
                     state.playbackDeviceId = "";
                     state.playbackSessionInitialized = false;
                     clearQueue();
@@ -1266,59 +1284,109 @@
             `).join("") || `<div class="empty">Play songs to build stats.</div>`;
         }
 
+        function homeLabel(id) { return HOME_SECTIONS.find(([key]) => key === id)?.[1] || "Collection"; }
         function renderHome() {
+            if (!state.catalogReady) return;
             const context = state.library?.context || {};
-            setText($("#home_greeting"), `Welcome, ${context.username || "music fan"}`);
-            $$("[data-home-section]").forEach(section => { section.hidden = !state.homeSections.includes(section.dataset.homeSection); });
+            setText($("#home_greeting"), "Welcome, " + (context.username || "music fan"));
             const collections = state.stats?.home_collections || {};
-            const fromRules = rows => (rows || []).map(row => ({ id: row.video_id, song: state.library.songs[row.video_id] || {} }));
-            const renderRows = (rows, emptyText) => rows.map(({id, song}) => `
-                <button class="home-track" type="button" data-home-track="${escapeHtml(id)}">
-                    <span><strong>${escapeHtml(song.title_override || song.title || id)}</strong><small>${escapeHtml(song.artist || "")}</small></span><span class="home-play">Play</span>
-                </button>
-            `).join("") || `<div class="empty">${emptyText}</div>`;
-            $("#home_recent").innerHTML = renderRows(fromRules(collections.recently_played), "Your recently played tracks will appear here.");
-            $("#home_favorites").innerHTML = renderRows(fromRules(collections.favorites), "Favorite a track to keep it close.");
-            $("#home_added").innerHTML = renderRows(fromRules(collections.recently_added), "Newly imported music will show up here.");
-            $("#home_frequent").innerHTML = renderRows(fromRules(collections.frequently_played), "Play tracks to build your frequent list.");
-            $("#home_forgotten").innerHTML = renderRows(fromRules(collections.forgotten_favorites), "Favorites return here after some time away.");
-            $("#home_unplayed").innerHTML = renderRows(fromRules(collections.unplayed_tracks), "Every track has been played.");
-            const playlists = state.playlists || [];
-            $("#home_playlists").innerHTML = playlists.slice(0, 8).map(playlist => `
-                <button class="home-track" type="button" data-home-playlist="${escapeHtml(playlist.id)}" data-home-playlist-type="${escapeHtml(playlist.type)}">
-                    <span><strong>${escapeHtml(playlist.name)}</strong><small>${Number(playlist.count) || 0} tracks</small></span><span class="home-play">Open</span>
-                </button>
-            `).join("") || `<div class="empty">Create a playlist from your library.</div>`;
-            const smart = state.smartPlaylists || [];
-            $("#home_smart").innerHTML = smart.slice(0, 8).map(playlist => `
-                <button class="home-track" type="button" data-home-smart="${escapeHtml(playlist.id)}">
-                    <span><strong>${escapeHtml(playlist.name)}</strong><small>${Number(playlist.count) || 0} matching tracks</small></span><span class="home-play">Play</span>
-                </button>
-            `).join("") || `<div class="empty">Create a smart playlist from your library rules.</div>`;
+            const counts = state.stats?.home_collection_counts || {};
+            for (const section of $$("[data-home-section]")) {
+                const id = section.dataset.homeSection;
+                section.hidden = !state.homeSections.includes(id);
+                section.style.order = String(state.homeSections.indexOf(id));
+                const count = id === "manual_playlists" ? state.playlists.length : id === "smart_playlists" ? state.smartPlaylists.length : counts[id] ?? (collections[id] || []).length;
+                setText(section.querySelector("[data-home-count]"), count + (id.endsWith("playlists") ? " collections" : " tracks"));
+                const play = section.querySelector("[data-home-play-all]");
+                if (play) play.disabled = count === 0;
+            }
+            const renderRows = (id, emptyText) => (collections[id] || []).slice(0,8).filter(row => state.library.songs[row.video_id]).map(row => {
+                const vid = row.video_id, song = state.library.songs[vid];
+                const title = song.title_override || song.title || vid;
+                const fav = !!song.favorite;
+                return '<div class="home-song-row"><button type="button" class="home-song-main" data-home-track="'+escapeHtml(vid)+'" data-section="'+id+'" title="Play '+escapeHtml(title)+'">'+MusicShell.icon("play")+'<span><strong>'+escapeHtml(title)+'</strong><small>'+escapeHtml(song.artist || "")+'</small></span></button><span class="home-duration">'+fmtDuration(song.duration_seconds)+'</span><button class="icon-btn icon-btn-xs '+(fav?"active":"")+'" type="button" data-home-favorite="'+escapeHtml(vid)+'" aria-label="'+(fav?"Remove from favorites":"Add to favorites")+'">'+MusicShell.icon(fav?"heartFilled":"heart")+'</button><button class="icon-btn icon-btn-xs" type="button" data-action="more" data-home-more="'+escapeHtml(vid)+'" aria-label="Track actions">'+MusicShell.icon("more")+'</button></div>';
+            }).join("") || '<div class="empty">'+emptyText+'</div>';
+            for (const [section,target,empty] of [
+                ["recently_played","home_recent","Recently played music appears here."],
+                ["favorites","home_favorites","Favorite a track to keep it close."],
+                ["recently_added","home_added","New music appears here."],
+                ["frequently_played","home_frequent","Play tracks to build this collection."],
+                ["forgotten_favorites","home_forgotten","No favorites match the rediscovery rules."],
+                ["rarely_played","home_rare","No tracks match the rarely played rules."],
+                ["unplayed_tracks","home_unplayed","No tracks match the unplayed rules."]
+            ]) $("#"+target).innerHTML = renderRows(section,empty);
+            const playlistRows = (rows,smart) => rows.slice(0,8).map(pl => {
+                const type = smart ? "smart" : pl.type;
+                const attrs = ' data-home-playlist="'+escapeHtml(pl.id)+'" data-home-playlist-type="'+escapeHtml(type)+'"';
+                return '<div class="home-song-row home-collection-row"><button class="home-song-main" type="button"'+attrs+'>'+MusicShell.icon("list")+'<span><strong>'+escapeHtml(pl.name)+'</strong><small>'+escapeHtml(smart?"Smart playlist":type==="local"?"Manual playlist":"Imported playlist")+' · '+(Number(pl.count)||0)+' tracks</small></span></button><button type="button" class="icon-btn icon-btn-xs" data-home-play-playlist="'+escapeHtml(pl.id)+'" data-home-playlist-type="'+escapeHtml(type)+'" aria-label="Play '+escapeHtml(pl.name)+'">'+MusicShell.icon("play")+'</button></div>';
+            }).join("") || '<div class="empty">No collections yet.</div>';
+            $("#home_playlists").innerHTML = playlistRows(state.playlists,false);
+            $("#home_smart").innerHTML = playlistRows(state.smartPlaylists,true);
         }
 
+        function renderHomePreferencesDraft() {
+            const draft = state.homeDraft;
+            if (!draft) return;
+            $("#home_section_options").innerHTML = draft.order.map((id,index) =>
+                '<div class="home-section-option"><label><input type="checkbox" data-home-enabled="'+id+'" '+(draft.enabled.includes(id)?"checked":"")+'><span>'+escapeHtml(homeLabel(id))+'</span></label><div class="home-order-actions"><button class="icon-btn icon-btn-xs" type="button" data-home-move="'+id+'" data-direction="-1" aria-label="Move '+escapeHtml(homeLabel(id))+' up" '+(index===0?"disabled":"")+'>'+MusicShell.icon("up")+'</button><button class="icon-btn icon-btn-xs" type="button" data-home-move="'+id+'" data-direction="1" aria-label="Move '+escapeHtml(homeLabel(id))+' down" '+(index===draft.order.length-1?"disabled":"")+'>'+MusicShell.icon("down")+'</button>'+(draft.rules[id]?'<button class="btn btn-secondary btn-sm" type="button" data-home-rule="'+id+'">Edit rules</button>':'')+'</div></div>'
+            ).join("");
+        }
         function openHomePreferences() {
-            const selected = new Set(state.homeSections);
-            $("#home_section_options").innerHTML = HOME_SECTIONS.map(([id, label]) => `
-                <div class="home-section-option"><input type="checkbox" value="${id}" ${selected.has(id) ? "checked" : ""}><span>${escapeHtml(label)}</span>${state.homeRules[id] ? `<button class="btn btn-secondary btn-sm" type="button" data-home-rule="${id}">Edit rules</button>` : ""}</div>
-            `).join("");
+            state.homeDraft = MusicShell.homeDraft(state.homeSections,HOME_SECTIONS.map(([id])=>id),state.homeRules);
+            renderHomePreferencesDraft();
             $("#home_preferences_backdrop").hidden = false;
             $("#home_preferences_modal").hidden = false;
         }
-
         function closeHomePreferences() {
             $("#home_preferences_backdrop").hidden = true;
             $("#home_preferences_modal").hidden = true;
+            state.homeDraft = null;
+        }
+        async function saveHomePreferences() {
+            if (!state.homeDraft) return;
+            const button = $("#home_preferences_save");
+            if (button.disabled) return;
+            button.disabled = true;
+            try {
+                const result = await apiSend("/api/preferences", "PUT", MusicShell.homeDraftPayload(state.homeDraft));
+                state.homeSections = result.home_sections;
+                state.homeRules = result.home_rules || state.homeRules;
+                closeHomePreferences();
+                await refresh();
+                toast("Home preferences saved");
+            } finally { button.disabled = false; }
         }
 
-        async function saveHomePreferences() {
-            const sections = Array.from($("#home_section_options").querySelectorAll("input:checked"), input => input.value);
-            const result = await apiSend("/api/preferences", "PUT", { home_sections: sections, home_rules: state.homeRules });
-            state.homeSections = result.home_sections;
-            state.homeRules = result.home_rules || state.homeRules;
-            closeHomePreferences();
-            if (state.view === "home") renderHome();
-            toast("Home layout saved for your account");
+        async function getHomeCollection(id) {
+            if (!state.homeRules[id]) throw new Error("Collection rules are unavailable. Refresh your library.");
+            const rows = await apiSend("/api/library/query", "POST", state.homeRules[id]);
+            return (rows || []).filter(row => state.library?.songs?.[row.video_id]);
+        }
+        async function openHomeCollection(id,action,trackId=null) {
+            const request = ++state.homeRequest;
+            const rows = await getHomeCollection(id);
+            if(request !== state.homeRequest || state.view !== "home") return;
+            const ids = rows.map(row=>row.video_id);
+            if(action==="view") {
+                state.homeCollection = {id,ids};
+                $("#search").value=""; $("#song_filter").value="all"; state.filterMode="all";
+                state.lastClickedIndex=null; state.selectedSongs.clear();
+                setView("library");
+                return;
+            }
+            const playable = ids.filter(vid=>state.library?.songs?.[vid]?.health_status !== "missing_file");
+            const index = trackId===null ? 0 : playable.indexOf(trackId);
+            if (!playable.length || index<0) return toast("No matching playable tracks.");
+            setQueue(homeLabel(id),playable,index);
+        }
+        async function playHomePlaylist(type,id) {
+            const request = ++state.homeRequest;
+            const playlist = type==="smart" ? state.smartPlaylists.find(p=>p.id===id) : state.playlists.find(p=>p.id===id && p.type===type);
+            const data = type==="smart" ? await apiGet("/api/smart-playlists/"+encodeURIComponent(id)+"/tracks") : (await apiGet("/api/playlist/"+encodeURIComponent(type)+"/"+encodeURIComponent(id))).tracks;
+            if(request!==state.homeRequest || state.view!=="home") return;
+            const ids=(data||[]).map(row=>row.video_id).filter(vid=>state.library?.songs?.[vid] && state.library.songs[vid].health_status!=="missing_file");
+            if (!ids.length) return toast("No matching playable tracks.");
+            setQueue(playlist?.name || "Playlist",ids,0);
         }
 
         async function renderAccount() {
@@ -1802,12 +1870,12 @@
             const operator = document.createElement("select");
             operator.className = "select smart-rule-operator";
             operator.setAttribute("aria-label", "Comparison");
-            [["contains", "contains"], ["not_contains", "does not contain"], ["eq", "is"], ["neq", "is not"], ["gt", "greater than"], ["gte", "at least"], ["lt", "less than"], ["lte", "at most"]].forEach(([value, label]) => operator.add(new Option(label, value)));
+            [["contains", "contains"], ["not_contains", "does not contain"], ["eq", "is"], ["neq", "is not"], ["gt", "greater than"], ["gte", "at least"], ["lt", "less than"], ["lte", "at most"], ["older_than_days", "more than N days ago"]].forEach(([value, label]) => operator.add(new Option(label, value)));
             operator.value = rule.operator || "contains";
             const value = document.createElement("input");
             value.className = "input smart-rule-value";
             value.setAttribute("aria-label", "Rule value");
-            value.placeholder = "Value";
+            value.placeholder = rule.operator === "older_than_days" ? "Number of days" : "Value";
             value.value = rule.value == null ? "" : String(rule.value);
             if (rule.field === "favorite") value.placeholder = "true or false";
             const excludeLabel = document.createElement("label");
@@ -1826,6 +1894,7 @@
                 value.placeholder = field.value === "favorite" ? "true or false" : "Value";
                 operator.value = field.value === "favorite" ? "eq" : ["duration_seconds", "play_count", "skip_count"].includes(field.value) ? "gte" : "contains";
             });
+            operator.addEventListener("change", () => { value.placeholder = operator.value === "older_than_days" ? "Number of days" : field.value === "favorite" ? "true or false" : "Value"; });
             row.append(field, operator, value, excludeLabel, remove);
             parent.appendChild(row);
         }
@@ -1891,7 +1960,7 @@
             state.editingSmartPlaylistId = playlist?.id || null;
             const homeLabel = HOME_SECTIONS.find(([id]) => id === homeSectionId)?.[1];
             $("#smart_modal_title").textContent = homeSectionId ? `Edit ${homeLabel} rules` : playlist ? "Edit smart playlist" : "New smart playlist";
-            $("#smart_modal_save").textContent = homeSectionId ? "Save Home rules" : playlist ? "Save changes" : "Create smart playlist";
+            $("#smart_modal_save").textContent = homeSectionId ? "Apply to Home draft" : playlist ? "Save changes" : "Create smart playlist";
             $("#smart_name").value = homeSectionId ? homeLabel : playlist?.name || "";
             $("#smart_name").disabled = !!homeSectionId;
             $("#smart_sort").value = playlist?.rules?.sort?.field || "";
@@ -1921,9 +1990,13 @@
                     const field = row.querySelector(".smart-rule-field").value;
                     const operator = row.querySelector(".smart-rule-operator").value;
                     const raw = row.querySelector(".smart-rule-value").value.trim();
-                    if (!raw) throw new Error("Enter a value for each rule condition.");
+                    const dateField = ["added_at","last_played_at"].includes(field);
+                    if (!raw && !(dateField && ["eq","neq"].includes(operator))) throw new Error("Enter a value for each rule condition.");
                     let value = raw;
-                    if (["duration_seconds", "play_count", "skip_count"].includes(field)) {
+                    if (operator === "older_than_days") {
+                        value = Number(raw);
+                        if (!dateField || !Number.isInteger(value) || value < 1 || value > 36500) throw new Error("Relative dates require a date field and 1 to 36500 days.");
+                    } else if (["duration_seconds", "play_count", "skip_count"].includes(field)) {
                         value = Number(raw);
                         if (!Number.isFinite(value)) throw new Error("Numeric conditions need a valid number.");
                     } else if (field === "favorite") {
@@ -1942,14 +2015,15 @@
             if (sortField) ruleSet.sort = { field: sortField, direction: $("#smart_direction").value };
             const id = state.editingSmartPlaylistId;
             if (homeSectionId) {
-                const result = await apiSend("/api/preferences", "PUT", {
-                    home_sections: state.homeSections,
-                    home_rules: { [homeSectionId]: ruleSet },
-                });
-                state.homeRules = result.home_rules || state.homeRules;
+                if (!state.homeDraft) throw new Error("Open Home customization first.");
+                // Validate with the same server evaluator, without persisting any settings.
+                await apiSend("/api/library/query", "POST", ruleSet);
+                if (!state.homeDraft || state.editingHomeSectionId !== homeSectionId) return;
+                state.homeDraft.rules[homeSectionId] = ruleSet;
+                state.homeDraft.changes[homeSectionId] = ruleSet;
                 closeSmartPlaylistEditor();
-                await refresh();
-                toast("Home collection rules saved");
+                renderHomePreferencesDraft();
+                toast("Rule added to draft. Save Home to apply.");
                 return;
             }
             if (id) await apiSend(`/api/smart-playlists/${encodeURIComponent(id)}`, "PATCH", { name, rules: ruleSet });
@@ -1965,6 +2039,13 @@
             const search = $("#search").value.trim().toLowerCase();
             if (!state.catalogReady) return;
             let rows = state.songs || [];
+            if (state.homeCollection) {
+                const byId = new Map(rows.map(row=>[row.video_id,row]));
+                rows = state.homeCollection.ids.map(id=>byId.get(id)).filter(Boolean);
+            }
+            $("#clear_home_collection").hidden = !state.homeCollection;
+            $("#song_sort").disabled = !!state.homeCollection;
+            $("#song_sort").title = state.homeCollection ? "Collection uses its saved rule order; clear collection to change sorting." : "Sort";
             if (search) rows = rows.filter(t => [t.title, t.artist, t.album, t.genre, ...(t.tags || [])].some(value => String(value || "").toLowerCase().includes(search)));
 
             if (state.filterMode === "available") {
@@ -1982,13 +2063,13 @@
                 rows = rows.filter(t => (t.tags || []).some(value => String(value).toLowerCase() === tag));
             }
 
-            if (state.sortMode === "az") {
+            if (!state.homeCollection && state.sortMode === "az") {
                 rows = rows.slice().sort((a, b) => String(a.title || "").localeCompare(String(b.title || "")));
-            } else if (state.sortMode === "plays") {
+            } else if (!state.homeCollection && state.sortMode === "plays") {
                 rows = rows.slice().sort((a, b) => (b.play_count || 0) - (a.play_count || 0));
             }
 
-            setText($("#library_title"), `Songs (${rows.length})`);
+            setText($("#library_title"), state.homeCollection ? `${homeLabel(state.homeCollection.id)} (${rows.length})` : `Songs (${rows.length})`);
             state.visibleSongIds = rows.map(x => x.video_id);
             const visibleIds = new Set(state.visibleSongIds);
             for (const id of state.selectedSongs) if (!visibleIds.has(id)) state.selectedSongs.delete(id);
@@ -2390,49 +2471,58 @@
         $$("[data-icon]").forEach(element => MusicShell.setIcon(element, element.dataset.icon));
         const shellLayout = MusicShell.createLayout(document, window, layout => { state.inspectorHidden = !layout.queueVisible; });
         $("#nav_favorites").addEventListener("click", () => {
+            state.homeCollection = null;
             $("#search").value = ""; $("#song_filter").value = "favorites"; state.filterMode = "favorites"; state.lastClickedIndex = null;
             setView("library");
         });
         $("#connection_settings").addEventListener("click", () => { $("#connection_details").open = false; setView("account"); });
         $("#cmd_search_wrap").addEventListener("submit", event => {
             event.preventDefault();
-            if (state.view !== "library") { $("#song_filter").value = "all"; state.filterMode = "all"; }
+            if (state.view !== "library" || state.homeCollection) { $("#song_filter").value = "all"; state.filterMode = "all"; }
+            state.homeCollection = null;
             state.lastClickedIndex = null; setView("library");
         });
         $("#playlist_search").addEventListener("input", () => { if (state.currentPlaylistData) renderPlaylistTracks(state.currentPlaylistData); });
         $("#nav_home").addEventListener("click", () => setView("home"));
-        $("#nav_library").addEventListener("click", () => setView("library"));
+        $("#nav_library").addEventListener("click", () => { state.homeCollection = null; setView("library"); });
         $("#nav_playlists").addEventListener("click", () => setView("playlists"));
         $("#nav_stats").addEventListener("click", () => setView("stats"));
         $("#nav_account").addEventListener("click", () => setView("account"));
-        $("#home_open_library").addEventListener("click", () => setView("library"));
+        $("#home_open_library").addEventListener("click", () => { state.homeCollection=null; setView("library"); });
+        $("#clear_home_collection").addEventListener("click",()=>{state.homeCollection=null;setView("library");});
         $("#home_configure").addEventListener("click", openHomePreferences);
         $("#home_preferences_close").addEventListener("click", closeHomePreferences);
         $("#home_preferences_cancel").addEventListener("click", closeHomePreferences);
         $("#home_preferences_backdrop").addEventListener("click", closeHomePreferences);
+        $("#home_preferences_reset").addEventListener("click",()=>{
+            if (!state.homeDraft || !Object.keys(state.homeDefaults).length) return toast("Refresh to load default rules.");
+            state.homeDraft = MusicShell.resetHomeDraft(state.homeDraft,state.homeDefaultSections,state.homeDefaults);
+            renderHomePreferencesDraft();
+        });
+        $("#home_section_options").addEventListener("change",event=>{
+            const id=event.target.dataset.homeEnabled, draft=state.homeDraft;
+            if(!id||!draft)return;
+            draft.enabled=draft.enabled.filter(item=>item!==id);
+            if(event.target.checked)draft.enabled.push(id);
+        });
         $("#home_preferences_save").addEventListener("click", () => saveHomePreferences().catch(err => toast(err.message || err)));
         $("#home_new_smart_playlist").addEventListener("click", () => openSmartPlaylistEditor(null));
         $(".home-columns").addEventListener("click", event => {
-            const button = event.target.closest("button[data-home-track]");
-            if (button) {
-                const trackId = button.dataset.homeTrack;
-                setQueue("Home", [trackId], 0);
-                return;
-            }
-            const playlist = event.target.closest("button[data-home-playlist]");
-            if (playlist) {
+            const button = event.target.closest("button");
+            if (!button) return;
+            const d = button.dataset;
+            const fail = err=>toast(err.message || err);
+            if (d.homePlayAll) return openHomeCollection(d.homePlayAll,"play").catch(fail);
+            if (d.homeView) return openHomeCollection(d.homeView,"view").catch(fail);
+            if (d.homeTrack) return openHomeCollection(d.section,"play",d.homeTrack).catch(fail);
+            if (d.homeFavorite) return toggleSongFavorite(d.homeFavorite,!isSongFavorite(d.homeFavorite)).catch(fail);
+            if (d.homeMore) return openRowMenu(button,d.homeMore,{context:"home"});
+            if (d.homePlayPlaylist) return playHomePlaylist(d.homePlaylistType,d.homePlayPlaylist).catch(fail);
+            if (d.homePlaylist) {
                 setView("playlists");
-                selectPlaylist(playlist.dataset.homePlaylistType, playlist.dataset.homePlaylist).catch(err => toast(err));
-                return;
+                return selectPlaylist(d.homePlaylistType,d.homePlaylist).catch(fail);
             }
-            const smart = event.target.closest("button[data-home-smart]");
-            if (smart) {
-                const id = smart.dataset.homeSmart;
-                apiGet(`/api/smart-playlists/${encodeURIComponent(id)}/tracks`).then(rows => {
-                    const ids = (rows || []).map(row => row.video_id);
-                    setQueue(smart.querySelector("strong")?.textContent || "Smart playlist", ids, 0);
-                }).catch(err => toast(err));
-            }
+            if (d.homeOverview) setView("playlists");
         });
 
         $("#btn_refresh").addEventListener("click", () => refreshAndConnect().catch(err => toast(err.message || err)));
@@ -2728,11 +2818,15 @@
         $("#smart_modal_backdrop").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_save").addEventListener("click", () => saveSmartPlaylist().catch(err => toast(err.message || err)));
         $("#home_section_options").addEventListener("click", event => {
-            const button = event.target.closest("[data-home-rule]");
-            if (!button) return;
-            const sectionId = button.dataset.homeRule;
-            const section = HOME_SECTIONS.find(([id]) => id === sectionId);
-            openSmartPlaylistEditor({ name: section?.[1], rules: state.homeRules[sectionId] }, sectionId);
+            const button = event.target.closest("button");
+            if (!button || !state.homeDraft) return;
+            if (button.dataset.homeMove) {
+                MusicShell.moveHomeSection(state.homeDraft,button.dataset.homeMove,Number(button.dataset.direction));
+                renderHomePreferencesDraft();
+                return;
+            }
+            const sectionId=button.dataset.homeRule;
+            if (sectionId) openSmartPlaylistEditor({name:homeLabel(sectionId),rules:state.homeDraft.rules[sectionId]},sectionId);
         });
         $("#btn_build_playlist").addEventListener("click", () => openPlaylistBuilder().catch(err => toast(err.message || err)));
         $("#playlist_builder_close").addEventListener("click", closePlaylistBuilder);
@@ -2835,7 +2929,7 @@
             closeRowMenu();
         });
         window.addEventListener("keydown", (e) => {
-            if (e.key === "Escape") { closeRowMenu(); closeModal(); closeDeleteModal(); closeAddModal(); closeTagsModal(); closeSmartPlaylistEditor(); closeHomePreferences(); closePlaylistBuilder(); }
+            if (e.key === "Escape") { if (!$("#smart_modal").hidden) { closeSmartPlaylistEditor(); return; } closeRowMenu(); closeModal(); closeDeleteModal(); closeAddModal(); closeTagsModal(); closeHomePreferences(); closePlaylistBuilder(); }
         });
         window.addEventListener("pagehide", () => finishListeningEvent(false));
 
