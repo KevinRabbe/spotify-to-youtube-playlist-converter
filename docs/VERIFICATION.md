@@ -2,6 +2,12 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — M6 background offline-sync progress (2026-12-10)
+
+- Android: `JAVA_HOME=F:\android_studio\jbr; .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` passed with all 41 Gradle tasks executed. JUnit XML reports 33 JVM tests, 0 failures and 0 skips. New pure Kotlin tests cover notification percentage calculation, overflow-safe clamping, unknown transfer sizes, and notification update throttling.
+- The worker now updates its foreground notification from the existing transfer-byte callback, throttled to percentage or track changes. Compilation verifies the Android notification wiring; notification rendering and WorkManager callback behavior still need emulator/device observation. No Pixel was accessed.
+- The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk` and is ignored by Git.
+
 ## Latest verification — M8 collection scope and columns (2026-12-10)
 
 - Backend: full isolated suite passed 68 tests with one Windows symlink fixture skipped. A shared-library account sees the accessible collection and its source IDs; a private account sees neither.

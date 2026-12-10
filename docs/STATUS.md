@@ -268,3 +268,9 @@ Updated: 2026-12-10
 - It also changes the Frequently Played collection's saved rule through the nested rule editor, previews the result, saves Home, and verifies the user-scoped rule override through `/api/preferences`.
 - It also creates a nested smart playlist through the editor, previews and saves it, then reopens it, modifies a nested condition and verifies the saved rule tree through `/api/smart-playlists`.
 - This verifies browser/API workflow behavior, not human visual or audio quality acceptance. No Android source or physical device was changed.
+
+## M6 — Background offline-sync progress (2026-12-10)
+
+- The WorkManager foreground notification now changes from indeterminate setup to a byte-based percentage while an offline track transfers, with updates throttled to percentage changes rather than every file buffer. The user-facing text stays generic and does not expose track titles on the notification surface.
+- `OfflineSyncProgress` and its notification-update tracker are isolated pure Kotlin logic. JVM tests cover zero, partial, complete, overflow-scale, out-of-range and unknown-size progress, plus suppressing duplicate same-percent updates and forcing an update for a new track. `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` passed with 33 tests, 0 failures and 0 skips; the updated APK is ignored under `android/app/build/outputs/apk/debug/app-debug.apk`.
+- Android notification rendering and WorkManager callback behavior have not been exercised on an emulator or the Pixel. No physical device was accessed or updated.

@@ -20,6 +20,8 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class PlaylistSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    private val notificationId = 71
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val api = ServerApi(applicationContext)
         val accountId = api.savedAccountId()
@@ -33,7 +35,14 @@ class PlaylistSyncWorker(context: Context, parameters: WorkerParameters) : Corou
             store.saveSnapshot(accountId, snapshot)
             val listeningReport = api.syncListeningEvents(store.pendingEvents(accountId))
             store.removeAcceptedEvents(listeningReport.accepted)
-            val report = store.syncSelectedPlaylists(api, accountId, snapshot)
+            val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val progressTracker = OfflineSyncProgressTracker()
+            val report = store.syncSelectedPlaylists(api, accountId, snapshot) { title, done, total ->
+                val progress = OfflineSyncProgress.fromBytes(done, total)
+                if (progressTracker.shouldPublish(title, progress)) {
+                    notificationManager.notify(notificationId, notification(progress))
+                }
+            }
             snapshot.tracks.filter { store.localFile(accountId, it.id, it.contentSha256, it.byteSize) != null }
                 .forEach { runCatching { store.cacheArtwork(api, accountId, it) } }
             if (report.failures.isNotEmpty()) Result.retry() else Result.success()
@@ -45,20 +54,31 @@ class PlaylistSyncWorker(context: Context, parameters: WorkerParameters) : Corou
     }
 
     private fun foregroundInfo(): androidx.work.ForegroundInfo {
+        ensureNotificationChannel()
+        val progress = OfflineSyncProgress.fromBytes(0, 0)
+        val notification = notification(progress)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            androidx.work.ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else androidx.work.ForegroundInfo(notificationId, notification)
+    }
+
+    private fun notification(progress: OfflineSyncProgress): Notification {
+        val channelId = "offline_sync"
+        return Notification.Builder(applicationContext, channelId)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Syncing offline music")
+            .setContentText(progress.message)
+            .setProgress(100, progress.percent ?: 0, progress.percent == null)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun ensureNotificationChannel() {
         val channelId = "offline_sync"
         val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(NotificationChannel(channelId, "Offline music sync", NotificationManager.IMPORTANCE_LOW))
         }
-        val notification = Notification.Builder(applicationContext, channelId)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Syncing offline music")
-            .setContentText("Updating selected playlists and listening history")
-            .setOngoing(true)
-            .build()
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            androidx.work.ForegroundInfo(71, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else androidx.work.ForegroundInfo(71, notification)
     }
 }
 
