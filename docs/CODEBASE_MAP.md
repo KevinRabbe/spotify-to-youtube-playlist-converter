@@ -7,7 +7,7 @@ Navigation aid based on the `ui/website-shell` implementation (2026-12-10), inco
 | Area | Source | Relevant checks |
 | --- | --- | --- |
 | Server entry, HTTP routes, compatibility adapter | `main.py`; `_build_app`, `AuthService`, `CatalogService`, `UserLibraryService`, `StreamingService` | `tests/test_api_compat.py`, `tests/test_arch_foundation.py` |
-| Persistence, migration, catalog and media | `database.py`; initialization, import, state and media-hash operations | `tests/test_database_migrations.py`, `tests/test_accounts_and_access.py` |
+| Persistence, migration, catalog and media | `database.py`; initialization, import, state, SHA-256 media attribution, storage quotas and serialized import reservations | `tests/test_database_migrations.py`, `tests/test_accounts_and_access.py`, `tests/test_storage_management.py` |
 | Authentication and authorization | `security.py`, `database.py`, auth middleware in `main.py` | `tests/test_accounts_and_access.py` |
 | Runtime and storage configuration | `config.py`, `.env.example`, `start_music_library.cmd` | `tests/test_arch_foundation.py` |
 | Browser player | `templates/library.html` (inline JavaScript), `static/style.css` | backend/API checks plus browser automation |
@@ -31,6 +31,7 @@ Navigation aid based on the `ui/website-shell` implementation (2026-12-10), inco
 - `/auth/setup`, `/auth/login`, `/auth/logout`, `/auth/sessions`: account/session lifecycle.
 - `/api/users`, `/api/collections`, `/api/devices`, `/api/playback-sessions`: access and device management.
 - `/api/library`, `/api/library/import`, `/api/library/import-roots`, `/api/library/import-folders/{root_id}`: catalog and imports.
+- `/api/storage`, `/api/storage/limits`: per-account storage allowance and administrator storage management; backend quotas apply to both import routes above.
 - `/library/song/{video_id}`, `/library/artwork/{video_id}`: authorized media and song range requests.
 - `/api/local-playlists`, `/api/playlists`: playlist management.
 - `/api/listening-events`, `/api/stats`: listening history and statistics.

@@ -549,6 +549,31 @@ Preserve a distinct visual identity rather than recreating Spotify.
 - The application has coherent, practical workflows.
 - Core functionality remains reliable across desktop and mobile.
 
+## Approved M8/M9 addition — Server Storage Management
+
+**Objective:** Let the administrator manage total music storage and the additional physical storage contributed by each account, while showing each regular account only its own usage and allowance.
+
+### Storage accounting and controls
+
+- Configure an optional global managed-music limit and an optional per-account limit. A blank account limit means unlimited for that account; the global limit and physical disk capacity still apply.
+- Count account quota by unique physical audio files first contributed by that account. Reimporting an exact SHA-256 duplicate, importing bytes already stored by another account, adding playlist membership, or accessing shared music adds no account quota or physical music storage.
+- Keep exact-content SHA-256 deduplication. Do not add acoustic fingerprinting.
+- Show unique managed audio bytes, logical library bytes (unique content per account), bytes saved by deduplication, configured global remaining allowance, actual filesystem capacity/free space, and per-account attributed usage/quota/remaining allowance as distinct measures.
+- Put administration in the existing Server Settings panel. Regular accounts see only their own attributed usage and allowance and cannot inspect or edit other accounts' storage data.
+- Enforce account and global limits on the backend for browser uploads and configured-folder imports. Unlimited accounts remain subject to the global limit and physical disk capacity.
+- Serialize/reserve concurrent imports so unique content is charged once and concurrent additions cannot bypass limits. Failed/interrupted transfers must release reservations and remove uncommitted content. Lowering a limit never deletes existing music; it blocks further storage-increasing imports until allowance permits them.
+- Return a clear error naming the applicable account, global or filesystem limit.
+
+### Safe attribution migration
+
+- Persist the account that first contributed each new unique managed audio file.
+- Inspect available historical import evidence before assigning existing contributors. Never invent an owner when the original contributor is unknown; keep those bytes in global usage and expose/document their unattributed count and size.
+- Store global and per-account limits persistently in SQLite, preserve existing media and user data, and verify limits survive server restart.
+
+### Verification
+
+Use temporary databases, generated audio and disposable accounts. Cover global/account enforcement, unlimited accounts, cross-account exact duplicates, repeated imports and playlists, concurrent identical/different imports, reduced limits, failure cleanup, configured-folder imports, authorization/isolation, safe migration, persistence and rendered administrator workflows. Do not use the owner's live music library.
+
 ---
 
 # 5. Development operating procedure

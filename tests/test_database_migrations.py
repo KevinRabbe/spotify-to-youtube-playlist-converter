@@ -37,8 +37,8 @@ class DatabaseMigrationTests(unittest.TestCase):
             conn.execute("INSERT INTO smart_playlists(user_id, id, name, rules_json) VALUES ('u1', 'sp1', 'Saved', ?)", (rules,))
             conn.commit()
 
-        self.assertEqual(database.initialize(self.db_path), 8)
-        self.assertEqual(database.initialize(self.db_path), 8)
+        self.assertEqual(database.initialize(self.db_path), 9)
+        self.assertEqual(database.initialize(self.db_path), 9)
         with closing(sqlite3.connect(self.db_path)) as conn:
             row = conn.execute("SELECT name, rules_json, pinned FROM smart_playlists WHERE user_id='u1' AND id='sp1'").fetchone()
             self.assertEqual(row, ("Saved", rules, 0))
@@ -59,9 +59,29 @@ class DatabaseMigrationTests(unittest.TestCase):
             conn.execute("INSERT INTO user_track_state(user_id, track_id, favorite, play_count) VALUES ('u1', 't1', 1, 4)")
             conn.commit()
 
-        self.assertEqual(database.initialize(self.db_path), 8)
+        self.assertEqual(database.initialize(self.db_path), 9)
         with closing(sqlite3.connect(self.db_path)) as conn:
             self.assertEqual(conn.execute("SELECT favorite, play_count, original_filename FROM user_track_state WHERE user_id='u1' AND track_id='t1'").fetchone(), (1, 4, ""))
+
+    def test_v8_storage_migration_preserves_existing_media_without_inventing_attribution(self):
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            conn.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+            for version in range(1, 9):
+                for statement in database.MIGRATIONS[version]:
+                    conn.executescript(statement)
+                conn.execute("INSERT INTO schema_migrations(version, applied_at) VALUES (?, 'test')", (version,))
+                conn.execute(f"PRAGMA user_version = {version}")
+            conn.execute("INSERT INTO users(id, username, role, created_at) VALUES ('u1', 'owner', 'admin', 'test')")
+            conn.execute("INSERT INTO media_files(id,sha256,byte_size,storage_key,created_at) VALUES ('m1',? ,123,'legacy.mp3','test')", ("a" * 64,))
+            conn.commit()
+
+        self.assertEqual(database.initialize(self.db_path), 9)
+        self.assertEqual(database.initialize(self.db_path), 9)
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            row = conn.execute("SELECT sha256,byte_size,storage_key,contributed_by_user_id FROM media_files WHERE id='m1'").fetchone()
+            self.assertEqual(row, ("a" * 64, 123, "legacy.mp3", None))
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM server_settings").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM storage_import_reservations").fetchone()[0], 0)
 
     def test_legacy_import_preserves_stats_and_shares_identical_media(self):
         for name in ("one.m4a", "two.m4a"):

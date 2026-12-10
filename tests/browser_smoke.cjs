@@ -415,6 +415,13 @@ async function main() {
         assert.equal(adminSettings.title, "Settings");
         assert.equal(adminSettings.serverHidden, false, "administrators should see server settings");
         assert.equal(adminSettings.adminPanelHidden, false, "administrators should see account administration");
+        await cdp.evaluate(`(()=>{document.querySelector('#server_storage_global_limit').value='128';document.querySelector('[data-storage-user-limit]').value='64';document.querySelector('#server_storage_save').click()})()`);
+        await waitFor("administrator storage limits saved", async () => await cdp.evaluate("document.querySelector('#server_storage_status')?.textContent.includes('Storage limits saved') && document.querySelector('#server_storage_summary')?.textContent.includes('Managed music on server')"));
+        const adminStorage = await cdp.evaluate(`(()=>({summary:document.querySelector('#server_storage_summary').textContent,globalLimit:document.querySelector('#server_storage_global_limit').value,accountRows:document.querySelectorAll('#server_storage_accounts [data-storage-user-limit]').length,accountLimit:document.querySelector('[data-storage-user-limit]')?.value}))()`);
+        assert.match(adminStorage.summary,/deduplication/i);
+        assert.equal(adminStorage.globalLimit,"128");
+        assert.equal(adminStorage.accountRows,1);
+        assert.equal(adminStorage.accountLimit,"64");
         await cdp.evaluate("document.querySelector('#settings_tab_appearance').click()");
         await waitFor("Appearance settings tab", async () => await cdp.evaluate("!document.querySelector('#settings_panel_appearance').hidden"));
         await cdp.evaluate("(()=>{const select=document.querySelector('#settings_density');select.value='compact';select.dispatchEvent(new Event('change',{bubbles:true}))})()");
@@ -451,9 +458,11 @@ async function main() {
         await waitFor("regular account session", async () => await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelector('#nav_account')"));
         await cdp.evaluate("document.querySelector('#nav_account').click()");
         await waitFor("regular-user access settings", async () => await cdp.evaluate("!document.querySelector('#view_account').hidden && document.querySelector('#account_identity')?.textContent.includes('browser-reader') && document.querySelector('#account_devices')?.children.length>0 && document.querySelector('#settings_tab_server').hidden"));
-        const regularSettings = await cdp.evaluate(`(() => ({username:document.querySelector('#account_identity').textContent.trim(),serverHidden:document.querySelector('#settings_tab_server').hidden,adminPanelHidden:document.querySelector('#admin_accounts_panel').hidden}))()`);
+        const regularSettings = await cdp.evaluate(`(() => ({username:document.querySelector('#account_identity').textContent.trim(),serverHidden:document.querySelector('#settings_tab_server').hidden,adminPanelHidden:document.querySelector('#admin_accounts_panel').hidden,ownStorageVisible:!!document.querySelector('#account_storage_usage')?.textContent.trim(),adminStorageRows:document.querySelectorAll('#server_storage_accounts [data-storage-user-limit]').length}))()`);
         assert.equal(regularSettings.serverHidden, true, "regular users must not see admin server settings");
         assert.equal(regularSettings.adminPanelHidden, true, "regular users must not see account administration");
+        assert.equal(regularSettings.ownStorageVisible,true,"regular users should see their own storage allowance");
+        assert.equal(regularSettings.adminStorageRows,0,"regular sessions must not retain other accounts' quota details");
         await cdp.evaluate("document.querySelector('#nav_stats').click()");
         await waitFor("account-isolated empty listening history", async () => await cdp.evaluate("!document.querySelector('#view_stats').hidden && document.querySelector('#stat_activity_status')?.textContent.includes('No recorded listening events')"));
         const emptyReaderStats = await cdp.evaluate(`(() => ({plays:document.querySelector('#stat_total_plays').textContent.trim(),tracks:document.querySelectorAll('#stat_top_songs .stat-row').length,recent:document.querySelector('#stat_recent').textContent.trim()}))()`);

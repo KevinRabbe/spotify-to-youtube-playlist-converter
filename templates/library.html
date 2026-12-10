@@ -223,6 +223,10 @@
                         <section class="panel settings-panel" id="settings_panel_account" role="tabpanel" aria-labelledby="settings_tab_account" hidden>
                             <div class="panel-header"><div class="panel-title">Signed-in account</div></div>
                             <div id="account_identity" class="account-identity"></div>
+                            <section class="settings-subpanel" aria-labelledby="account_storage_title">
+                                <div class="panel-title" id="account_storage_title">Your storage allowance</div>
+                                <div id="account_storage_usage" class="account-list"></div>
+                            </section>
                             <button class="btn btn-secondary btn-sm" id="btn_logout" type="button">Sign out</button>
                             <section class="settings-subpanel" id="admin_accounts_panel" hidden>
                                 <div class="panel-header"><div class="panel-title">Manage accounts</div></div>
@@ -257,8 +261,17 @@
                         </section>
                         <section class="panel settings-panel" id="settings_panel_server" role="tabpanel" aria-labelledby="settings_tab_server" hidden>
                 <div class="panel-header"><div class="panel-title">Server status · administrator only</div></div>
-                <p class="stat-sub">Host paths and import folders are read-only here. Change server settings on the host. No credentials are shown here.</p>
+                <p class="stat-sub">Host paths and configured import folders are read-only here. Manage music storage limits below. No credentials are shown here.</p>
                             <div id="server_status" class="account-list"></div>
+                            <section class="settings-subpanel" aria-labelledby="server_storage_title">
+                                <div class="panel-header"><div><div class="panel-title" id="server_storage_title">Music storage limits</div><div class="stat-sub">Account quotas count unique music files first contributed by that account. Linking shared or identical files adds no quota use. Blank limits mean unlimited; the global limit and physical disk capacity still apply.</div></div></div>
+                                <div id="server_storage_summary" class="account-list"></div>
+                                <label>Global managed music limit (GiB; blank for unlimited)<input class="input" id="server_storage_global_limit" type="number" min="0" step="0.01" inputmode="decimal"></label>
+                                <div class="panel-header"><div class="panel-title">Per-account attributed storage</div></div>
+                                <div id="server_storage_accounts" class="account-list"></div>
+                                <button class="btn btn-primary btn-sm" id="server_storage_save" type="button">Save storage limits</button>
+                                <p id="server_storage_status" class="stat-sub" role="status"></p>
+                            </section>
                             <div class="panel-header"><div class="panel-title">Configured import folders</div></div>
                             <div id="server_import_roots" class="account-list"></div>
                             <div class="panel-header"><div><div class="panel-title">Library backups</div><div class="stat-sub">Includes library and playlist data, not audio files.</div></div></div>
@@ -1648,10 +1661,62 @@
             }
         }
 
+        const BYTES_PER_GIB = 1024 ** 3;
+        function limitInputGiB(bytes) { return bytes == null ? "" : (Number(bytes) / BYTES_PER_GIB).toFixed(3).replace(/0+$/, "").replace(/\.$/, ""); }
+        function parseLimitGiB(input, label) {
+            const raw = String(input.value || "").trim();
+            if (!raw) return null;
+            const gib = Number(raw);
+            if (!Number.isFinite(gib) || gib < 0 || gib > Number.MAX_SAFE_INTEGER / BYTES_PER_GIB) throw new Error(`${label} must be a non-negative GiB value or blank for unlimited.`);
+            return Math.round(gib * BYTES_PER_GIB);
+        }
+        function renderStorage(storage) {
+            const own = storage.account || {};
+            setText($("#account_storage_usage"), `Attributed physical music: ${fmtBytes(own.attributed_bytes)} · ${own.unlimited ? "Unlimited account allowance" : `${fmtBytes(own.remaining_bytes)} remaining of ${fmtBytes(own.limit_bytes)}`}. Identical files already stored and shared-library access use no additional account quota.`);
+            const server = storage.server;
+            if (!server) {
+                $("#server_storage_summary").innerHTML = "";
+                $("#server_storage_accounts").innerHTML = "";
+                $("#server_storage_global_limit").value = "";
+                return;
+            }
+            $("#server_storage_summary").innerHTML = [
+                ["Managed music on server (unique audio files)", fmtBytes(server.managed_music_bytes)],
+                ["Logical library size (unique per account)", fmtBytes(server.logical_library_bytes)],
+                ["Space saved by exact-content deduplication", fmtBytes(server.deduplication_saved_bytes)],
+                ["Global managed-music limit", server.global_limit_bytes == null ? "Unlimited" : fmtBytes(server.global_limit_bytes)],
+                ["Global allowance remaining", server.global_remaining_bytes == null ? "Unlimited" : fmtBytes(server.global_remaining_bytes)],
+                ["Filesystem capacity / available", `${fmtBytes(server.filesystem_total_bytes)} / ${fmtBytes(server.filesystem_free_bytes)} free`],
+                ["Existing files without reliable contributor attribution", `${fmtBytes(server.unattributed_bytes)} · ${server.unattributed_file_count} files`],
+            ].map(([label, value]) => `<div class="account-row"><div><strong>${escapeHtml(label)}</strong><small>${escapeHtml(value)}</small></div></div>`).join("");
+            $("#server_storage_global_limit").value = limitInputGiB(server.global_limit_bytes);
+            $("#server_storage_accounts").innerHTML = (storage.accounts || []).map(account => `
+                <div class="account-row"><div><strong>${escapeHtml(account.username)}</strong><small>${fmtBytes(account.attributed_bytes)} attributed · ${account.unlimited ? "Unlimited" : `${fmtBytes(account.remaining_bytes)} remaining of ${fmtBytes(account.limit_bytes)}`}</small></div>
+                <label class="storage-limit-field">Limit (GiB; blank = unlimited)<input class="input" type="number" min="0" step="0.01" inputmode="decimal" data-storage-user-limit="${escapeHtml(account.user_id)}" value="${escapeHtml(limitInputGiB(account.limit_bytes))}"></label></div>
+            `).join("") || `<div class="empty">No accounts found.</div>`;
+        }
+
+        async function saveServerStorageLimits() {
+            const status = $("#server_storage_status");
+            try {
+                const globalLimit = parseLimitGiB($("#server_storage_global_limit"), "Global limit");
+                const accountLimits = {};
+                document.querySelectorAll("[data-storage-user-limit]").forEach(input => {
+                    accountLimits[input.dataset.storageUserLimit] = parseLimitGiB(input, "Account limit");
+                });
+                const result = await apiSend("/api/storage/limits", "PUT", {global_limit_bytes: globalLimit, account_limits: accountLimits});
+                renderStorage(result);
+                setText(status, "Storage limits saved. Existing files are retained if a limit is below current usage; storage-increasing imports will be rejected until allowance is available.");
+            } catch (error) {
+                setText(status, `Could not save storage limits: ${error.message || error}`);
+            }
+        }
+
         async function renderAccount() {
             const context = state.library?.context || {};
             setText($("#account_identity"), `${context.username || context.user_id || "Account"} · ${context.role || "user"}`);
-            const [deviceResult, sessionResult, collectionResult] = await Promise.all([apiGet("/api/devices"), apiGet("/auth/sessions"), apiGet("/api/collections")]);
+            const [deviceResult, sessionResult, collectionResult, storageResult] = await Promise.all([apiGet("/api/devices"), apiGet("/auth/sessions"), apiGet("/api/collections"), apiGet("/api/storage")]);
+            renderStorage(storageResult);
             state.currentAuthSessionId = sessionResult.current_session_id || "";
             $("#account_devices").innerHTML = (deviceResult.devices || []).map(device => `
                 <div class="account-row"><div><strong>${escapeHtml(device.name)}</strong><small>${device.revoked_at ? "Revoked" : "Active"}${device.id === state.playbackDeviceId ? " · This browser" : ""}</small></div>
@@ -3009,6 +3074,7 @@
         $("#server_backup_create").addEventListener("click", () => createServerBackup().catch(err => toast(err.message || err)));
         $("#server_backup_refresh").addEventListener("click", () => loadServerBackups().catch(err => toast(err.message || err)));
         $("#server_backup_restore").addEventListener("click", () => restoreServerBackup().catch(err => toast(err.message || err)));
+        $("#server_storage_save").addEventListener("click", saveServerStorageLimits);
         $("#import_cancel").addEventListener("click",cancelMusicImport);
         $("#import_dismiss").addEventListener("click",()=>{if(!state.importBusy)$("#import_result").hidden=true;});
         $("#import_view_tracks").addEventListener("click",()=>{

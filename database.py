@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 
 MIGRATIONS = {
@@ -208,7 +208,78 @@ MIGRATIONS = {
     8: (
         "ALTER TABLE user_track_state ADD COLUMN original_filename TEXT NOT NULL DEFAULT '';",
     ),
+    9: (
+        "ALTER TABLE media_files ADD COLUMN contributed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;",
+        "CREATE TABLE IF NOT EXISTS server_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        "CREATE TABLE IF NOT EXISTS user_storage_limits (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, limit_bytes INTEGER CHECK(limit_bytes IS NULL OR limit_bytes >= 0));",
+        "CREATE TABLE IF NOT EXISTS storage_import_reservations (sha256 TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, byte_size INTEGER NOT NULL CHECK(byte_size > 0), created_at TEXT NOT NULL, owner_pid INTEGER NOT NULL DEFAULT 0);",
+        "CREATE INDEX IF NOT EXISTS idx_storage_reservations_user ON storage_import_reservations(user_id);",
+        "CREATE TABLE IF NOT EXISTS storage_import_locks (lock_name TEXT PRIMARY KEY, token TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL, owner_pid INTEGER NOT NULL DEFAULT 0);",
+    ),
 }
+
+
+class StorageLimitExceeded(Exception):
+    def __init__(self, limit: str, used_bytes: int, requested_bytes: int, limit_bytes: int):
+        super().__init__(limit)
+        self.limit = limit
+        self.used_bytes = used_bytes
+        self.requested_bytes = requested_bytes
+        self.limit_bytes = limit_bytes
+
+
+def _process_is_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if pid == os.getpid():
+        return True
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5  # Access denied means the process exists but is not queryable.
+        try:
+            exit_code = wintypes.DWORD()
+            return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))) and exit_code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def acquire_storage_import_lock(path: str | os.PathLike[str], user_id: str) -> str | None:
+    initialize(path)
+    token = uuid.uuid4().hex
+    with connection(path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        lock = conn.execute("SELECT owner_pid,created_at FROM storage_import_locks WHERE lock_name='imports'").fetchone()
+        if lock and (int(lock["owner_pid"]) <= 0 or not _process_is_alive(int(lock["owner_pid"]))):
+            conn.execute("DELETE FROM storage_import_locks WHERE lock_name='imports'")
+        try:
+            conn.execute("INSERT INTO storage_import_locks(lock_name,token,user_id,created_at,owner_pid) VALUES ('imports',?,?,?,?)",
+                         (token, user_id, str(time.time()), os.getpid()))
+        except sqlite3.IntegrityError:
+            return None
+    return token
+
+
+def release_storage_import_lock(path: str | os.PathLike[str], token: str) -> None:
+    initialize(path)
+    with connection(path) as conn:
+        conn.execute("DELETE FROM storage_import_locks WHERE lock_name='imports' AND token=?", (token,))
 
 
 def connect(path: str | os.PathLike[str]) -> sqlite3.Connection:
@@ -277,6 +348,153 @@ def get_media_by_sha256(path: str | os.PathLike[str], digest: str) -> dict[str, 
     return dict(row) if row else None
 
 
+def reserve_media_import(path: str | os.PathLike[str], user_id: str, digest: str, byte_size: int) -> str:
+    """Atomically reserve quota for one new SHA-256 blob; returns stored, wait, or reserved."""
+    initialize(path)
+    with connection(path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        stale = conn.execute("SELECT sha256,owner_pid,created_at FROM storage_import_reservations").fetchall()
+        for row in stale:
+            if int(row["owner_pid"]) <= 0 or not _process_is_alive(int(row["owner_pid"])):
+                conn.execute("DELETE FROM storage_import_reservations WHERE sha256=?", (row["sha256"],))
+        if conn.execute("SELECT 1 FROM media_files WHERE sha256=?", (digest,)).fetchone():
+            return "stored"
+        if conn.execute("SELECT 1 FROM storage_import_reservations WHERE sha256=?", (digest,)).fetchone():
+            return "wait"
+
+        global_row = conn.execute("SELECT value FROM server_settings WHERE key='global_storage_limit_bytes'").fetchone()
+        global_limit = int(global_row["value"]) if global_row else None
+        global_used = int(conn.execute("SELECT COALESCE(SUM(byte_size),0) FROM media_files").fetchone()[0])
+        global_reserved = int(conn.execute("SELECT COALESCE(SUM(byte_size),0) FROM storage_import_reservations").fetchone()[0])
+        if global_limit is not None and global_used + global_reserved + byte_size > global_limit:
+            raise StorageLimitExceeded("global_storage_limit_exceeded", global_used + global_reserved, byte_size, global_limit)
+
+        account_row = conn.execute("SELECT limit_bytes FROM user_storage_limits WHERE user_id=?", (user_id,)).fetchone()
+        account_limit = int(account_row["limit_bytes"]) if account_row and account_row["limit_bytes"] is not None else None
+        account_used = int(conn.execute(
+            "SELECT COALESCE(SUM(byte_size),0) FROM media_files WHERE contributed_by_user_id=?", (user_id,)
+        ).fetchone()[0])
+        account_reserved = int(conn.execute(
+            "SELECT COALESCE(SUM(byte_size),0) FROM storage_import_reservations WHERE user_id=?", (user_id,)
+        ).fetchone()[0])
+        if account_limit is not None and account_used + account_reserved + byte_size > account_limit:
+            raise StorageLimitExceeded("account_storage_limit_exceeded", account_used + account_reserved, byte_size, account_limit)
+
+        conn.execute(
+            "INSERT INTO storage_import_reservations(sha256,user_id,byte_size,created_at,owner_pid) VALUES (?,?,?,?,?)",
+            (digest, user_id, int(byte_size), str(time.time()), os.getpid()),
+        )
+    return "reserved"
+
+
+def release_storage_reservations(path: str | os.PathLike[str], digests: set[str] | list[str] | tuple[str, ...]) -> None:
+    if not digests:
+        return
+    initialize(path)
+    with connection(path) as conn:
+        conn.executemany("DELETE FROM storage_import_reservations WHERE sha256=?", [(str(digest),) for digest in digests])
+
+
+def update_storage_limits(
+    path: str | os.PathLike[str], global_limit_bytes: int | None, account_limits: dict[str, int | None] | None = None
+) -> None:
+    initialize(path)
+    with connection(path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if global_limit_bytes is None:
+            conn.execute("DELETE FROM server_settings WHERE key='global_storage_limit_bytes'")
+        else:
+            conn.execute(
+                "INSERT INTO server_settings(key,value) VALUES ('global_storage_limit_bytes',?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(int(global_limit_bytes)),)
+            )
+        for user_id, limit_bytes in (account_limits or {}).items():
+            if not conn.execute("SELECT 1 FROM users WHERE id=?", (str(user_id),)).fetchone():
+                raise ValueError("unknown_account")
+            conn.execute(
+                "INSERT INTO user_storage_limits(user_id,limit_bytes) VALUES (?,?) "
+                "ON CONFLICT(user_id) DO UPDATE SET limit_bytes=excluded.limit_bytes",
+                (str(user_id), None if limit_bytes is None else int(limit_bytes)),
+            )
+
+
+def storage_snapshot(
+    path: str | os.PathLike[str], media_root: str | os.PathLike[str], requester_id: str, is_admin: bool
+) -> dict[str, Any]:
+    """Return clearly separated managed-blob, logical-library, quota and filesystem metrics."""
+    initialize(path)
+    import shutil
+
+    disk = shutil.disk_usage(str(media_root))
+    with connection(path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        stale = conn.execute("SELECT sha256,owner_pid,created_at FROM storage_import_reservations").fetchall()
+        for row in stale:
+            if int(row["owner_pid"]) <= 0 or not _process_is_alive(int(row["owner_pid"])):
+                conn.execute("DELETE FROM storage_import_reservations WHERE sha256=?", (row["sha256"],))
+        lock = conn.execute("SELECT owner_pid,created_at FROM storage_import_locks WHERE lock_name='imports'").fetchone()
+        if lock and (int(lock["owner_pid"]) <= 0 or not _process_is_alive(int(lock["owner_pid"]))):
+            conn.execute("DELETE FROM storage_import_locks WHERE lock_name='imports'")
+        managed = int(conn.execute("SELECT COALESCE(SUM(byte_size),0) FROM media_files").fetchone()[0])
+        reserved = int(conn.execute("SELECT COALESCE(SUM(byte_size),0) FROM storage_import_reservations").fetchone()[0])
+        global_row = conn.execute("SELECT value FROM server_settings WHERE key='global_storage_limit_bytes'").fetchone()
+        global_limit = int(global_row["value"]) if global_row else None
+        logical = int(conn.execute(
+            "SELECT COALESCE(SUM(size_bytes),0) FROM ("
+            "SELECT library_items.user_id, media_files.id, MAX(media_files.byte_size) AS size_bytes "
+            "FROM library_items JOIN tracks ON tracks.id=library_items.track_id "
+            "JOIN media_files ON media_files.id=tracks.media_file_id "
+            "GROUP BY library_items.user_id, media_files.id)"
+        ).fetchone()[0])
+        unattributed = conn.execute(
+            "SELECT COUNT(*) AS file_count, COALESCE(SUM(byte_size),0) AS bytes FROM media_files WHERE contributed_by_user_id IS NULL"
+        ).fetchone()
+        accounts = conn.execute(
+            "SELECT users.id,users.username,users.role,"
+            "COALESCE(SUM(media_files.byte_size),0) AS attributed_bytes, user_storage_limits.limit_bytes,"
+            "COALESCE((SELECT SUM(byte_size) FROM storage_import_reservations WHERE user_id=users.id),0) AS reserved_bytes "
+            "FROM users LEFT JOIN media_files ON media_files.contributed_by_user_id=users.id "
+            "LEFT JOIN user_storage_limits ON user_storage_limits.user_id=users.id "
+            "GROUP BY users.id ORDER BY users.username COLLATE NOCASE"
+        ).fetchall()
+        account = next((row for row in accounts if row["id"] == requester_id), None)
+        own_used = int(account["attributed_bytes"] + account["reserved_bytes"]) if account else 0
+        own_limit = int(account["limit_bytes"]) if account and account["limit_bytes"] is not None else None
+        response: dict[str, Any] = {
+            "account": {
+                "user_id": requester_id,
+                "attributed_bytes": own_used,
+                "limit_bytes": own_limit,
+                "remaining_bytes": None if own_limit is None else max(0, own_limit - own_used),
+                "unlimited": own_limit is None,
+            }
+        }
+        if is_admin:
+            response["server"] = {
+                "managed_music_bytes": managed,
+                "logical_library_bytes": logical,
+                "deduplication_saved_bytes": max(0, logical - managed),
+                "global_limit_bytes": global_limit,
+                "global_remaining_bytes": None if global_limit is None else max(0, global_limit - managed - reserved),
+                "reserved_import_bytes": reserved,
+                "filesystem_total_bytes": int(disk.total),
+                "filesystem_free_bytes": int(disk.free),
+                "unattributed_file_count": int(unattributed["file_count"]),
+                "unattributed_bytes": int(unattributed["bytes"]),
+            }
+            response["accounts"] = [
+                {
+                    "user_id": row["id"], "username": row["username"], "role": row["role"],
+                    "attributed_bytes": int(row["attributed_bytes"] + row["reserved_bytes"]),
+                    "limit_bytes": int(row["limit_bytes"]) if row["limit_bytes"] is not None else None,
+                    "remaining_bytes": None if row["limit_bytes"] is None else max(0, int(row["limit_bytes"]) - int(row["attributed_bytes"]) - int(row["reserved_bytes"])),
+                    "unlimited": row["limit_bytes"] is None,
+                }
+                for row in accounts
+            ]
+        return response
+
+
 def user_track_original_filenames(path: str | os.PathLike[str], user_id: str) -> dict[str, str]:
     """Return original import names for one user's library, keyed by legacy track ID."""
     initialize(path)
@@ -325,6 +543,7 @@ def save_state(
     media_root: str | os.PathLike[str],
     default_user_id: str,
     changed_by: str | None = None,
+    contributed_media_hashes: set[str] | None = None,
 ) -> None:
     """Persist the compatibility state and its normalized SQLite projection atomically."""
     initialize(path)
@@ -433,10 +652,11 @@ def save_state(
                     media_ids_by_hash[digest] = media_file_id
                     storage_keys_by_hash[digest] = filename
                     conn.execute(
-                        "INSERT INTO media_files(id, sha256, byte_size, storage_key, mtime_ns, created_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+                        "INSERT INTO media_files(id, sha256, byte_size, storage_key, mtime_ns, created_at, contributed_by_user_id) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
                         "byte_size=excluded.byte_size, storage_key=excluded.storage_key, mtime_ns=excluded.mtime_ns",
-                        (media_file_id, digest, size, filename, mtime_ns, now),
+                        (media_file_id, digest, size, filename, mtime_ns, now,
+                         changed_by if changed_by and digest in (contributed_media_hashes or set()) else None),
                     )
                 else:
                     canonical_key = storage_keys_by_hash[digest]

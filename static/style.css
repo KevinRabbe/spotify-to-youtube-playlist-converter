@@ -776,6 +776,8 @@ input[type="search"]:focus, input[type="url"]:focus, input[type="text"]:focus {
 .account-form { display: grid; gap: 0.65rem; margin-bottom: 1rem; }
 .account-form label { display: grid; gap: 0.35rem; color: var(--text-secondary); font-size: 0.9rem; }
 .account-form input { width: 100%; padding: 0.65rem 0.75rem; border: 1px solid var(--panel-border); border-radius: var(--radius-sm); color: var(--text-primary); background: var(--bg2); }
+.storage-limit-field { display: grid; gap: 0.35rem; min-width: min(250px, 42%); color: var(--text-secondary); font-size: 0.82rem; }
+.storage-limit-field input, #server_storage_global_limit { width: 100%; padding: 0.65rem 0.75rem; border: 1px solid var(--panel-border); border-radius: var(--radius-sm); color: var(--text-primary); background: var(--bg2); }
 .home-welcome { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; padding: 1.4rem; }
 .home-welcome .panel-title { font-size: 1.25rem; }
 .home-subtitle { margin-top: 0.35rem; color: var(--text-secondary); }

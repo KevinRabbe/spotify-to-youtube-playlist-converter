@@ -1,5 +1,6 @@
 import glob
 import base64
+import asyncio
 import hashlib
 import json
 import mimetypes
@@ -1011,40 +1012,50 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
     if not files:
         raise HTTPException(status_code=400, detail={"code": "import_files_required", "message": "Choose one or more audio files."})
     allowed_extensions = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".aiff", ".aif", ".wma"}
-    state = database.load_state(_database_path())
-    if state is None:
-        load_library()
-        state = database.load_state(_database_path()) or {}
-    catalog = state.setdefault("catalog", {}).setdefault("songs", {})
-    users = state.setdefault("users", {})
-    user = users.setdefault(user_id, {"username": "owner" if user_id == DEFAULT_USER_ID else user_id, "role": "admin" if user_id == DEFAULT_USER_ID else "user", "playlists": {}, "local_playlists": {}})
-    libraries = state.setdefault("user_libraries", {})
-    membership = set(str(value) for value in libraries.get(user_id, []))
-    user_states = state.setdefault("user_track_states", {}).setdefault(user_id, {})
-    imported = []
-    imported_count = 0
-    skipped_duplicates = 0
-    skipped_filename_conflicts = 0
-    added_to_collection = 0
-    imported_hashes: set[str] = set()
-    original_names = database.user_track_original_filenames(_database_path(), user_id)
-    all_collection_memberships = state.get("user_collection_memberships")
-    if not isinstance(all_collection_memberships, dict):
-        all_collection_memberships = {}
-        state["user_collection_memberships"] = all_collection_memberships
-    collection_memberships = all_collection_memberships.get(user_id)
-    if not isinstance(collection_memberships, dict):
-        collection_memberships = {}
-        all_collection_memberships[user_id] = collection_memberships
-    target_source_ids = set(database.collection_track_sources(_database_path(), user_id).get(target_collection_id, []))
-    imported_filename_keys = {
-        _import_filename_key(original_names.get(track_id) or str(catalog.get(track_id, {}).get("filename") or ""))
-        for track_id in target_source_ids
-        if isinstance(catalog.get(track_id), dict)
-    }
-    total_bytes = 0
     temp_paths = []
     uncommitted_media_paths: set[str] = set()
+    reserved_storage_hashes: set[str] = set()
+    import_lock_token = None
+    while import_lock_token is None:
+        import_lock_token = database.acquire_storage_import_lock(_database_path(), user_id)
+        if import_lock_token is None:
+            await asyncio.sleep(0.05)
+    try:
+        state = database.load_state(_database_path())
+        if state is None:
+            load_library()
+            state = database.load_state(_database_path()) or {}
+        catalog = state.setdefault("catalog", {}).setdefault("songs", {})
+        users = state.setdefault("users", {})
+        user = users.setdefault(user_id, {"username": "owner" if user_id == DEFAULT_USER_ID else user_id, "role": "admin" if user_id == DEFAULT_USER_ID else "user", "playlists": {}, "local_playlists": {}})
+        libraries = state.setdefault("user_libraries", {})
+        membership = set(str(value) for value in libraries.get(user_id, []))
+        user_states = state.setdefault("user_track_states", {}).setdefault(user_id, {})
+        imported = []
+        imported_count = 0
+        skipped_duplicates = 0
+        skipped_filename_conflicts = 0
+        added_to_collection = 0
+        imported_hashes: set[str] = set()
+        original_names = database.user_track_original_filenames(_database_path(), user_id)
+        all_collection_memberships = state.get("user_collection_memberships")
+        if not isinstance(all_collection_memberships, dict):
+            all_collection_memberships = {}
+            state["user_collection_memberships"] = all_collection_memberships
+        collection_memberships = all_collection_memberships.get(user_id)
+        if not isinstance(collection_memberships, dict):
+            collection_memberships = {}
+            all_collection_memberships[user_id] = collection_memberships
+        target_source_ids = set(database.collection_track_sources(_database_path(), user_id).get(target_collection_id, []))
+        imported_filename_keys = {
+            _import_filename_key(original_names.get(track_id) or str(catalog.get(track_id, {}).get("filename") or ""))
+            for track_id in target_source_ids
+            if isinstance(catalog.get(track_id), dict)
+        }
+        total_bytes = 0
+    except Exception:
+        database.release_storage_import_lock(_database_path(), import_lock_token)
+        raise
     try:
         for upload in files:
             original_name = os.path.basename((upload.filename or "audio").replace("\\", "/"))
@@ -1065,9 +1076,27 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
                     total_bytes += len(chunk)
                     if size > 250 * 1024 * 1024 or total_bytes > 1_000 * 1024 * 1024:
                         raise HTTPException(status_code=413, detail={"code": "import_too_large", "message": "Each file is limited to 250 MB and each import to 1 GB."})
+                    if len(chunk) > shutil.disk_usage(SONGS_DIR).free:
+                        raise HTTPException(status_code=507, detail={"code": "filesystem_storage_full", "message": "The server's music storage volume does not have enough free space to stage this import."})
                     digest.update(chunk)
                     destination.write(chunk)
             digest_hex = digest.hexdigest()
+            if digest_hex not in imported_hashes:
+                try:
+                    reservation = database.reserve_media_import(_database_path(), user_id, digest_hex, size)
+                    if reservation == "wait":
+                        deadline = time.monotonic() + 7200
+                        while reservation == "wait" and time.monotonic() < deadline:
+                            await asyncio.sleep(0.1)
+                            reservation = database.reserve_media_import(_database_path(), user_id, digest_hex, size)
+                        if reservation == "wait":
+                            raise HTTPException(status_code=409, detail={"code": "storage_import_in_progress", "message": "An identical file import is still in progress. Please retry after it finishes."})
+                    if reservation == "reserved":
+                        reserved_storage_hashes.add(digest_hex)
+                except database.StorageLimitExceeded as exc:
+                    message = "The global server music storage limit would be exceeded." if exc.limit == "global_storage_limit_exceeded" else "Your account's additional storage allowance would be exceeded."
+                    raise HTTPException(status_code=413, detail={"code": exc.limit, "message": message,
+                        "used_bytes": exc.used_bytes, "requested_bytes": exc.requested_bytes, "limit_bytes": exc.limit_bytes}) from exc
             existing_media = database.get_media_by_sha256(_database_path(), digest_hex)
             if digest_hex in imported_hashes:
                 os.remove(temp_path)
@@ -1177,9 +1206,12 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
             imported_count += 1
         libraries[user_id] = sorted(membership)
         state["version"] = LIBRARY_SCHEMA_VERSION
-        database.save_state(_database_path(), state, SONGS_DIR, DEFAULT_USER_ID, changed_by=user_id)
+        database.save_state(_database_path(), state, SONGS_DIR, DEFAULT_USER_ID, changed_by=user_id,
+                            contributed_media_hashes=reserved_storage_hashes)
         uncommitted_media_paths.clear()
     finally:
+        database.release_storage_reservations(_database_path(), reserved_storage_hashes)
+        database.release_storage_import_lock(_database_path(), import_lock_token)
         for temp_path in temp_paths:
             try:
                 os.remove(temp_path)
@@ -1318,6 +1350,47 @@ def api_system_info(request: Request):
             "enforce_https_in_remote": config.ENFORCE_HTTPS_IN_REMOTE,
         },
     })
+
+
+@app.get("/api/storage")
+def api_storage_usage(request: Request):
+    user_id = _effective_user_id(request)
+    is_admin = getattr(request.state, "role", "") == "admin"
+    return JSONResponse(database.storage_snapshot(_database_path(), SONGS_DIR, user_id, is_admin))
+
+
+@app.put("/api/storage/limits")
+async def api_storage_limits_update(request: Request):
+    _require_admin(request)
+    payload = await request.json()
+    if not isinstance(payload, dict) or "global_limit_bytes" not in payload:
+        raise HTTPException(status_code=400, detail={"code": "invalid_storage_limits", "message": "Provide the global storage limit in bytes or null for unlimited."})
+
+    def parse_limit(value, field):
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 9_223_372_036_854_775_807:
+            raise HTTPException(status_code=400, detail={"code": "invalid_storage_limits", "message": f"{field} must be a non-negative integer byte count or null for unlimited."})
+        return value
+
+    global_limit = parse_limit(payload.get("global_limit_bytes"), "global_limit_bytes")
+    raw_accounts = payload.get("account_limits", {})
+    if not isinstance(raw_accounts, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_storage_limits", "message": "account_limits must be an object keyed by account ID."})
+    account_limits = {str(user_id): parse_limit(limit, f"account_limits.{user_id}") for user_id, limit in raw_accounts.items()}
+    lock_token = None
+    while lock_token is None:
+        lock_token = database.acquire_storage_import_lock(_database_path(), _effective_user_id(request))
+        if lock_token is None:
+            await asyncio.sleep(0.05)
+    try:
+        try:
+            database.update_storage_limits(_database_path(), global_limit, account_limits)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail={"code": "storage_account_not_found", "message": "A storage limit references an unknown account."}) from exc
+        return JSONResponse(database.storage_snapshot(_database_path(), SONGS_DIR, _effective_user_id(request), True))
+    finally:
+        database.release_storage_import_lock(_database_path(), lock_token)
 
 
 @app.get("/api/contract-version")
