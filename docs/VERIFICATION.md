@@ -245,6 +245,15 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Server playlist contract | Pass | `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -p test_playlist_builder.py -v` — 1 isolated API test passed, covering playlist creation/add/reorder/remove/preview behavior. |
 | Android UI acceptance | Pending | No emulator image/AVD is installed; no physical phone was accessed or updated. Playlist preview is not offered in this editor. |
 
+## 2026-12-10 — Android Now Playing and queue workspace
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Playback view | Implemented | Dock track information opens an expanded screen bound to the existing Media3 controller. It reports actual track/source/playback state, supports seeking when duration is known, exposes transport and favorite actions, and cycles repeat off/all/one. |
+| Queue operations | Pass | Queue lists the live Media3 timeline and remaining known duration; play, remove, upcoming reorder, and confirmed clear-upcoming actions operate on the queue. A pure JVM policy test rejects moving the active item or moving an upcoming item across it. Timeline changes redraw the queue. |
+| Android build/JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 46 tests, 0 failures, 0 errors, 0 skipped. The APK at `android/app/build/outputs/apk/debug/app-debug.apk` is ignored. |
+| Emulator / physical acceptance | Pending | The SDK has no installed emulator system image/AVD, and the Pixel was not accessed or updated. The existing Android 17 lock-screen media-controls issue remains unresolved and unverified by this source-only change. |
+
 ## 2026-12-10 — Android Library browse modes
 
 | Area | Result | Evidence |

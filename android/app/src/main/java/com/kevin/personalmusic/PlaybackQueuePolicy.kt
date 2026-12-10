@@ -7,4 +7,8 @@ internal object PlaybackQueuePolicy {
         if (!playNext) return count
         return (currentIndex + 1).coerceIn(0, count)
     }
+
+    fun canMoveUpcoming(fromIndex: Int, toIndex: Int, currentIndex: Int, itemCount: Int): Boolean =
+        fromIndex > currentIndex && toIndex > currentIndex &&
+            fromIndex in 0 until itemCount && toIndex in 0 until itemCount
 }

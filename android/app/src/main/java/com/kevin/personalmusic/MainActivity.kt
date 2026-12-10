@@ -59,6 +59,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var dockTrack: TextView
     private lateinit var dockArtist: TextView
     private lateinit var dockTime: TextView
+    private lateinit var nowPlayingTitle: TextView
+    private lateinit var nowPlayingArtist: TextView
+    private lateinit var nowPlayingState: TextView
+    private lateinit var nowPlayingSeek: SeekBar
+    private lateinit var nowPlayingTime: TextView
+    private lateinit var nowPlayingRepeat: TextView
     private lateinit var playlistEditorContent: LinearLayout
     private lateinit var playlistEditorSearch: EditText
     private lateinit var playlistEditorAddButton: TextView
@@ -272,9 +278,17 @@ class MainActivity : ComponentActivity() {
             }
         }
         val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        dockTrack = AndroidUi.label(this, "Nothing playing", 14f, bold = true)
+        dockTrack = AndroidUi.label(this, "Nothing playing", 14f, bold = true).apply {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { if (controller?.currentMediaItem != null) showDestination("now_playing") }
+        }
         nowPlaying = dockTrack
-        dockArtist = AndroidUi.label(this, "Choose a track to start listening", 12f, AndroidUi.SECONDARY_TEXT)
+        dockArtist = AndroidUi.label(this, "Choose a track to start listening", 12f, AndroidUi.SECONDARY_TEXT).apply {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { if (controller?.currentMediaItem != null) showDestination("now_playing") }
+        }
         info.addView(dockTrack)
         info.addView(dockArtist)
         dock.addView(info)
@@ -321,6 +335,8 @@ class MainActivity : ComponentActivity() {
             "library" -> "Library"
             "playlists" -> "Playlists"
             "downloads" -> "Downloads"
+            "now_playing" -> "Now Playing"
+            "queue" -> "Queue"
             "statistics" -> "Statistics"
             "customize_home" -> "Customize Home"
             "home_collection" -> homeCollectionTitle
@@ -350,6 +366,8 @@ class MainActivity : ComponentActivity() {
             "library" -> renderLibrary(body)
             "playlists" -> renderPlaylists(body)
             "downloads" -> renderDownloads(body)
+            "now_playing" -> renderNowPlaying(body)
+            "queue" -> renderQueue(body)
             "statistics" -> renderStatistics(body)
             "customize_home" -> renderHomeCustomization(body)
             "home_collection" -> renderHomeCollection(body)
@@ -1435,13 +1453,155 @@ class MainActivity : ComponentActivity() {
     private fun showQueue() {
         val player = controller ?: run { status.text = "The playback service is still connecting."; return }
         if (player.mediaItemCount == 0) { status.text = "The queue is empty."; return }
-        val labels = (0 until player.mediaItemCount).map { index ->
+        showDestination("queue")
+    }
+
+    private fun renderNowPlaying(body: LinearLayout) {
+        val player = controller
+        val item = player?.currentMediaItem
+        if (player == null || item == null) {
+            body.addView(emptyState("Nothing is playing", "Choose a track from Home, Library or Playlists to open full playback controls."))
+            body.addView(AndroidUi.action(this, "Browse Library", primary = true) { showDestination("library") })
+            return
+        }
+        val track = tracks.firstOrNull { it.id == item.mediaId }
+        val card = AndroidUi.card(this, AndroidUi.CURRENT)
+        nowPlayingTitle = AndroidUi.label(this, item.mediaMetadata.title?.toString().orEmpty().ifBlank { "Untitled track" }, 24f, bold = true)
+        nowPlayingArtist = AndroidUi.label(this, item.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown artist" }, 16f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 5.dp, 0, 2.dp) }
+        nowPlayingState = AndroidUi.label(this, "", 13f, AndroidUi.ACCENT).apply { setPadding(0, 8.dp, 0, 8.dp) }
+        card.addView(nowPlayingTitle)
+        card.addView(nowPlayingArtist)
+        card.addView(AndroidUi.label(this, item.mediaMetadata.albumTitle?.toString().orEmpty(), 13f, AndroidUi.SECONDARY_TEXT))
+        card.addView(nowPlayingState)
+        nowPlayingSeek = SeekBar(this).apply {
+            max = 1000
+            progressTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+            thumbTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser && ::nowPlayingTime.isInitialized) nowPlayingTime.text = currentTimeLabel(progress)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    controller?.let { active -> if (active.duration > 0 && active.duration != C.TIME_UNSET) active.seekTo(active.duration * (seekBar?.progress ?: 0) / 1000L) }
+                }
+            })
+        }
+        card.addView(nowPlayingSeek)
+        nowPlayingTime = AndroidUi.label(this, "0:00 / 0:00", 12f, AndroidUi.SECONDARY_TEXT)
+        card.addView(nowPlayingTime)
+        val transport = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        transport.addView(playerAction("Previous track", "‹") { controller?.seekToPreviousMediaItem() })
+        transport.addView(AndroidUi.action(this, if (player.isPlaying) "Pause" else "Play", primary = true) {
+            controller?.let { active -> if (active.isPlaying) active.pause() else active.play() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        transport.addView(playerAction("Next track", "›") { controller?.seekToNextMediaItem() })
+        card.addView(transport)
+        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        nowPlayingRepeat = AndroidUi.action(this, repeatLabel(player.repeatMode)) { cycleRepeatMode() }
+        modes.addView(nowPlayingRepeat, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        modes.addView(AndroidUi.action(this, "Queue · ${player.mediaItemCount}") { showQueue() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 6.dp }
+        })
+        card.addView(modes)
+        if (track != null && !offlineMode) card.addView(AndroidUi.action(this, if (track.favorite) "Remove from favorites" else "Add to favorites") {
+            setTrackFavorite(track, !track.favorite)
+        })
+        card.addView(AndroidUi.label(this, if (item.localConfiguration?.uri?.scheme == "file") "Playing from verified device storage" else "Streaming from your music server", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 8.dp, 0, 0) })
+        body.addView(card)
+        body.addView(AndroidUi.action(this, "Open full queue") { showQueue() }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10.dp }
+        })
+        updateNowPlaying(player)
+    }
+
+    private fun renderQueue(body: LinearLayout) {
+        val player = controller
+        if (player == null || player.mediaItemCount == 0) {
+            body.addView(emptyState("Queue is empty", "Choose a track or collection to start playback."))
+            body.addView(AndroidUi.action(this, "Browse Library", primary = true) { showDestination("library") })
+            return
+        }
+        val currentIndex = player.currentMediaItemIndex
+        val upcoming = (currentIndex + 1 until player.mediaItemCount).sumOf { index ->
+            player.getMediaItemAt(index).mediaMetadata.extras?.getLong("duration_seconds")?.coerceAtLeast(0L) ?: 0L
+        }
+        body.addView(AndroidUi.label(this, "${player.mediaItemCount} tracks · ${formatDuration(upcoming)} remaining", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 0, 2.dp, 8.dp) })
+        val clear = AndroidUi.action(this, "Clear upcoming tracks") {
+            val active = controller ?: return@action
+            val from = (active.currentMediaItemIndex + 1).coerceIn(0, active.mediaItemCount)
+            if (from >= active.mediaItemCount) status.text = "There are no upcoming tracks to clear."
+            else AlertDialog.Builder(this).setTitle("Clear upcoming tracks?")
+                .setMessage("This keeps the current track and removes only later queue entries. Saved playlists are unchanged.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Clear") { _, _ -> active.removeMediaItems(from, active.mediaItemCount); if (activeDestination == "queue") renderDestination("queue") }.show()
+        }
+        body.addView(clear)
+        (0 until player.mediaItemCount).forEach { index ->
             val item = player.getMediaItemAt(index)
             val title = item.mediaMetadata.title?.toString().orEmpty().ifBlank { "Untitled track" }
-            val artist = item.mediaMetadata.artist?.toString().orEmpty()
-            "${if (index == player.currentMediaItemIndex) "▶ " else ""}$title${if (artist.isBlank()) "" else " · $artist"}"
-        }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("Queue · ${player.mediaItemCount}").setItems(labels) { _, index -> player.seekToDefaultPosition(index); player.play() }.setNegativeButton("Close", null).show()
+            val artist = item.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown artist" }
+            val isCurrent = index == currentIndex
+            val row = AndroidUi.card(this, if (isCurrent) AndroidUi.CURRENT else AndroidUi.CONTENT)
+            row.addView(AndroidUi.label(this, "${if (isCurrent) "Now playing · " else "${index + 1}. "}$title", 14f, bold = true))
+            row.addView(AndroidUi.label(this, "$artist · ${item.mediaMetadata.extras?.getLong("duration_seconds")?.let(::formatDuration) ?: "Duration unknown"}", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 7.dp) })
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            actions.addView(AndroidUi.action(this, "Play") { controller?.let { active -> active.seekToDefaultPosition(index); active.play(); renderDestination("queue") } }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (!isCurrent) {
+                actions.addView(AndroidUi.action(this, "Up") { moveQueueItem(index, index - 1) }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 4.dp }
+                    isEnabled = index > currentIndex + 1
+                })
+                actions.addView(AndroidUi.action(this, "Down") { moveQueueItem(index, index + 1) }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 4.dp }
+                    isEnabled = index < player.mediaItemCount - 1
+                })
+                actions.addView(AndroidUi.action(this, "Remove") { controller?.let { active -> active.removeMediaItem(index); renderDestination("queue") } }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 4.dp }
+                })
+            }
+            row.addView(actions)
+            body.addView(row)
+        }
+    }
+
+    private fun moveQueueItem(from: Int, to: Int) {
+        val player = controller ?: return
+        if (!PlaybackQueuePolicy.canMoveUpcoming(from, to, player.currentMediaItemIndex, player.mediaItemCount)) return
+        player.moveMediaItem(from, to)
+        renderDestination("queue")
+    }
+
+    private fun cycleRepeatMode() {
+        val player = controller ?: return
+        player.repeatMode = RepeatModePolicy.next(player.repeatMode)
+        updateNowPlaying(player)
+    }
+
+    private fun repeatLabel(mode: Int): String = when (mode) {
+        Player.REPEAT_MODE_ALL -> "Repeat all · on"
+        Player.REPEAT_MODE_ONE -> "Repeat one · on"
+        else -> "Repeat · off"
+    }
+
+    private fun updateNowPlaying(player: Player) {
+        if (!::nowPlayingTitle.isInitialized || activeDestination != "now_playing") return
+        val item = player.currentMediaItem
+        nowPlayingTitle.text = item?.mediaMetadata?.title?.toString().orEmpty().ifBlank { "Nothing playing" }
+        nowPlayingArtist.text = item?.mediaMetadata?.artist?.toString().orEmpty().ifBlank { "Choose a track to start listening" }
+        nowPlayingState.text = when {
+            item == null -> "Idle"
+            player.playbackState == Player.STATE_BUFFERING -> "Buffering…"
+            player.playbackState == Player.STATE_ENDED -> "Track ended"
+            player.isPlaying -> if (item.localConfiguration?.uri?.scheme == "file") "Playing offline" else "Streaming"
+            else -> "Paused"
+        }
+        val duration = player.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L
+        val position = player.currentPosition.coerceAtLeast(0L)
+        nowPlayingSeek.isEnabled = duration > 0
+        if (!nowPlayingSeek.isPressed) nowPlayingSeek.progress = if (duration > 0) (position * 1000L / duration).toInt().coerceIn(0, 1000) else 0
+        nowPlayingTime.text = "${AndroidUi.duration(position / 1000L)} / ${AndroidUi.duration(duration / 1000L)}"
+        nowPlayingRepeat.text = repeatLabel(player.repeatMode)
     }
 
     private fun signIn() {
@@ -1823,10 +1983,12 @@ class MainActivity : ComponentActivity() {
         val title = item?.mediaMetadata?.title?.toString().orEmpty()
         val artist = item?.mediaMetadata?.artist?.toString().orEmpty()
         dockTrack.text = title.ifBlank { "Nothing playing" }
+        dockTrack.contentDescription = if (item == null) "Nothing playing" else "Open Now Playing: ${title.ifBlank { "Untitled track" }}"
         dockArtist.text = if (item == null) "Choose a track to start listening" else listOfNotNull(
             artist.takeIf { it.isNotBlank() },
             if (item.localConfiguration?.uri?.scheme == "file") "Offline" else "Streaming"
         ).joinToString(" · ").ifBlank { "Playing from your library" }
+        dockArtist.contentDescription = if (item == null) "Choose a track to start listening" else "Open Now Playing for ${title.ifBlank { "Untitled track" }}"
         dockPlay.text = if (player?.isPlaying == true) "Ⅱ" else "▶"
         dockPlay.contentDescription = if (player?.isPlaying == true) "Pause" else "Play"
         val duration = player?.duration?.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L
@@ -1834,6 +1996,7 @@ class MainActivity : ComponentActivity() {
         dockSeek.isEnabled = duration > 0
         dockSeek.progress = if (duration > 0) ((position * 1000L) / duration).toInt().coerceIn(0, 1000) else 0
         dockTime.text = "${AndroidUi.duration(position / 1000L)} / ${AndroidUi.duration(duration / 1000L)}"
+        updateNowPlaying(player ?: return)
     }
 
     private fun currentTimeLabel(progress: Int): String {
@@ -1868,6 +2031,10 @@ class MainActivity : ComponentActivity() {
                         }
 
                         override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) = updatePlaybackDock()
+                        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                            updatePlaybackDock()
+                            if (activeDestination == "queue") renderDestination("queue")
+                        }
                         override fun onIsPlayingChanged(isPlaying: Boolean) = updatePlaybackDock()
                         override fun onPlaybackStateChanged(playbackState: Int) = updatePlaybackDock()
 

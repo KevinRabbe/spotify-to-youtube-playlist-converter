@@ -62,6 +62,14 @@ class AndroidUiTest {
     }
 
     @Test
+    fun queueReorderingCannotMoveCurrentTrackOrCrossItsPosition() {
+        assertEquals(true, PlaybackQueuePolicy.canMoveUpcoming(3, 2, 1, 5))
+        assertEquals(false, PlaybackQueuePolicy.canMoveUpcoming(1, 2, 1, 5))
+        assertEquals(false, PlaybackQueuePolicy.canMoveUpcoming(2, 1, 1, 5))
+        assertEquals(false, PlaybackQueuePolicy.canMoveUpcoming(4, 5, 1, 5))
+    }
+
+    @Test
     fun selectionSurvivesFiltersAndSelectVisibleAddsWithoutDuplicates() {
         val selected = TrackSelectionPolicy.toggle(emptySet(), "a")
         val afterFilter = TrackSelectionPolicy.selectVisible(selected, listOf("a", "b"))
@@ -76,5 +84,13 @@ class AndroidUiTest {
         val ids = listOf("a", "b", "a")
         assertEquals(listOf("b", "a", "a"), PlaylistOrderPolicy.move(ids, 0, 1))
         assertEquals(null, PlaylistOrderPolicy.move(ids, 2, 1))
+    }
+
+    @Test
+    fun repeatModeCyclesOffAllOneAndBackOff() {
+        assertEquals(2, RepeatModePolicy.next(0))
+        assertEquals(1, RepeatModePolicy.next(2))
+        assertEquals(0, RepeatModePolicy.next(1))
+        assertEquals(0, RepeatModePolicy.next(-1))
     }
 }

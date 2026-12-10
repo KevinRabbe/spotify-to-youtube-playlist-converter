@@ -327,3 +327,9 @@ Updated: 2026-12-10
 - Added manual-playlist creation and a native two-pane workflow adapted for portrait: Available tracks supports search and multi-select, and Playlist view shows persisted order with explicit Move up/Move down and Remove controls. Users can rename and play a playlist. Existing playlist API operations commit before local state changes; order updates are serialized in the UI to avoid overlapping writes.
 - Playlist entries are removed only from the playlist; server audio storage is untouched. Preview-with-state-restore is not implemented and is clearly not offered.
 - JVM tests cover reorder boundaries and preserving repeated playlist entries. Build and JVM suite pass with 44 tests, 0 failures/errors/skips. API behavior is additionally covered by the existing isolated Python playlist-builder tests; emulator/phone acceptance remains pending.
+
+### Android expanded player and queue follow-up
+
+- The persistent playback dock now opens an expanded Now Playing workspace with actual Media3 title/artist, streaming/offline and buffering/paused state, seek position, transport controls, current favorite state, and a repeat-off/all/one cycle.
+- The queue workspace shows actual queued items and remaining known duration. Users can play an entry, reorder upcoming items without crossing/moving the active item, remove an entry, or clear upcoming entries after confirmation; saved playlists are unaffected. Queue rows refresh on Media3 timeline updates.
+- Added JVM tests for repeat-mode cycling and the active-item queue movement boundary. Android build and JVM suite pass with 46 tests, 0 failures/errors/skips. No emulator/system image is installed, so Now Playing, queue gestures and Media3 controls remain device-acceptance pending. This change does not resolve or claim to resolve the intermittent Android 17 lock-screen controls.
