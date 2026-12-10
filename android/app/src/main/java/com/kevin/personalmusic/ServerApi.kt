@@ -247,8 +247,13 @@ class ServerApi(context: Context) {
         }
     }
 
-    fun saveHomeSections(sections: List<String>, ruleChanges: Map<String, String?> = emptyMap()): JSONObject {
+    fun saveHomeSections(
+        sections: List<String>,
+        ruleChanges: Map<String, String?> = emptyMap(),
+        shortcuts: List<String>? = null,
+    ): JSONObject {
         val request = JSONObject().put("home_sections", JSONArray(sections))
+        if (shortcuts != null) request.put("home_shortcuts", JSONArray(shortcuts))
         if (ruleChanges.isNotEmpty()) {
             val rules = JSONObject()
             ruleChanges.forEach { (sectionId, serializedRules) ->

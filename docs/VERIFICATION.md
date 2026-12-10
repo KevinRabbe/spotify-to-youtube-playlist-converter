@@ -2,6 +2,14 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — M9 account-scoped Android Home shortcuts (2026-12-10)
+
+- Backend contract: `MODE=local; .venv\\Scripts\\python.exe -m unittest discover -s tests -p test_smart_playlists_and_tags.py -q` — 13 tests passed. Coverage verifies default and saved shortcuts, preservation when a website client saves only sections/rules, valid account-owned manual/smart playlist references, removal of deleted playlist shortcuts, and rejection of unknown, duplicate, excessive or another user's playlist IDs.
+- Android: `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful. `HomeShortcutSelectionTest` covers account-available IDs, stable normalization, maximum size, and add/remove behavior. Visual rendering and the authenticated Android/server round trip remain pending; no emulator image is available and the Pixel was not accessed.
+- Full isolated backend suite: 71 passed, 1 environment-related Windows symlink skip. `python -m py_compile main.py database.py config.py security.py` passed.
+- Browser: `node --test tests/test_ui_shell.js` — 41/41 passed; `node tests/browser_smoke.cjs` passed against temporary server data and synthetic audio, with streamed/natural transitions, manual builder operations, 0 JS exceptions and no desktop/mobile overflow.
+- Android: 64 JVM tests, 0 failures, 0 errors, 0 skips; `:app:assembleDebug` succeeded. APK is at `android/app/build/outputs/apk/debug/app-debug.apk` and ignored. `git diff --check` passed.
+
 ## Latest verification — M8 cancellable browser file uploads (2026-12-10)
 
 - `node --test tests/test_ui_shell.js` — 41/41 passed. Added a synthetic XHR regression for upload percentage, cancel availability during transfer, cancel removal at server processing, and abort feedback that tells the user to refresh before retrying. The simulated abort verifies browser behavior only; it does not assert server rollback. Configured server-folder scans are not cancellable.

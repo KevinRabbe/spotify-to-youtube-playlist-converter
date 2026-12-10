@@ -131,6 +131,8 @@ class MainActivity : ComponentActivity() {
     private var homeRequestGeneration = 0
     private var homeSaving = false
     private var homeSmartPlaylists = emptyList<SmartPlaylistSummary>()
+    private var homeShortcuts = HomeShortcutSelection.defaultIds
+    private var pendingHomeShortcuts = HomeShortcutSelection.defaultIds.toMutableList()
     private var homeRules = emptyMap<String, String>()
     private var homeDefaultRules = emptyMap<String, String>()
     private var homeCollectionTitle = ""
@@ -408,18 +410,10 @@ class MainActivity : ComponentActivity() {
 
     private fun renderHome(body: LinearLayout) {
         val favoriteCount = tracks.count { it.favorite }
-        val favorites = AndroidUi.card(this)
-        favorites.addView(AndroidUi.label(this, "Your music, ready to play", 18f, bold = true))
-        favorites.addView(AndroidUi.label(this, "${tracks.size} tracks · $favoriteCount favorites · ${playlists.size} playlists", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 4.dp, 0, 12.dp) })
-        val quick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        quick.addView(AndroidUi.action(this, "Favorites · $favoriteCount") {
-            favoritesOnly = true; downloadedOnly = false; showDestination("library")
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        quick.addView(AndroidUi.action(this, "Playlists · ${playlists.size}") { showDestination("playlists") }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8.dp }
-        })
-        favorites.addView(quick)
-        body.addView(favorites)
+        val overview = AndroidUi.card(this)
+        overview.addView(AndroidUi.label(this, "Your music, ready to play", 18f, bold = true))
+        overview.addView(AndroidUi.label(this, "${tracks.size} tracks · $favoriteCount favorites · ${playlists.size} playlists", 13f, AndroidUi.SECONDARY_TEXT))
+        body.addView(overview)
         body.addView(AndroidUi.action(this, "Customize Home") { showDestination("customize_home") }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
         })
@@ -433,11 +427,98 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        renderHomeShortcuts(body)
         if (homeSections.isEmpty()) {
             body.addView(emptyState("Your Home is clear", "Enable one or more sections with Customize Home."))
             return
         }
         homeSections.forEach { section -> renderHomeSection(body, section) }
+    }
+
+    private fun renderHomeShortcuts(body: LinearLayout) {
+        addSectionTitle(body, "Quick access", "Browse a collection or play it directly.")
+        val available = availableHomeShortcuts()
+        val selected = HomeShortcutSelection.normalize(homeShortcuts, available)
+        if (selected.isEmpty()) {
+            body.addView(emptyState("No quick shortcuts", "Choose collections in Customize Home."))
+            return
+        }
+        selected.chunked(2).forEach { pair ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
+            pair.forEachIndexed { index, id ->
+                val info = homeShortcutInfo(id) ?: return@forEachIndexed
+                val card = AndroidUi.card(this, AndroidUi.CONTENT).apply {
+                    isClickable = true; isFocusable = true; contentDescription = "Open ${info.first}, ${info.second} tracks"
+                    setOnClickListener { openHomeShortcut(id) }
+                }
+                card.addView(AndroidUi.label(this, info.first, 14f, bold = true))
+                card.addView(AndroidUi.label(this, "${info.second} tracks", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 6.dp) })
+                card.addView(AndroidUi.action(this, "Play", primary = true) { playHomeShortcut(id) })
+                row.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (index > 0) leftMargin = 8.dp
+                    bottomMargin = 7.dp
+                })
+            }
+            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            body.addView(row)
+        }
+    }
+
+    private fun availableHomeShortcuts(): Set<String> = HomeShortcutSelection.available(
+        playlists.filter { it.kind == "manual" }.map { it.id },
+        if (offlineMode) emptyList() else homeSmartPlaylists.map { it.id },
+    )
+
+    private fun homeShortcutInfo(id: String): Pair<String, Int>? = when {
+        id.startsWith("section:") -> {
+            val section = id.removePrefix("section:")
+            val items = homeShortcutTracks(section)
+            val total = statistics?.optJSONObject("home_collection_counts")?.optInt(section, items.size) ?: items.size
+            homeSectionTitle(section) to total
+        }
+        id.startsWith("manual:") -> playlists.firstOrNull { it.kind == "manual" && it.id == id.removePrefix("manual:") }?.let { playlist ->
+            playlist.name to playlist.trackIds.size
+        }
+        id.startsWith("smart:") -> homeSmartPlaylists.firstOrNull { it.id == id.removePrefix("smart:") }?.let { it.name to it.count }
+        else -> null
+    }
+
+    private fun homeShortcutTracks(section: String): List<Track> {
+        if (offlineMode) return fallbackHomeTracks(section)
+        val rows = statistics?.optJSONObject("home_collections")?.optJSONArray(section) ?: return emptyList()
+        return (0 until rows.length()).mapNotNull { index ->
+            rows.optJSONObject(index)?.optString("video_id")?.let { id -> tracks.firstOrNull { it.id == id } }
+        }
+    }
+
+    private fun openHomeShortcut(id: String) {
+        when {
+            id.startsWith("section:") -> {
+                val section = id.removePrefix("section:")
+                openHomeCollection(homeSectionTitle(section), homeShortcutTracks(section))
+            }
+            id.startsWith("manual:") -> {
+                val playlist = playlists.firstOrNull { it.id == id.removePrefix("manual:") } ?: return
+                openHomeCollection(playlist.name, playlist.trackIds.mapNotNull { trackId -> tracks.firstOrNull { it.id == trackId } })
+            }
+            id.startsWith("smart:") -> homeSmartPlaylists.firstOrNull { it.id == id.removePrefix("smart:") }?.let { openSmartPlaylist(it, play = false) }
+        }
+    }
+
+    private fun playHomeShortcut(id: String) {
+        when {
+            id.startsWith("section:") -> {
+                val section = id.removePrefix("section:")
+                val items = homeShortcutTracks(section)
+                playTracks(items, null, homeSectionTitle(section))
+            }
+            id.startsWith("manual:") -> {
+                val playlist = playlists.firstOrNull { it.id == id.removePrefix("manual:") } ?: return
+                val items = playlist.trackIds.mapNotNull { trackId -> tracks.firstOrNull { it.id == trackId } }
+                playTracks(items, null, playlist.name)
+            }
+            id.startsWith("smart:") -> homeSmartPlaylists.firstOrNull { it.id == id.removePrefix("smart:") }?.let { openSmartPlaylist(it, play = true) }
+        }
     }
 
     private fun homeReady(): Boolean = if (offlineMode) true else homePreferencesAccountId == accountId && statistics != null
@@ -587,6 +668,15 @@ class MainActivity : ComponentActivity() {
             return
         }
         body.addView(AndroidUi.label(this, "Choose sections, change their order and configure automatic collection rules. Changes apply to this account when saved.", 13f, AndroidUi.SECONDARY_TEXT))
+        addSectionTitle(body, "Quick access", "Choose up to ${HomeShortcutSelection.MAX_SHORTCUTS} collections for the top of Home.")
+        body.addView(AndroidUi.action(this, "Choose shortcuts · ${pendingHomeShortcuts.size}/${HomeShortcutSelection.MAX_SHORTCUTS}") { showHomeShortcutPicker() }.apply {
+            isEnabled = !homeSaving
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        })
+        body.addView(AndroidUi.action(this, "Use default shortcuts") {
+            pendingHomeShortcuts = HomeShortcutSelection.defaultIds.toMutableList()
+            renderDestination("customize_home")
+        }.apply { isEnabled = !homeSaving && pendingHomeShortcuts != HomeShortcutSelection.defaultIds })
         body.addView(AndroidUi.action(this, if (homeSaving) "Saving Home…" else "Save Home layout", primary = true) { saveHomeLayout() }.apply {
             isEnabled = !homeSaving
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10.dp }
@@ -595,6 +685,7 @@ class MainActivity : ComponentActivity() {
             if (homeSaving) return@action
             pendingHomeSections.clear()
             pendingHomeSections.addAll(homeSections)
+            pendingHomeShortcuts = homeShortcuts.toMutableList()
             pendingHomeRuleChanges.clear()
             showDestination("home")
         }.apply { isEnabled = !homeSaving })
@@ -637,6 +728,33 @@ class MainActivity : ComponentActivity() {
             }
             body.addView(AndroidUi.divider(this))
         }
+    }
+
+    private fun showHomeShortcutPicker() {
+        val available = availableHomeShortcuts()
+        val options = buildList {
+            HomeShortcutSelection.sectionIds.forEach { id -> add("section:$id" to homeSectionTitle(id)) }
+            playlists.filter { it.kind == "manual" }.sortedBy { it.name.lowercase() }.forEach { add("manual:${it.id}" to it.name) }
+            if (!offlineMode) homeSmartPlaylists.sortedBy { it.name.lowercase() }.forEach { add("smart:${it.id}" to it.name) }
+        }.filter { it.first in available }
+        var draft = HomeShortcutSelection.normalize(pendingHomeShortcuts, available)
+        val checked = BooleanArray(options.size) { index -> options[index].first in draft }
+        AlertDialog.Builder(this)
+            .setTitle("Choose up to ${HomeShortcutSelection.MAX_SHORTCUTS} shortcuts")
+            .setMultiChoiceItems(options.map { it.second }.toTypedArray(), checked) { dialog, index, enabled ->
+                val id = options.getOrNull(index)?.first ?: return@setMultiChoiceItems
+                val updated = HomeShortcutSelection.toggle(draft, id, enabled, available)
+                if (enabled && id !in draft && updated == draft) {
+                    (dialog as? AlertDialog)?.listView?.setItemChecked(index, false)
+                    status.text = "Home supports up to ${HomeShortcutSelection.MAX_SHORTCUTS} quick shortcuts."
+                } else draft = updated
+            }
+            .setPositiveButton("Apply") { _, _ ->
+                pendingHomeShortcuts = HomeShortcutSelection.normalize(draft, available).toMutableList()
+                renderDestination("customize_home")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun editHomeSectionRules(sectionId: String) {
@@ -694,11 +812,16 @@ class MainActivity : ComponentActivity() {
                 homeSmartPlaylists = smart
                 val stored = preferences.optJSONArray("home_sections") ?: org.json.JSONArray()
                 homeSections = HomeSectionSelection.normalize(List(stored.length()) { stored.optString(it) }).toMutableList()
+                val savedShortcuts = preferences.optJSONArray("home_shortcuts")
+                val shortcutIds = if (savedShortcuts == null) HomeShortcutSelection.defaultIds else List(savedShortcuts.length()) { savedShortcuts.optString(it) }
+                val availableShortcuts = HomeShortcutSelection.available(playlists.filter { it.kind == "manual" }.map { it.id }, smart.map { it.id })
+                homeShortcuts = HomeShortcutSelection.normalize(shortcutIds, availableShortcuts)
                 homeRules = homeRuleMap(preferences.optJSONObject("home_rules"))
                 homeDefaultRules = homeRuleMap(preferences.optJSONObject("home_default_rules"))
                 homePreferencesAccountId = owner
                 pendingHomeSections.clear()
                 pendingHomeSections.addAll(homeSections)
+                pendingHomeShortcuts = homeShortcuts.toMutableList()
                 pendingHomeRuleChanges.clear()
                 homeError = null
             } catch (error: Exception) {
@@ -715,6 +838,7 @@ class MainActivity : ComponentActivity() {
         val owner = accountId
         val server = api.serverUrl()
         val requested = pendingHomeSections.toList()
+        val requestedShortcuts = pendingHomeShortcuts.toList()
         val requestedRuleChanges = pendingHomeRuleChanges.snapshot()
         homeSaving = true
         renderDestination("customize_home")
@@ -722,14 +846,17 @@ class MainActivity : ComponentActivity() {
         status.text = appStatusMessage
         lifecycleScope.launch {
             try {
-                val preferences = withContext(Dispatchers.IO) { api.saveHomeSections(requested, requestedRuleChanges) }
+                val preferences = withContext(Dispatchers.IO) { api.saveHomeSections(requested, requestedRuleChanges, requestedShortcuts) }
                 if (owner != accountId || server != api.serverUrl()) return@launch
                 val saved = preferences.optJSONArray("home_sections") ?: org.json.JSONArray()
                 homeSections = MutableList(saved.length()) { saved.optString(it) }
+                val savedShortcuts = preferences.optJSONArray("home_shortcuts") ?: org.json.JSONArray()
+                homeShortcuts = MutableList(savedShortcuts.length()) { savedShortcuts.optString(it) }
                 homeRules = homeRuleMap(preferences.optJSONObject("home_rules"))
                 homeDefaultRules = homeRuleMap(preferences.optJSONObject("home_default_rules"))
                 pendingHomeSections.clear()
                 pendingHomeSections.addAll(homeSections)
+                pendingHomeShortcuts = homeShortcuts.toMutableList()
                 pendingHomeRuleChanges.clear()
                 homePreferencesAccountId = owner
                 homeError = null
@@ -2446,6 +2573,11 @@ class MainActivity : ComponentActivity() {
             homeSections.clear()
             homeRules = emptyMap()
             homeDefaultRules = emptyMap()
+            homeSmartPlaylists = emptyList()
+            homeShortcuts = HomeShortcutSelection.defaultIds
+            pendingHomeShortcuts = HomeShortcutSelection.defaultIds.toMutableList()
+            homeCollectionTitle = ""
+            homeCollectionTracks = emptyList()
             pendingHomeRuleChanges.clear()
             homeSaving = false
         }

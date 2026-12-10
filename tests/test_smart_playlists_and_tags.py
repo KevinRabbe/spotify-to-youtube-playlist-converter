@@ -235,12 +235,14 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
 
     def test_home_preferences_persist_and_are_account_private(self):
         sections = ["favorites", "smart_playlists"]
+        shortcuts = ["section:favorites", "section:recently_added"]
         preset = {"logic": "and", "rules": [{"field": "artist", "operator": "eq", "value": "Birch"}], "sort": {"field": "title", "direction": "asc"}, "limit": 4}
         defaults = self.client.get("/api/preferences").json()["home_rules"]
         self.assertIn("forgotten_favorites", defaults)
-        saved = self.client.put("/api/preferences", json={"home_sections": sections, "home_rules": {"favorites": preset}})
+        saved = self.client.put("/api/preferences", json={"home_sections": sections, "home_shortcuts": shortcuts, "home_rules": {"favorites": preset}})
         self.assertEqual(saved.status_code, 200, saved.text)
         self.assertEqual(self.client.get("/api/preferences").json()["home_sections"], sections)
+        self.assertEqual(self.client.get("/api/preferences").json()["home_shortcuts"], shortcuts)
         self.assertEqual(self.client.get("/api/preferences").json()["home_rules"]["favorites"], preset)
         self.assertEqual([row["video_id"] for row in self.client.get("/api/stats").json()["home_collections"]["favorites"]], ["track02"])
         state = database.load_state(main._database_path())
@@ -250,6 +252,7 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
             projection = conn.execute("SELECT preferences_json FROM user_preferences WHERE user_id=?", (main.DEFAULT_USER_ID,)).fetchone()
         projected = json.loads(projection["preferences_json"])
         self.assertEqual(projected["home_sections"], sections)
+        self.assertEqual(projected["home_shortcuts"], shortcuts)
         self.assertEqual(projected["home_rules"]["favorites"], preset)
 
         created = self.client.post("/api/users", json={"username": "guest", "password": "guest-password-123", "role": "user"})
@@ -259,6 +262,7 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         self.assertEqual(guest.post("/auth/login", json={"username": "guest", "password": "guest-password-123"}).status_code, 200)
         guest_preferences = guest.get("/api/preferences").json()
         self.assertEqual(guest_preferences["home_sections"], list(main.HOME_SECTION_IDS))
+        self.assertEqual(guest_preferences["home_shortcuts"], main.HOME_DEFAULT_SHORTCUTS)
         self.assertNotEqual(guest_preferences["home_rules"]["favorites"], preset)
         self.assertEqual(guest.get("/api/stats").json()["home_collections"]["favorites"], [])
 
@@ -285,12 +289,14 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         sections = list(main.HOME_SECTION_IDS)
         favorites = {"logic": "and", "rules": [{"field": "artist", "operator": "eq", "value": "Birch"}], "limit": 4}
         recent = {"logic": "and", "rules": [{"field": "title", "operator": "contains", "value": "Night"}], "limit": 7}
-        first = self.client.put("/api/preferences", json={"home_sections": sections, "home_rules": {"favorites": favorites, "recently_played": recent}})
+        shortcuts = ["section:unplayed_tracks"]
+        first = self.client.put("/api/preferences", json={"home_sections": sections, "home_shortcuts": shortcuts, "home_rules": {"favorites": favorites, "recently_played": recent}})
         self.assertEqual(first.status_code, 200, first.text)
         partial = self.client.put("/api/preferences", json={"home_sections": sections, "home_rules": {"favorites": None}})
         self.assertEqual(partial.status_code, 200, partial.text)
         self.assertEqual(partial.json()["home_rules"]["favorites"], partial.json()["home_default_rules"]["favorites"])
         self.assertEqual(partial.json()["home_rules"]["recently_played"], recent)
+        self.assertEqual(partial.json()["home_shortcuts"], shortcuts)
         saved = database.load_state(main._database_path())["users"][main.DEFAULT_USER_ID]["preferences"]["home_rules"]
         self.assertEqual(saved, {"recently_played": recent})
 
@@ -303,6 +309,35 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         self.assertEqual(unknown_rule.status_code, 400)
         invalid_rule = self.client.put("/api/preferences", json={"home_sections": ["favorites"], "home_rules": {"favorites": {"logic": "and", "rules": [{"field": "unknown", "operator": "eq", "value": "x"}]}}})
         self.assertEqual(invalid_rule.status_code, 400)
+
+    def test_home_shortcuts_accept_owned_collections_and_prune_deleted_ones(self):
+        manual = self.client.post("/api/local-playlists", json={"name": "Evening"})
+        self.assertEqual(manual.status_code, 200, manual.text)
+        smart = self.client.post("/api/smart-playlists", json={"name": "Quiet music", "rules": {"logic": "and", "rules": []}})
+        self.assertEqual(smart.status_code, 201, smart.text)
+        shortcuts = [f"manual:{manual.json()['id']}", f"smart:{smart.json()['id']}", "section:unplayed_tracks"]
+        saved = self.client.put("/api/preferences", json={"home_sections": ["favorites"], "home_shortcuts": shortcuts})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["home_shortcuts"], shortcuts)
+        deleted = self.client.delete(f"/api/smart-playlists/{smart.json()['id']}")
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        self.assertEqual(self.client.get("/api/preferences").json()["home_shortcuts"], [shortcuts[0], shortcuts[2]])
+
+        self.client.post("/api/users", json={"username": "shortcut-guest", "password": "guest-password-123", "role": "user"})
+        self.client.post("/auth/logout")
+        guest = AuthenticatedTestClient(main.app)
+        self.assertEqual(guest.post("/auth/login", json={"username": "shortcut-guest", "password": "guest-password-123"}).status_code, 200)
+        unauthorized = guest.put("/api/preferences", json={"home_sections": ["favorites"], "home_shortcuts": [shortcuts[0]]})
+        self.assertEqual(unauthorized.status_code, 400)
+
+    def test_home_shortcuts_reject_unavailable_duplicate_and_oversized_values(self):
+        base = {"home_sections": ["favorites"]}
+        unknown = self.client.put("/api/preferences", json={**base, "home_shortcuts": ["manual:someone-elses"]})
+        self.assertEqual(unknown.status_code, 400)
+        duplicate = self.client.put("/api/preferences", json={**base, "home_shortcuts": ["section:favorites", "section:favorites"]})
+        self.assertEqual(duplicate.status_code, 400)
+        too_many = self.client.put("/api/preferences", json={**base, "home_shortcuts": [f"section:{value}" for value in main.HOME_SHORTCUT_SECTION_IDS[:main.HOME_SHORTCUT_LIMIT + 1]]})
+        self.assertEqual(too_many.status_code, 400)
 
 
 if __name__ == "__main__":

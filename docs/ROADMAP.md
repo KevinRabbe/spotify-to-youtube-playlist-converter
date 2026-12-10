@@ -511,6 +511,8 @@ Distinguish between starting a track and meaningfully listening to it.
 
 Home is intended for enjoying, rediscovering and combining existing music.
 
+- Provide configurable quick-access shortcuts for built-in music collections and the signed-in user's own manual and smart playlists; opening browses and Play explicitly starts the selected collection.
+
 Include configurable sections for:
 
 - Recently played.

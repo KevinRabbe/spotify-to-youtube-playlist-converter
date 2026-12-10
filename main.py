@@ -33,6 +33,9 @@ HOME_RULE_SECTION_IDS = (
     "recently_played", "favorites", "recently_added", "frequently_played",
     "forgotten_favorites", "rarely_played", "unplayed_tracks",
 )
+HOME_SHORTCUT_SECTION_IDS = tuple(section for section in HOME_RULE_SECTION_IDS if section != "recently_played") + ("recently_played",)
+HOME_DEFAULT_SHORTCUTS = ["section:favorites", "section:recently_added"]
+HOME_SHORTCUT_LIMIT = 6
 API_CONTRACT_VERSION = "2026-12-09.v1"
 
 
@@ -66,6 +69,23 @@ def _effective_home_rules(preferences: dict) -> dict[str, dict]:
             except RuleValidationError:
                 continue
     return rules
+
+
+def _available_home_shortcuts(library: dict) -> set[str]:
+    available = {f"section:{section}" for section in HOME_SHORTCUT_SECTION_IDS}
+    manuals = library.get("local_playlists") if isinstance(library.get("local_playlists"), dict) else {}
+    smart = library.get("smart_playlists") if isinstance(library.get("smart_playlists"), dict) else {}
+    available.update(f"manual:{playlist_id}" for playlist_id in manuals)
+    available.update(f"smart:{playlist_id}" for playlist_id in smart)
+    return available
+
+
+def _effective_home_shortcuts(preferences: dict, library: dict) -> list[str]:
+    saved = preferences.get("home_shortcuts")
+    if not isinstance(saved, list):
+        saved = HOME_DEFAULT_SHORTCUTS
+    available = _available_home_shortcuts(library)
+    return list(dict.fromkeys(shortcut for shortcut in saved if isinstance(shortcut, str) and shortcut in available))[:HOME_SHORTCUT_LIMIT]
 
 
 def _build_app() -> _FastAPI:
@@ -1657,7 +1677,8 @@ def api_get_preferences(request: Request):
     if not isinstance(sections, list):
         sections = list(HOME_SECTION_IDS)
     sections = [section for section in sections if section in HOME_SECTION_IDS]
-    return JSONResponse({"home_sections": sections, "home_rules": _effective_home_rules(preferences), "home_default_sections": list(HOME_SECTION_IDS), "home_default_rules": _default_home_rules()})
+    shortcuts = _effective_home_shortcuts(preferences, lib)
+    return JSONResponse({"home_sections": sections, "home_shortcuts": shortcuts, "home_default_shortcuts": list(HOME_DEFAULT_SHORTCUTS), "home_rules": _effective_home_rules(preferences), "home_default_sections": list(HOME_SECTION_IDS), "home_default_rules": _default_home_rules()})
 
 
 @app.put("/api/preferences")
@@ -1673,6 +1694,16 @@ def api_set_preferences(request: Request, payload: dict = Body(...)):
     lib = CatalogService.load_user_library(user_id)
     preferences = lib.get("preferences") if isinstance(lib.get("preferences"), dict) else {}
     preferences["home_sections"] = sections
+    requested_shortcuts = (payload or {}).get("home_shortcuts")
+    if "home_shortcuts" in (payload or {}):
+        available_shortcuts = _available_home_shortcuts(lib)
+        if not isinstance(requested_shortcuts, list) or len(requested_shortcuts) > HOME_SHORTCUT_LIMIT:
+            _raise_bad_request(request, "invalid_home_shortcuts", f"Choose up to {HOME_SHORTCUT_LIMIT} Home shortcuts.")
+        if any(not isinstance(shortcut, str) or shortcut not in available_shortcuts for shortcut in requested_shortcuts):
+            _raise_bad_request(request, "invalid_home_shortcuts", "One or more Home shortcuts are unavailable to this account.")
+        if len(set(requested_shortcuts)) != len(requested_shortcuts):
+            _raise_bad_request(request, "invalid_home_shortcuts", "Home shortcuts must not contain duplicates.")
+        preferences["home_shortcuts"] = requested_shortcuts
     requested_rules = (payload or {}).get("home_rules")
     if requested_rules is not None:
         if not isinstance(requested_rules, dict) or len(requested_rules) > len(HOME_RULE_SECTION_IDS):
@@ -1692,7 +1723,8 @@ def api_set_preferences(request: Request, payload: dict = Body(...)):
         preferences["home_rules"] = merged_rules
     lib["preferences"] = preferences
     CatalogService.save_user_library(lib, user_id)
-    return JSONResponse({"home_sections": sections, "home_rules": _effective_home_rules(preferences), "home_default_sections": list(HOME_SECTION_IDS), "home_default_rules": _default_home_rules()})
+    shortcuts = _effective_home_shortcuts(preferences, lib)
+    return JSONResponse({"home_sections": sections, "home_shortcuts": shortcuts, "home_default_shortcuts": list(HOME_DEFAULT_SHORTCUTS), "home_rules": _effective_home_rules(preferences), "home_default_sections": list(HOME_SECTION_IDS), "home_default_rules": _default_home_rules()})
 
 
 @app.post("/api/library/query")
