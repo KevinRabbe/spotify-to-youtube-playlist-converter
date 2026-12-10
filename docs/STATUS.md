@@ -201,7 +201,7 @@ Updated: 2026-12-10
 - Settings now list collections available to the signed-in user. Owners and administrators can list current collection grants, select existing accounts and revoke a selected grant; the backend enforces ownership/admin permissions and returns no membership details to an ordinary reader. Revoking the final grant returns the collection to private visibility.
 - Current browser/device registration is bound to the authenticated session; re-registration reuses its valid device ID, and current device/session revocation stops browser audio, clears authorized queue/device state and signs out. Existing device IDs are rebound after a fresh login when supplied by that device.
 - Server settings are read-only and shown only to administrators. The public health endpoint no longer returns absolute paths or host bind details; `/api/system/info` now requires administrator authorization and provides the host paths needed by this page. No server secrets or credential values are displayed.
-- Verification for the current checkpoint: full Python suite, inline JavaScript DOM-stub tests and Gradle/JVM unit tests/build are recorded in `docs/VERIFICATION.md`. A rendered browser-engine run and remaining Pixel acceptance items are still pending; no physical phone was touched.
+- Verification for this checkpoint: full Python suite, inline JavaScript DOM-stub tests and Gradle/JVM unit tests/build are recorded in `docs/VERIFICATION.md`. Rendered Chrome workflow coverage was subsequently added for the current website branch and is recorded below. Remaining Pixel acceptance items are pending; no physical phone was touched.
 
 ## Android M5 — Lock-screen investigation checkpoint (2026-12-10)
 

@@ -4,7 +4,7 @@
 
 - FastAPI and Uvicorn provide the server and browser interface.
 - Jinja templates, static JavaScript and CSS implement the desktop browser client.
-- The default listener is `127.0.0.1`; remote access is planned through a VPN and remains subject to HTTPS enforcement in remote mode.
+- FastAPI remains bound to `127.0.0.1`. Current remote access is through private Tailscale Serve HTTPS inside the tailnet; the FastAPI listener is not exposed directly and Tailscale Funnel is not used. Remote mode continues to enforce HTTPS.
 - The first visit opens a one-time administrator setup form. Later requests require an individual account session in every runtime mode.
 
 ## Persistent data and media
