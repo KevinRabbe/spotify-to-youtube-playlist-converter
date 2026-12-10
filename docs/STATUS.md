@@ -209,6 +209,13 @@ Updated: 2026-12-10
 - `:app:assembleDebug :app:testDebugUnitTest --offline` passed after the change; 28 JVM tests pass. No Android emulator image/AVD is installed, and the refreshed APK was not installed on the physical phone.
 - Lock-screen controls, tap-through, Bluetooth controls and server-off playback remain pending physical acceptance. M5 and M6 remain open; the earlier manual Next/background playback result remains confirmed.
 
+## Android M6 — HTTP transfer integration checkpoint (2026-12-10)
+
+- Extracted the production OkHttp request/range/write flow into `ResumableDownload`, called by `ServerApi.downloadTrack`.
+- Added loopback HTTP integration tests using synthetic bytes. The first sends a truncated fixed-length response, verifies the partial prefix survives, confirms the next request carries the exact resume offset, and checks the final bytes. A second confirms a `200` response to a Range request truncates/restarts instead of duplicating bytes.
+- `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` passed after this change (30 JVM tests; 0 failures, 0 skipped). The full isolated Python suite passed 66 tests with one Windows symlink-fixture skip; browser DOM-stub tests passed 36/36; Chrome smoke passed on desktop and compact view with 0 JS exceptions; Python syntax and `git diff --check` passed. The Pixel was not accessed.
+- Real server authentication, Android SQLite reference transactions, app-process crash recovery and physical network interruption remain pending; this test verifies the actual OkHttp transfer seam against a controlled synthetic server only.
+
 ## M8 — Smart playlist pinning and named conversion (2026-12-10)
 
 - Smart playlists can now be pinned/unpinned from the playlist overview and appear with manual/imported playlist shortcuts. Pin state is account-private and stored in the normalized SQLite projection; schema migration v7 adds the field with a safe `0` default and retains saved smart-playlist rules. Playlist overview now also sorts all types by latest update time; supported edits refresh that timestamp.

@@ -256,20 +256,7 @@ class ServerApi(context: Context) {
     }
 
     fun downloadTrack(track: Track, partFile: File, onProgress: (Long, Long) -> Unit = { _, _ -> }) {
-        var offset = partFile.length()
-        if (offset >= track.byteSize) {
-            partFile.delete()
-            offset = 0
-        }
-        val request = Request.Builder().url(audioUrl(track.id)).apply {
-            if (offset > 0) header("Range", "bytes=$offset-")
-        }.build()
-        client.newCall(request).execute().use { response ->
-            val plan = DownloadRangePolicy.resolve(offset, track.byteSize, response.code, response.header("Content-Range"))
-            val total = track.byteSize
-            val body = response.body ?: throw IOException("The server returned an empty audio file.")
-            body.byteStream().use { input -> DownloadResponseWriter.copy(input, partFile, plan, total, onProgress) }
-        }
+        ResumableDownload.fetch(client, audioUrl(track.id), partFile, track.byteSize, onProgress)
     }
 
     fun cookieHeaderFor(url: String): String = cookieJar.cookieHeader(url.toHttpUrl())

@@ -9,7 +9,7 @@
 
 ## Persistent data and media
 
-- `downloads/music.sqlite3` is the active source of truth. SQLite migrations are versioned through `PRAGMA user_version` (currently version 4) and enable foreign keys and WAL.
+- `downloads/music.sqlite3` is the active source of truth. SQLite migrations are versioned through `PRAGMA user_version` (currently version 7) and enable foreign keys and WAL.
 - Optional server-side folder import is limited to directories explicitly listed in `MUSIC_IMPORT_ROOTS` in `.env`, separated by semicolons. Browser-selected imports remain available independently.
 - `downloads/library.json` is imported once when the database is empty. The importer leaves it unchanged as a rollback source.
 - `downloads/songs/` retains managed audio. Tracks use stable local UUIDs and a legacy source-id mapping; media records use SHA-256 identities. Exact duplicates are normalized to one managed storage key after the database transaction commits.
