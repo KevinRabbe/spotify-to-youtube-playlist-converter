@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
     private var latestSyncReport = PlaylistSyncReport(0, emptyList())
     private var latestListeningSyncIssue: String? = null
     private var latestBackgroundSyncIssue: String? = null
+    private val pendingPlaylistSyncIds = mutableSetOf<String>()
     private var appShellVisible = false
     private var activeDestination = "home"
     private var audioSettingsReturnDestination = "now_playing"
@@ -906,9 +907,13 @@ class MainActivity : ComponentActivity() {
             if (!offlineMode && playlist.kind == "manual") actions.addView(AndroidUi.action(this, "Edit") { openPlaylistEditor(playlist) }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8.dp }
             })
-            if (!offlineMode) actions.addView(AndroidUi.action(this, if (offlineStore.isPlaylistSyncEnabled(accountId, playlist.id)) "Offline · on" else "Keep offline") {
+            val pendingSyncKey = "$accountId:${playlist.id}"
+            if (!offlineMode) actions.addView(AndroidUi.action(this, if (pendingSyncKey in pendingPlaylistSyncIds) "Updating offline sync…" else if (offlineStore.isPlaylistSyncEnabled(accountId, playlist.id)) "Offline · on" else "Keep offline") {
                 togglePlaylistSync(playlist)
-            }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8.dp } })
+            }.apply {
+                isEnabled = pendingSyncKey !in pendingPlaylistSyncIds
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8.dp }
+            })
             card.addView(actions)
             if (selected) {
                 card.addView(AndroidUi.divider(this))
@@ -1758,13 +1763,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun togglePlaylistSync(playlist: MusicPlaylist) {
-        val enable = !offlineStore.isPlaylistSyncEnabled(accountId, playlist.id)
-        offlineStore.setPlaylistSync(accountId, playlist, enable)
-        PlaylistSyncScheduler.refresh(applicationContext)
-        if (enable) lifecycleScope.launch { syncSelectedPlaylists() }
-        else {
-            status.text = "Playlist removed from offline sync. Tracks still needed by other playlists stay on this device."
-            renderDestination(activeDestination)
+        val owner = accountId
+        val pendingKey = "$owner:${playlist.id}"
+        if (owner.isBlank() || pendingKey in pendingPlaylistSyncIds) return
+        pendingPlaylistSyncIds += pendingKey
+        renderDestination(activeDestination)
+        lifecycleScope.launch {
+            try {
+                val enable = withContext(Dispatchers.IO) {
+                    val shouldEnable = !offlineStore.isPlaylistSyncEnabled(owner, playlist.id)
+                    offlineStore.setPlaylistSync(owner, playlist, shouldEnable)
+                    shouldEnable
+                }
+                if (owner != accountId) return@launch
+                PlaylistSyncScheduler.refresh(applicationContext)
+                if (enable) syncSelectedPlaylists()
+                else {
+                    status.text = "Playlist removed from offline sync. Tracks still needed by other playlists stay on this device."
+                    renderDestination(activeDestination)
+                }
+            } catch (error: Exception) {
+                if (owner == accountId) status.text = error.message ?: "Could not update offline playlist sync."
+            } finally {
+                pendingPlaylistSyncIds -= pendingKey
+                if (owner == accountId && appShellVisible) renderDestination(activeDestination)
+            }
         }
     }
 

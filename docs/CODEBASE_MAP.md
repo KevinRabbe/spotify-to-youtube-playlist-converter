@@ -22,7 +22,7 @@ Navigation aid based on the `ui/website-shell` implementation (2026-12-10), inco
 | Android playback and session equalizer | `PlaybackService.kt`, `EqualizerPolicy.kt`, `AudioSettingsStore.kt` in the same package | `AndroidUiTest.kt`; Media3/session instrumentation; physical audio acceptance |
 | Android API, parsing and transfer requests | `ServerApi.kt`, `ResumableDownload.kt` | parser, HTTP contract and OkHttp range-resume integration tests |
 | Android credentials | `SecureStore.kt` | Keystore/device tests |
-| Android offline database and blobs | `OfflineStore.kt` | storage and recovery tests |
+| Android offline database and blobs | `OfflineStore.kt`, `OfflineSyncLocks.kt`, `OfflineBlobRecoveryPolicy` | `OfflineReferencePolicyTest.kt`, `OfflineRecoveryTest.kt`, transfer integration tests; SQLite instrumentation remains required |
 | Periodic Android synchronization | `PlaylistSyncWorker.kt` | WorkManager tests |
 
 ## API boundaries to preserve

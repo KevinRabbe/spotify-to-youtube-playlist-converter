@@ -361,6 +361,8 @@ The approved native redesign in [`ANDROID_UI_UX_SPEC.md`](ANDROID_UI_UX_SPEC.md)
 - Resume interrupted transfers where practical.
 - Display synchronization progress and failures.
 - Verify completed file transfers.
+- Reconcile app-private final audio blobs left unreferenced by a process crash without deleting resumable partial transfers.
+- Serialize per-account playlist sync with playlist-sync selection changes so a stale in-flight sync cannot undo a removal.
 - Store necessary metadata and artwork locally.
 - Preserve offline access when the PC is switched off.
 - Synchronize supported personal changes after reconnecting.

@@ -131,12 +131,15 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
     ).use { it.moveToFirst() }
 
     fun setPlaylistSync(accountId: String, playlist: MusicPlaylist, enabled: Boolean) {
-        val values = ContentValues().apply {
-            put("account_id", accountId); put("playlist_id", playlist.id); put("name", playlist.name)
-            put("kind", playlist.kind); put("enabled", if (enabled) 1 else 0)
+        if (accountId.isBlank()) return
+        OfflineSyncLocks.withAccount(accountId) {
+            val values = ContentValues().apply {
+                put("account_id", accountId); put("playlist_id", playlist.id); put("name", playlist.name)
+                put("kind", playlist.kind); put("enabled", if (enabled) 1 else 0)
+            }
+            writableDatabase.insertWithOnConflict("playlist_sync", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+            if (!enabled) removePlaylistReferences(accountId, playlist.id, emptySet())
         }
-        writableDatabase.insertWithOnConflict("playlist_sync", null, values, SQLiteDatabase.CONFLICT_REPLACE)
-        if (!enabled) removePlaylistReferences(accountId, playlist.id, emptySet())
     }
 
     fun isPlaylistSyncEnabled(accountId: String, playlistId: String): Boolean = readableDatabase.rawQuery(
@@ -240,6 +243,17 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
         api: ServerApi, accountId: String, snapshot: LibrarySnapshot,
         onProgress: (String, Long, Long) -> Unit = { _, _, _ -> }
     ): PlaylistSyncReport {
+        if (accountId.isBlank()) return PlaylistSyncReport(0, emptyList())
+        return OfflineSyncLocks.withAccount(accountId) {
+            reconcileUnreferencedBlobs()
+            syncSelectedPlaylistsLocked(api, accountId, snapshot, onProgress)
+        }
+    }
+
+    private fun syncSelectedPlaylistsLocked(
+        api: ServerApi, accountId: String, snapshot: LibrarySnapshot,
+        onProgress: (String, Long, Long) -> Unit
+    ): PlaylistSyncReport {
         val selected = readableDatabase.query("playlist_sync", arrayOf("playlist_id"), "account_id=? AND enabled=1", arrayOf(accountId), null, null, null).use { cursor ->
             buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
         }
@@ -277,6 +291,25 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
             }
         }
         return PlaylistSyncReport(downloaded, failures)
+    }
+
+    /** Removes verified-blob leftovers after crashes; partial files remain available for HTTP resume. */
+    fun reconcileUnreferencedBlobs(): Int {
+        val files = blobDirectory.listFiles()?.filter { it.isFile } ?: return 0
+        val db = readableDatabase
+        val referenced = db.rawQuery("SELECT DISTINCT sha256 FROM offline_track_refs", null).use { cursor ->
+            buildSet { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+        val orphans = OfflineBlobRecoveryPolicy.orphanBlobNames(files.map { it.name }, referenced)
+        var removed = 0
+        orphans.forEach { hash ->
+            OfflineBlobLocks.withHash(hash) {
+                val count = writableDatabase.rawQuery("SELECT COUNT(*) FROM offline_track_refs WHERE sha256=?", arrayOf(hash))
+                    .use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+                if (count == 0 && blobFile(hash).delete()) removed++
+            }
+        }
+        return removed
     }
 
     fun cacheArtwork(api: ServerApi, accountId: String, track: Track): File? {

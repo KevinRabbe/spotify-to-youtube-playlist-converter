@@ -2,6 +2,13 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — M6 crash recovery and playlist-sync serialization (2026-12-10)
+
+- Android: `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; JUnit XML reports 61 tests, 0 failures, 0 errors, 0 skips. Four new JVM cases verify orphan-final-blob selection while keeping `.part` resume files, same-account sync/selection exclusion, independent account sync, and blank-account rejection. APK: `android/app/build/outputs/apk/debug/app-debug.apk` (ignored).
+- Backend: `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -q` — 69 passed; 1 environment-related Windows symlink skip.
+- Browser: `node --test tests/test_ui_shell.js` — 40/40 passed. `node tests/browser_smoke.cjs` passed against isolated generated music and temporary accounts; streamed and natural transitions reached ready, there were 0 browser exceptions, and desktop/mobile horizontal overflow was 0.
+- `git diff --check` passed. No live library or phone was used. The Android changes compile and their pure synchronization/recovery policies are JVM-tested; SQLite transaction/process-crash integration, actual overlapping playlist transfers and physical-device behavior remain pending. The existing environment has no emulator image.
+
 ## Latest verification — M6 background offline-sync progress (2026-12-10)
 
 - Android: `JAVA_HOME=F:\android_studio\jbr; .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` passed with all 41 Gradle tasks executed. JUnit XML reports 35 JVM tests, 0 failures and 0 skips. New pure Kotlin tests cover notification percentage calculation, overflow-safe clamping, unknown transfer sizes, notification update throttling, account-key isolation and failure classification.
