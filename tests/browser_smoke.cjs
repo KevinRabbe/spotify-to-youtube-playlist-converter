@@ -151,9 +151,6 @@ async function main() {
         assert.equal(JSON.parse(await imported.text()).imported_count, 12);
         const apiLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
         assert.equal(Object.keys(apiLibrary.songs || {}).length, 12, "isolated server should expose the 12 imported tracks");
-        const newCollection = await fetch(`${base}/api/collections`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ name: "Smoke destination" }) });
-        await requireStatus(newCollection, 201, "secondary import destination setup");
-        const destinationCollectionId = (await newCollection.json()).collection.id;
         const statsEvent = { id: require("node:crypto").randomUUID().replaceAll("-", ""), track_id: Object.keys(apiLibrary.songs)[0], event_type: "played", listened_ms: 5000, occurred_at: new Date().toISOString() };
         const eventSync = await fetch(`${base}/api/listening-events`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ events: [statsEvent] }) });
         await requireStatus(eventSync, 200, "synthetic listening-event setup");
@@ -203,6 +200,9 @@ async function main() {
         assert.equal(library.title, "Library");
         assert.equal(library.rows, 12, "Library table should render all imported tracks");
         assert.ok(library.overflow <= 1, `Library page overflows horizontally: ${JSON.stringify(library)}`);
+        await cdp.evaluate("(()=>{window.prompt=()=> 'Smoke destination';document.querySelector('#btn_new_collection').click()})()");
+        await waitFor("new collection destination", async () => await cdp.evaluate("document.querySelectorAll('#import_destination option').length===2 && [...document.querySelectorAll('#import_destination option')].some(option=>option.textContent==='Smoke destination')"));
+        const destinationCollectionId = await cdp.evaluate("document.querySelector('#import_destination').value");
         const collectionScope = await cdp.evaluate("({options:document.querySelectorAll('#library_scope option').length,scope:document.querySelector('#library_scope').value,destinations:document.querySelectorAll('#import_destination option').length})");
         assert.equal(collectionScope.options, 3, "All music and both readable collections should be available scopes");
         assert.equal(collectionScope.destinations, 2, "both owned collections should be valid import destinations");
