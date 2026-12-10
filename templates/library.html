@@ -81,7 +81,7 @@
                 </div>
             </header>
             <div id="library_state_panel" role="status" aria-live="polite">Loading your music library…</div>
-            <div id="import_result" class="import-result" role="status" aria-live="polite" hidden><span id="import_result_text"></span><button class="btn btn-secondary btn-sm" id="import_view_tracks" type="button" hidden>View imported tracks</button><button class="icon-btn icon-btn-xs" id="import_dismiss" type="button" aria-label="Dismiss import status" data-icon="close"></button></div>
+            <div id="import_result" class="import-result" role="status" aria-live="polite" hidden><span id="import_result_text"></span><progress id="import_progress" class="import-progress" max="100" value="0" aria-label="Music upload progress" hidden></progress><button class="btn btn-secondary btn-sm" id="import_view_tracks" type="button" hidden>View imported tracks</button><button class="icon-btn icon-btn-xs" id="import_dismiss" type="button" aria-label="Dismiss import status" data-icon="close"></button></div>
 
             <section class="view" id="view_home" hidden>
                 <div class="panel home-welcome">
@@ -650,12 +650,30 @@
             return await res.json();
         }
 
-        function showImportStatus(message,phase) {
+        function showImportStatus(message,phase,uploadPercent=null) {
             const panel=$("#import_result");
             panel.hidden=false;panel.dataset.phase=phase;
             setText($("#import_result_text"),message);
+            const progress=$("#import_progress");progress.hidden=uploadPercent===null;
+            if(uploadPercent!==null)progress.value=Math.max(0,Math.min(100,Number(uploadPercent)||0));
             $("#import_dismiss").disabled=state.importBusy;
             $("#import_view_tracks").hidden=phase!=="done"||!state.importedTrackIds.length||!state.catalogReady;
+        }
+        function sendMusicImportRequest(url,options,onUploadProgress) {
+            if(!(options.body instanceof FormData)||typeof XMLHttpRequest!=="function")return fetch(url,options);
+            return new Promise((resolve,reject)=>{
+                const xhr=new XMLHttpRequest();
+                xhr.open(options.method||"POST",url,true);
+                for(const [name,value] of Object.entries(options.headers||{}))xhr.setRequestHeader(name,value);
+                xhr.upload.addEventListener("progress",event=>{
+                    if(event.lengthComputable&&event.total>0)onUploadProgress(Math.floor(event.loaded*100/event.total),false);
+                });
+                xhr.upload.addEventListener("load",()=>onUploadProgress(100,true));
+                xhr.addEventListener("load",()=>resolve({ok:xhr.status>=200&&xhr.status<300,json:async()=>JSON.parse(xhr.responseText||"{}")}));
+                xhr.addEventListener("error",()=>reject(Error("Network error while uploading music.")));
+                xhr.addEventListener("abort",()=>reject(Error("Music upload was interrupted.")));
+                xhr.send(options.body);
+            });
         }
         async function runMusicImport(url,options,label) {
             if(state.importBusy)return toast("An import is already running.");
@@ -663,7 +681,9 @@
             for(const id of ["btn_import_music","btn_import_folder","btn_scan_server_folder","btn_new_collection"])$("#"+id).disabled=true;
             showImportStatus(label+"… You can continue listening and browsing.","running");
             try{
-                const response=await fetch(url,options);
+                const response=await sendMusicImportRequest(url,options,(percent,uploaded)=>{
+                    showImportStatus(uploaded?label+" · Processing on server…":label+" · Uploading files · "+percent+"%","running",percent);
+                });
                 let payload={};try{payload=await response.json();}catch(_){}
                 if(!response.ok||payload.ok!==true)throw Error(payload.message||payload.detail?.message||"Import was not confirmed by the server.");
                 state.importedTrackIds=(payload.imported||[]).map(row=>row.track_id).filter(Boolean);

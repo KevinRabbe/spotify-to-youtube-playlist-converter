@@ -243,7 +243,9 @@ Updated: 2026-12-10
 - The Library can now scope visible tracks to a readable personal or shared collection. The API returns per-collection source IDs only for collections the authenticated user can read; shared tracks remain protected by the same backend authorization rules.
 - Album, play-count and duration columns can be independently hidden or restored. Scope and column preferences are saved separately per account in this browser profile.
 - Verification: full isolated backend suite passed 68 tests with one Windows symlink fixture skipped; browser DOM regression suite passed 37/37; rendered Chrome smoke verified the personal collection scope, hide/reset column actions, prior filename-conflict choices, tag, Statistics and Settings workflows, and zero layout overflow or JavaScript exceptions.
-- Import destination selection, browser visual acceptance and physical acceptance remain open. No Android source or phone was touched.
+- Import progress now reports the browser upload percentage and switches to server-processing status when the transfer finishes. Server-side scanning remains indeterminate because the browser does not transfer its file bytes.
+- Latest verification: isolated backend suite passed 68 tests (one Windows symlink fixture skipped), browser DOM suite passed 38/38, and rendered Chrome CDP smoke passed with zero JavaScript exceptions and no desktop/mobile overflow. The first unqualified backend run inherited `MODE=remote` from the developer's `.env` and failed because its test cookies require local mode; rerunning with `MODE=local` passed. No Android source or phone was touched.
+- Human visual and physical acceptance remain open.
 
 ## M8 — Import destinations and named collections (2026-12-10)
 

@@ -106,6 +106,7 @@ Use host JVM tests for pure Android decisions and instrumentation for SQLite/Key
 Backend from repository root (Windows):
 
 ```powershell
+$env:MODE = "local"  # .env may select remote mode; tests use local HTTP clients.
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m py_compile main.py database.py config.py security.py
@@ -116,7 +117,7 @@ git diff --check
 
 `tests/browser_smoke.cjs` requires Node.js 22+, the repository `.venv` (or `PYTHON`), and Chrome/Edge (or `CHROME_PATH`). It uses temporary accounts, audio, browser profile and database; it never signs into the owner's normal browser profile.
 
-For new test runners, set isolated `DATA_ROOT`, `MEDIA_ROOT`, `BACKUP_ROOT` and `TEMP_ROOT` before importing the application. Inspect fixtures; never point them at live downloads. Extract the actual inline JavaScript from `templates/library.html` for syntax checking until it is modularized.
+For new test runners, set isolated `DATA_ROOT`, `MEDIA_ROOT`, `BACKUP_ROOT` and `TEMP_ROOT` before importing the application. Keep `MODE=local` for the HTTP test clients. Inspect fixtures; never point them at live downloads. Extract the actual inline JavaScript from `templates/library.html` for syntax checking until it is modularized.
 
 Android from `android/` once wrapper and SDK are available:
 
@@ -179,3 +180,14 @@ Run all application tests with isolated roots. Never point automated integration
 | Backend and browser regression | Pass | Isolated backend: `python -m unittest discover -s tests -q` — 68 tests, one Windows symlink fixture skipped. `node --test tests/test_ui_shell.js` — 37/37. |
 | Android build/JVM regression | Pass | `JAVA_HOME=F:\android_studio\jbr; .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline` — build successful; JUnit XML reports 30 tests, 0 failures, 0 skipped. APK remains ignored at `android/app/build/outputs/apk/debug/app-debug.apk`. |
 | Physical device and human visual review | Pending | No Pixel or normal browser profile was accessed. |
+
+## 2026-12-10 — Browser import upload progress
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Upload status | Pass | Selected-file uploads now show determinate byte-transfer percentage, then switch to server-processing status; folder scans keep their existing indeterminate status. The DOM regression test drives synthetic XHR progress and response events and asserts the progress bar and phase changes. |
+| Browser logic | Pass | `node --test tests/test_ui_shell.js` — 38/38; `node --check tests/browser_smoke.cjs` passes. |
+| Backend and rendered workflows | Pass | With `$env:MODE='local'`, `python -m unittest discover -s tests -q` — 68 tests, one Windows symlink fixture skipped. `node tests/browser_smoke.cjs` passes using temporary data, accounts, generated WAV files and Chrome profile; zero JS exceptions and no desktop/mobile horizontal overflow. |
+| Physical device | Not applicable | Browser-only change; no Android source or phone was touched. |
+
+One Python suite invocation without `MODE=local` inherited `MODE=remote` from the developer's local `.env`; test HTTP cookies then failed their local-client assumptions. The documented command now explicitly sets local mode. The successful suite result is from the isolated `MODE=local` rerun.

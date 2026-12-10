@@ -804,3 +804,4 @@ input[type="search"]:focus, input[type="url"]:focus, input[type="text"]:focus {
 .smart-rule-row .smart-rule-operator { min-width: 120px; flex: 1 1 130px; }
 .smart-rule-row .smart-rule-value { min-width: 120px; flex: 2 1 180px; }
 .smart-rule-exclude { display: inline-flex; align-items: center; gap: 5px; }
+#import_progress { display: block; width: 100%; height: .45rem; margin-top: .45rem; accent-color: var(--accent); }

@@ -99,6 +99,16 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     const winEvents={};
     const window={innerWidth:width,localStorage,location:{href:"/"},confirm:()=>true,addEventListener:(name,fn)=>{(winEvents[name]??=[]).push(fn);}};
     const resize=w=>{window.innerWidth=w;(winEvents.resize||[]).forEach(fn=>fn());};
+    const xhrRequests=[];
+    class FakeXHR {
+        constructor(){this.listeners={};this.status=0;this.responseText="";this.upload={listeners:{},addEventListener:(name,fn)=>{(this.upload.listeners[name]??=[]).push(fn);},emit:(name,event={})=>{for(const fn of this.upload.listeners[name]||[])fn(event);}};}
+        open(method,url,async){this.method=method;this.url=url;this.async=async;}
+        setRequestHeader(name,value){(this.headers??={})[name]=value;}
+        addEventListener(name,fn){(this.listeners[name]??=[]).push(fn);}
+        send(body){this.body=body;xhrRequests.push(this);}
+        emit(name){for(const fn of this.listeners[name]||[])fn({target:this,currentTarget:this});}
+        respond(status,payload){this.status=status;this.responseText=JSON.stringify(payload);this.emit("load");}
+    }
     let failed=initialFailure;
     const songs={},tags={};
     for(let i=0;i<120;i++){
@@ -159,8 +169,8 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     };
     const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
-    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox,loadStatsActivity,openStatsFocus,renderStats,restoreServerBackup};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")});
-    return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;},listeningRequests,backupRequests,conversionRequests,smartPlaylists};
+    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto","XMLHttpRequest",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox,loadStatsActivity,openStatsFocus,renderStats,restoreServerBackup};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")},FakeXHR);
+    return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;},listeningRequests,backupRequests,conversionRequests,smartPlaylists,xhrRequests};
 }
 async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}
 
@@ -307,6 +317,24 @@ test("confirmed import reports duplicates and exposes imported tracks without st
     assert.equal(a.get("audio").playCalls,0);
     a.app.clearLibraryFilters();
     assert.equal(a.app.state.visibleSongIds.length,120);
+});
+test("file import reports upload percent and server processing before completion",async()=>{
+    const a=createHarness(html,ui);await settle();
+    const upload= new FormData();upload.append("files",new Blob(["synthetic audio"]),"fixture.wav");
+    const completed=a.app.runMusicImport("/api/library/import",{method:"POST",body:upload,headers:{Accept:"application/json"}},"Importing 1 file");
+    assert.equal(a.xhrRequests.length,1);
+    const xhr=a.xhrRequests[0];
+    xhr.upload.emit("progress",{lengthComputable:true,loaded:25,total:100});
+    assert.equal(a.get("import_progress").hidden,false);
+    assert.equal(a.get("import_progress").value,25);
+    assert.match(a.get("import_result_text").textContent,/Uploading files · 25%/);
+    xhr.upload.emit("load");
+    assert.equal(a.get("import_progress").value,100);
+    assert.match(a.get("import_result_text").textContent,/Processing on server/);
+    xhr.respond(200,{ok:true,imported_count:1,skipped_duplicates:0,imported:[{track_id:"track-0"}]});
+    await completed;
+    assert.equal(a.get("import_progress").hidden,true);
+    assert.equal(a.get("import_result").dataset.phase,"done");
 });
 
 test("playlist overview filters and sorts without changing input; shuffled snapshot preserves membership",()=>{

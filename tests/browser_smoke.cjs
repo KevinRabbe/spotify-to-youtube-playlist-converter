@@ -334,7 +334,12 @@ async function main() {
         const manualPlaylistId = await cdp.evaluate("[...document.querySelectorAll('#playlist_list .list-row')].find(item=>item.innerText.includes('Smoke manual'))?.dataset.playlistId");
         assert.ok(manualPlaylistId, "the manual playlist should have a stable ID in the overview");
         await cdp.evaluate("document.querySelector('#btn_build_playlist').click()");
-        await waitFor("manual playlist builder load", async () => await cdp.evaluate("!document.querySelector('#playlist_builder').hidden && document.querySelectorAll('#builder_available .builder-track-row').length===13"));
+        try {
+            await waitFor("manual playlist builder load", async () => await cdp.evaluate("!document.querySelector('#playlist_builder').hidden && document.querySelectorAll('#builder_available .builder-track-row').length===13 && document.querySelectorAll('#builder_current .builder-current-row').length===0 && !document.querySelector('#builder_select_available').disabled"));
+        } catch (error) {
+            const state = await cdp.evaluate("({title:document.querySelector('#playlist_builder_title').textContent,status:document.querySelector('#builder_status').textContent,available:document.querySelectorAll('#builder_available .builder-track-row').length,current:document.querySelectorAll('#builder_current .builder-current-row').length,availableLabel:document.querySelector('#builder_available_count').textContent,selectDisabled:document.querySelector('#builder_select_available').disabled,addDisabled:document.querySelector('#builder_add_selected').disabled})");
+            throw new Error(`${error.message}; manual builder load state: ${JSON.stringify(state)}`);
+        }
         await cdp.evaluate("(()=>{const search=document.querySelector('#builder_search');search.value='Browser Fixture 01';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
         try {
             await waitFor("builder search result", async () => await cdp.evaluate("document.querySelectorAll('#builder_available .builder-track-row').length===2"));
