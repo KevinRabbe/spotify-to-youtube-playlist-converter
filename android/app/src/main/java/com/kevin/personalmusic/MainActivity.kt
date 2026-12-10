@@ -76,6 +76,10 @@ class MainActivity : ComponentActivity() {
     private var visibleTracks: List<Track> = emptyList()
     private var favoritesOnly = false
     private var downloadedOnly = false
+    private var libraryRuleSet: JSONObject? = null
+    private var libraryRuleTrackIds: Set<String>? = null
+    private var libraryRuleLoading = false
+    private var libraryRuleGeneration = 0
     private var libraryMode = "tracks"
     private var librarySortField = "Title"
     private var librarySortAscending = true
@@ -677,7 +681,7 @@ class MainActivity : ComponentActivity() {
         body.addView(modes)
         detach(searchInput); detach(filters); detach(songs)
         body.addView(searchInput, matchWrap())
-        filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 8.dp, 0, 8.dp) }
+        filters = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 8.dp, 0, 8.dp) }
         body.addView(filters, matchWrap())
         libraryActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         body.addView(libraryActions)
@@ -1783,7 +1787,8 @@ class MainActivity : ComponentActivity() {
         if (::librarySummary.isInitialized) {
             val seconds = visibleTracks.sumOf { it.durationSeconds }
             val selectedText = if (selectedTrackIds.isEmpty()) "" else " · ${selectedTrackIds.size} selected (${TrackSelectionPolicy.visibleCount(selectedTrackIds, visibleTracks.map { it.id })} visible)"
-            librarySummary.text = "${visibleTracks.size} tracks · ${formatDuration(seconds)} · sorted by $librarySortField ${if (librarySortAscending) "↑" else "↓"}$selectedText"
+            val ruleText = libraryRuleTrackIds?.let { " · Advanced rules (${it.size} matches)" }.orEmpty()
+            librarySummary.text = "${visibleTracks.size} tracks · ${formatDuration(seconds)} · sorted by $librarySortField ${if (librarySortAscending) "↑" else "↓"}$ruleText$selectedText"
         }
         if (visibleTracks.isEmpty()) {
             songs.addView(emptyState(if (tracks.isEmpty()) "Your library is empty" else "No tracks match these filters", if (tracks.isEmpty()) "Connect to the server and import music from the browser." else "Clear a filter or search for a different title or artist."))
@@ -1950,13 +1955,65 @@ class MainActivity : ComponentActivity() {
 
     private fun showFilters() {
         filters.removeAllViews()
+        val quickFilters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         listOf("All" to (!favoritesOnly && !downloadedOnly), "Favorites" to favoritesOnly, "Offline" to downloadedOnly).forEach { (name, selected) ->
-            filters.addView(AndroidUi.action(this, name, primary = selected) {
+            quickFilters.addView(AndroidUi.action(this, name, primary = selected) {
                 favoritesOnly = name == "Favorites"
                 downloadedOnly = name == "Offline"
                 showFilters(); showTracks()
             }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 5.dp }; minHeight = 38.dp })
         }
+        filters.addView(quickFilters, matchWrap())
+        val advanced = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 5.dp, 0, 0) }
+        advanced.addView(AndroidUi.action(this, when {
+            libraryRuleLoading -> "Applying rules…"
+            libraryRuleTrackIds != null -> "Advanced rules · ${libraryRuleTrackIds?.size ?: 0} matches"
+            else -> "Advanced rules"
+        }, primary = libraryRuleTrackIds != null) { openLibraryRuleFilter() }.apply {
+            isEnabled = !offlineMode && !libraryRuleLoading
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            contentDescription = if (libraryRuleTrackIds != null) "Edit advanced library rules" else "Add advanced library rules"
+        })
+        if (libraryRuleTrackIds != null) advanced.addView(AndroidUi.action(this, "Clear") {
+            libraryRuleGeneration++
+            libraryRuleSet = null
+            libraryRuleTrackIds = null
+            libraryRuleLoading = false
+            showFilters()
+            showTracks()
+        }.apply { isEnabled = !libraryRuleLoading; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 6.dp } })
+        filters.addView(advanced, matchWrap())
+    }
+
+    private fun openLibraryRuleFilter() {
+        if (offlineMode || libraryRuleLoading) return
+        val rules = libraryRuleSet ?: JSONObject().put("logic", "and").put("rules", org.json.JSONArray()).put("limit", 5000)
+        runCatching {
+            NativeSmartRuleEditorDialog(this, playlists, "", rules, titleOverride = "Advanced library rules", requireName = false) { _, editedRules ->
+                val owner = accountId
+                val server = api.serverUrl()
+                val generation = ++libraryRuleGeneration
+                libraryRuleLoading = true
+                showFilters()
+                lifecycleScope.launch {
+                    try {
+                        val matchedIds = withContext(Dispatchers.IO) { api.queryLibraryTrackIds(editedRules) }
+                        if (generation != libraryRuleGeneration || owner != accountId || server != api.serverUrl() || offlineMode) return@launch
+                        libraryRuleSet = JSONObject(editedRules.toString())
+                        libraryRuleTrackIds = matchedIds
+                        status.text = "Advanced filter matched ${matchedIds.size} tracks."
+                    } catch (error: Exception) {
+                        if (generation == libraryRuleGeneration && owner == accountId && server == api.serverUrl() && !offlineMode) status.text = error.message ?: "Could not apply library rules."
+                    } finally {
+                        if (generation == libraryRuleGeneration && owner == accountId && server == api.serverUrl() && !offlineMode) {
+                            libraryRuleLoading = false
+                            showFilters()
+                            showTracks()
+                        }
+                    }
+                }
+            }.show()
+        }.onFailure { error -> status.text = error.message ?: "Could not open library rules." }
     }
 
     private fun showCollectionScopePicker() {
@@ -1975,6 +2032,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showLibrary(library: LibrarySnapshot, offline: Boolean) {
+        libraryRuleGeneration++
+        libraryRuleSet = null
+        libraryRuleTrackIds = null
+        libraryRuleLoading = false
         val accountChanged = accountId != library.userId
         val serverChanged = statisticsServerUrl.isNotBlank() && statisticsServerUrl != api.serverUrl()
         val reconnectingFromOffline = offlineMode && !offline
@@ -2089,7 +2150,7 @@ class MainActivity : ComponentActivity() {
         val query = if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
         val source = selectedLibraryGroup?.tracks ?: tracks
         val scopedIds = LibraryBrowserModel.collectionScopeIds(selectedCollectionId, libraryCollections)
-        return LibraryBrowserModel.visible(source, query, favoritesOnly, downloadedOnly, offlineMode, verifiedOfflineTrackIds, selectedTag, librarySortField, librarySortAscending, scopedIds)
+        return LibraryBrowserModel.visible(source, query, favoritesOnly, downloadedOnly, offlineMode, verifiedOfflineTrackIds, selectedTag, librarySortField, librarySortAscending, scopedIds, libraryRuleTrackIds)
     }
 
     private fun detach(view: View) { (view.parent as? ViewGroup)?.removeView(view) }

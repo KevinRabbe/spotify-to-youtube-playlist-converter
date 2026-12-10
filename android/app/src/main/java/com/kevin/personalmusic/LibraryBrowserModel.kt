@@ -22,10 +22,12 @@ internal object LibraryBrowserModel {
         sortField: String = "Title",
         ascending: Boolean = true,
         collectionTrackIds: Set<String>? = null,
+        ruleTrackIds: Set<String>? = null,
     ): List<Track> {
         val needle = query.trim().lowercase(Locale.ROOT)
         val filtered = tracks.filter { track ->
             (collectionTrackIds == null || track.id in collectionTrackIds) &&
+                (ruleTrackIds == null || track.id in ruleTrackIds) &&
                 (!favoritesOnly || track.favorite) &&
                 (!downloadedOnly || track.id in downloadedIds) &&
                 (!offlineMode || track.id in downloadedIds) &&

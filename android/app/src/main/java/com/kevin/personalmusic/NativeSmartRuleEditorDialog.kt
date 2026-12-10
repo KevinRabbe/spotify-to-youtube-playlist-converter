@@ -20,6 +20,8 @@ internal class NativeSmartRuleEditorDialog(
     private val playlists: List<MusicPlaylist>,
     initialName: String,
     initialRules: JSONObject,
+    private val titleOverride: String? = null,
+    private val requireName: Boolean = true,
     private val onSave: (String, JSONObject) -> Unit,
 ) {
     private val draft = RuleEditorPolicy.fromJson(JSONObject(initialRules.toString()))
@@ -33,7 +35,7 @@ internal class NativeSmartRuleEditorDialog(
         body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(16)) }
         scroll.addView(body)
         dialog = AlertDialog.Builder(context)
-            .setTitle(if (nameValue.isBlank()) "New smart playlist" else "Edit smart playlist")
+            .setTitle(titleOverride ?: if (nameValue.isBlank()) "New smart playlist" else "Edit smart playlist")
             .setView(scroll)
             .setPositiveButton("Save", null)
             .setNegativeButton("Cancel", null)
@@ -42,7 +44,7 @@ internal class NativeSmartRuleEditorDialog(
             dialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
                 try {
                     val name = nameValue.trim()
-                    require(name.isNotEmpty() && name.length <= 100) { "Name must contain 1 to 100 characters." }
+                    if (requireName) require(name.isNotEmpty() && name.length <= 100) { "Name must contain 1 to 100 characters." }
                     onSave(name, RuleEditorPolicy.toJson(draft))
                     dialog?.dismiss()
                 } catch (error: Exception) {
@@ -56,20 +58,22 @@ internal class NativeSmartRuleEditorDialog(
 
     private fun render() {
         body.removeAllViews()
-        val name = EditText(context).apply {
-            hint = "Smart playlist name"
-            setSingleLine()
-            setText(nameValue)
-            setTextColor(AndroidUi.PRIMARY_TEXT)
-            setHintTextColor(AndroidUi.SECONDARY_TEXT)
-            addTextChangedListener(object : android.text.TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { nameValue = s?.toString().orEmpty() }
-                override fun afterTextChanged(s: android.text.Editable?) = Unit
-            })
+        if (requireName) {
+            val name = EditText(context).apply {
+                hint = "Smart playlist name"
+                setSingleLine()
+                setText(nameValue)
+                setTextColor(AndroidUi.PRIMARY_TEXT)
+                setHintTextColor(AndroidUi.SECONDARY_TEXT)
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { nameValue = s?.toString().orEmpty() }
+                    override fun afterTextChanged(s: android.text.Editable?) = Unit
+                })
+            }
+            body.addView(name, matchWrap())
         }
-        body.addView(name, matchWrap())
-        body.addView(AndroidUi.label(context, "Build a collection from the server's shared music rules. Groups can nest; excluded matches remain account-scoped.", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, dp(8), 0, dp(8)) })
+        body.addView(AndroidUi.label(context, if (requireName) "Build a collection from the server's shared music rules. Groups can nest; excluded matches remain account-scoped." else "Filter this account's accessible library with the shared nested rule engine.", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, dp(8), 0, dp(8)) })
         renderGroup(body, draft.root, null, 0)
         body.addView(AndroidUi.label(context, "Result options", 16f, bold = true).apply { setPadding(0, dp(12), 0, dp(6)) })
         val limit = EditText(context).apply {

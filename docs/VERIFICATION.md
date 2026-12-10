@@ -281,6 +281,15 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | APK | Built | `android/app/build/outputs/apk/debug/app-debug.apk` (ignored build output; do not commit). |
 | Physical device | Pending | Pixel was not accessed or updated. Tomorrow's consolidated acceptance session should include create/edit/reopen a nested smart playlist, pin/unpin Home visibility, play/view matching tracks, and delete confirmation. |
 
+## 2026-12-10 — Android Advanced Library filters
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Android build and JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 50 tests, 0 failures, 0 errors, 0 skips. New coverage checks intersection of rule results with authorized collection and favorite filters. |
+| Shared rule engine | Pass | `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -p test_library_rules.py -v` — 7/7 passed, including nested groups, exclusions, validation, sorting and limits. |
+| Android query integration | Source implemented; app-to-server round trip pending | The app posts the shared nested schema to authenticated `/api/library/query`, stores returned track IDs for the current context, and composes them in `LibraryBrowserModel`. The isolated smart-playlist/API suite exercises `/api/library/query` with all supported rule properties (10/10 passed). No emulator AVD is installed; no Android UI automation was run. |
+| Physical device | Pending | Pixel was not accessed or updated. Tomorrow's acceptance list includes composing a nested rule with collection scope, quick filters and search, reopening/clearing it, and checking server errors leave the prior filter active. |
+
 ## 2026-12-10 — Android Library browse modes
 
 | Area | Result | Evidence |

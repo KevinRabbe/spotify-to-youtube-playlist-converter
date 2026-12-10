@@ -67,6 +67,21 @@ class AndroidUiTest {
     }
 
     @Test
+    fun advancedRuleResultsComposeWithLibraryScopeAndQuickFilters() {
+        val favorite = Track("a", "Night Drive", "North", "Signals", 210, "", "", 100, true)
+        val other = Track("b", "Quiet Rain", "South", "Weather", 180, "", "", 90, false)
+        val rows = listOf(favorite, other)
+        assertEquals(
+            listOf(favorite),
+            LibraryBrowserModel.visible(rows, "", favoritesOnly = true, downloadedOnly = false, offlineMode = false, downloadedIds = emptySet(), collectionTrackIds = setOf("a", "b"), ruleTrackIds = setOf("a")),
+        )
+        assertEquals(
+            emptyList<Track>(),
+            LibraryBrowserModel.visible(rows, "", favoritesOnly = false, downloadedOnly = false, offlineMode = false, downloadedIds = emptySet(), collectionTrackIds = setOf("a"), ruleTrackIds = setOf("b")),
+        )
+    }
+
+    @Test
     fun smartRuleValuePolicyHandlesNumbersBooleansAndRelativeDates() {
         assertEquals(4L, RuleEditorPolicy.parseValue("play_count", "gte", "4"))
         assertEquals(true, RuleEditorPolicy.parseValue("favorite", "eq", "TRUE"))

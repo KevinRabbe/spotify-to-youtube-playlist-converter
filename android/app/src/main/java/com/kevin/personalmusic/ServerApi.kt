@@ -264,6 +264,16 @@ class ServerApi(context: Context) {
         }
     }
 
+    fun queryLibraryTrackIds(rules: JSONObject): Set<String> {
+        val body = rules.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/library/query")).post(body).build()).execute()
+        response.use {
+            if (!it.isSuccessful) throw IOException("Could not apply library rules (${it.code}).")
+            val rows = JSONArray(it.body?.string().orEmpty())
+            return buildSet { repeat(rows.length()) { index -> rows.optJSONObject(index)?.nonNullString("video_id")?.let(::add) } }
+        }
+    }
+
     fun createSmartPlaylist(name: String, rules: JSONObject): String {
         val payload = JSONObject().put("name", name).put("rules", rules).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val response = client.newCall(Request.Builder().url(url("api/smart-playlists")).post(payload).build()).execute()
