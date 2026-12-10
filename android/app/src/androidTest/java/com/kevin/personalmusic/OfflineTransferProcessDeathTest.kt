@@ -26,6 +26,7 @@ class OfflineTransferProcessDeathTest {
     @Test
     fun prepareInterruptedAuthenticatedTransfer() {
         requireDedicatedProcessHarness()
+        clearQaAppState(context)
         val audio = fixtureAudio()
         val hash = sha256(audio)
         val (server, api) = newHttpsApi()
@@ -41,7 +42,8 @@ class OfflineTransferProcessDeathTest {
                     .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
             )
             try {
-                assertEquals("qa-process-resume-account", api.login("synthetic-user", "synthetic-password"))
+                val accountId = api.login("synthetic-user", "synthetic-password")
+                assertEquals("qa-process-resume-account", accountId)
                 val part = partFile(hash).apply { parentFile?.mkdirs(); delete() }
                 val track = Track("process-resume-track", "Process resume fixture", "QA", "QA", 1, "", hash, audio.size.toLong(), false)
                 val failure = runCatching { api.downloadTrack(track, part) }.exceptionOrNull()
@@ -59,7 +61,7 @@ class OfflineTransferProcessDeathTest {
                 assertEquals(null, transfer.getHeader("Range"))
 
                 context.getSharedPreferences("qa_transfer_process_death", android.content.Context.MODE_PRIVATE)
-                    .edit().putString("sha256", hash).putInt("expected_size", audio.size)
+                    .edit().putString("account_id", accountId).putString("sha256", hash).putInt("expected_size", audio.size)
                     .putString("track_id", track.id).putInt("prefix_size", prefix.size)
                     .putInt("prepared_pid", Process.myPid()).commit()
             } finally {
@@ -73,12 +75,13 @@ class OfflineTransferProcessDeathTest {
         requireDedicatedProcessHarness()
         val state = context.getSharedPreferences("qa_transfer_process_death", android.content.Context.MODE_PRIVATE)
         val hash = state.getString("sha256", "").orEmpty()
+        val accountId = state.getString("account_id", "").orEmpty()
         val expectedSize = state.getInt("expected_size", 0)
         val trackId = state.getString("track_id", "").orEmpty()
         val prefixSize = state.getInt("prefix_size", 0)
         val preparedPid = state.getInt("prepared_pid", -1)
         assertTrue("Phase one must persist the synthetic transfer manifest", hash.matches(Regex("[0-9a-f]{64}")))
-        assertTrue(expectedSize > 0 && prefixSize in 1 until expectedSize && trackId.isNotBlank())
+        assertTrue(accountId.isNotBlank() && expectedSize > 0 && prefixSize in 1 until expectedSize && trackId.isNotBlank())
         assertTrue("The QA target app must be restarted between phases", preparedPid > 0 && preparedPid != Process.myPid())
 
         val audio = fixtureAudio()
@@ -104,10 +107,18 @@ class OfflineTransferProcessDeathTest {
                     api.cookieHeaderFor(secureUrl),
                 )
                 val track = Track(trackId, "Process resume fixture", "QA", "QA", 1, "", hash, expectedSize.toLong(), false)
-                api.downloadTrack(track, part)
-                val complete = part.readBytes()
-                assertArrayEquals("The resumed transfer must reconstruct the exact source", audio, complete)
-                assertEquals(hash, sha256(complete))
+                val store = OfflineStore(context)
+                try {
+                    val finalFile = store.download(api, accountId, track)
+                    val complete = finalFile.readBytes()
+                    assertArrayEquals("OfflineStore must resume and finalize the exact source", audio, complete)
+                    assertEquals(hash, sha256(complete))
+                    assertEquals("The finalized file must be referenced by the account's offline library", finalFile,
+                        store.localFile(accountId, trackId, hash, expectedSize.toLong()))
+                    assertTrue("Verified finalization should consume the partial file", !part.exists())
+                } finally {
+                    store.close()
+                }
 
                 val request = server.takeRequest()
                 assertEquals("/library/song/$trackId", request.path)
@@ -115,8 +126,7 @@ class OfflineTransferProcessDeathTest {
                 assertEquals("session=process-resume-session", request.getHeader("Cookie"))
             } finally {
                 api.cookieJar.clear()
-                part.delete()
-                state.edit().clear().commit()
+                clearQaAppState(context)
             }
         }
     }
