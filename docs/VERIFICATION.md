@@ -2,6 +2,14 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — Android emulator instrumentation baseline (2026-12-10)
+
+- Device: existing `Pixel_9_Pro_XL` AVD, Android 17 / API 37, serial `emulator-5554`. Commands are pinned to this emulator; the owner's physical phone was not targeted.
+- Command from `android/`: `$env:JAVA_HOME='F:\android_studio\jbr'; $env:ANDROID_SERIAL='emulator-5554'; .\gradlew.bat :app:connectedQaAndroidTest` — passed 5/5 instrumentation checks, 0 failures/errors/skips.
+- Reusable checks: fresh-install sign-in guidance and offline empty state; production Media3 service playback of generated WAV fixtures and explicit Next outside the Activity; natural end-of-track transition; Android SystemUI notification-shade metadata plus Pause/Next controls; isolated production `OfflineStore` SQLite persistence of cached library/playlist data, playlist sync selection, pending listening events and acknowledged-event removal across database reopen, including account isolation.
+- `qa` is an isolated build type with application ID suffix `.qa`; setup clears only this test package's preferences, database and fixture directories. The regular app installation and its saved sessions/library are not reset.
+- This does not verify authenticated FastAPI-to-Android streaming, Android network interruption/resume, SystemUI lock-screen visibility, real audio output or physical-device behavior. Those remain open; the AVD currently has no active keyguard. The cleartext URL policy remains covered by the JVM `ServerEndpointPolicyTest`.
+
 ## Latest verification — M9 account-scoped Android Home shortcuts (2026-12-10)
 
 - Backend contract: `MODE=local; .venv\\Scripts\\python.exe -m unittest discover -s tests -p test_smart_playlists_and_tags.py -q` — 13 tests passed. Coverage verifies default and saved shortcuts, preservation when a website client saves only sections/rules, valid account-owned manual/smart playlist references, removal of deleted playlist shortcuts, and rejection of unknown, duplicate, excessive or another user's playlist IDs.
@@ -140,14 +148,13 @@ git diff --check
 
 For new test runners, set isolated `DATA_ROOT`, `MEDIA_ROOT`, `BACKUP_ROOT` and `TEMP_ROOT` before importing the application. Keep `MODE=local` for the HTTP test clients. Inspect fixtures; never point them at live downloads. Extract the actual inline JavaScript from `templates/library.html` for syntax checking until it is modularized.
 
-Android from `android/` once wrapper and SDK are available:
+Android from `android/` with Android Studio's JDK and SDK installed:
 
 ```powershell
-.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
-.\gradlew.bat :app:connectedDebugAndroidTest
-adb devices
-adb shell dumpsys media_session
-adb logcat -d -s PersonalMusicPlayback
+.\gradlew.bat :app:assembleDebug :app:testQaUnitTest
+$env:ANDROID_SERIAL='emulator-5554'; .\gradlew.bat :app:connectedQaAndroidTest
+adb -s emulator-5554 shell dumpsys media_session
+adb -s emulator-5554 logcat -d -s PersonalMusicPlayback
 ```
 
 The repository now includes Gradle wrapper scripts/JAR and JVM test sources. The current Android SDK/JDK configuration is machine-local and must stay out of version control.

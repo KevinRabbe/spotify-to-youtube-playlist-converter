@@ -386,7 +386,7 @@ async function main() {
         assert.equal(stats30d.title, "Statistics");
         assert.equal(stats30d.period, "30d");
         assert.equal(stats30d.plays, "1");
-        assert.equal(stats30d.tracks, 1, "the recorded listening event should appear in rankings");
+        assert.equal(stats30d.tracks, 2, "the recorded listening event and both streamed track starts should appear in rankings");
         assert.equal(stats30d.bars, 30, "the daily trend should render the complete date window");
         assert.ok(stats30d.overflow <= 1, `Statistics page overflows horizontally: ${JSON.stringify(stats30d)}`);
         await cdp.evaluate("(() => {const period=document.querySelector('#stat_period');period.value='12m';period.dispatchEvent(new Event('change',{bubbles:true}))})()");

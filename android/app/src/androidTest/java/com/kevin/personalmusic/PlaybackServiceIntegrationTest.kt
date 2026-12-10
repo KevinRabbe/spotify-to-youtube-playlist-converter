@@ -1,0 +1,176 @@
+package com.kevin.personalmusic
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import android.os.SystemClock
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.onElement
+import androidx.test.uiautomator.onElements
+import androidx.test.uiautomator.textAsString
+import androidx.test.uiautomator.uiAutomator
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
+
+@RunWith(AndroidJUnit4::class)
+class PlaybackServiceIntegrationTest {
+    private lateinit var context: Context
+    private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
+    private var controller: MediaController? = null
+
+    @Before
+    fun connectToTheProductionMediaSessionService() {
+        context = InstrumentationRegistry.getInstrumentation().targetContext
+        clearQaAppState(context)
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        controllerFuture = MediaController.Builder(context, token).buildAsync()
+        controller = controllerFuture!!.get(15, TimeUnit.SECONDS)
+    }
+
+    @After
+    fun releaseControllerAndStopPlayback() {
+        controller?.let { player ->
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                runCatching { player.pause(); player.clearMediaItems() }
+                MediaController.releaseFuture(controllerFuture!!)
+            }
+        }
+        controller = null
+        controllerFuture = null
+    }
+
+    @Test
+    fun mediaSessionPlaysLocalSyntheticTracksAndHandlesNextOutsideTheActivity() {
+        val first = wavFile("session-first.wav", seconds = 2, frequency = 440)
+        val second = wavFile("session-second.wav", seconds = 4, frequency = 660)
+        val player = requireNotNull(controller)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            player.setMediaItems(listOf(mediaItem("first", "Synthetic first", first), mediaItem("second", "Synthetic second", second)))
+            player.prepare()
+            player.play()
+        }
+
+        await("first synthetic track playing") {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ready = player.playbackState == Player.STATE_READY && player.isPlaying && player.currentMediaItem?.mediaId == "first"
+            }
+            ready
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            assertTrue("MediaSession must expose Next for a two-item queue", player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM))
+            player.seekToNextMediaItem()
+        }
+        await("second synthetic track playing after MediaSession Next") {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ready = player.playbackState == Player.STATE_READY && player.isPlaying && player.currentMediaItem?.mediaId == "second"
+            }
+            ready
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { assertEquals("Synthetic second", player.mediaMetadata.title.toString()) }
+    }
+
+    @Test
+    fun mediaSessionAdvancesAutomaticallyWhenASyntheticTrackEnds() {
+        val first = wavFile("natural-first.wav", seconds = 1, frequency = 330)
+        val second = wavFile("natural-second.wav", seconds = 5, frequency = 550)
+        val player = requireNotNull(controller)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            player.setMediaItems(listOf(mediaItem("natural-first", "Natural first", first), mediaItem("natural-second", "Natural second", second)))
+            player.prepare()
+            player.play()
+        }
+
+        await("natural transition to the second synthetic track") {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ready = player.playbackState == Player.STATE_READY && player.isPlaying && player.currentMediaItem?.mediaId == "natural-second"
+            }
+            ready
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { assertEquals("Natural second", player.mediaMetadata.title.toString()) }
+    }
+
+    @Test
+    fun activeMediaSessionPublishesTransportControlsInTheSystemNotificationShade() {
+        val first = wavFile("notification-first.wav", seconds = 20, frequency = 440)
+        val second = wavFile("notification-second.wav", seconds = 20, frequency = 660)
+        val player = requireNotNull(controller)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            player.setMediaItems(listOf(mediaItem("notification-first", "Notification fixture", first), mediaItem("notification-second", "Next fixture", second)))
+            player.prepare()
+            player.play()
+        }
+        await("notification fixture playing") {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ready = player.playbackState == Player.STATE_READY && player.isPlaying && player.currentMediaItem?.mediaId == "notification-first"
+            }
+            ready
+        }
+
+        uiAutomator {
+            device.openNotification()
+            onElement { textAsString() == "Notification fixture" }
+            onElements { contentDescription == "Pause" || textAsString() == "Pause" }
+            onElements { contentDescription == "Next" || textAsString() == "Next" }
+        }
+    }
+
+    private fun mediaItem(id: String, title: String, file: File) = MediaItem.Builder()
+        .setMediaId(id)
+        .setUri(Uri.fromFile(file))
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setArtist("Instrumentation Fixture").build())
+        .build()
+
+    private fun wavFile(name: String, seconds: Int, frequency: Int): File {
+        val sampleRate = 16_000
+        val sampleCount = sampleRate * seconds
+        val dataBytes = sampleCount * 2
+        val buffer = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put("RIFF".toByteArray(Charsets.US_ASCII))
+        buffer.putInt(36 + dataBytes)
+        buffer.put("WAVE".toByteArray(Charsets.US_ASCII))
+        buffer.put("fmt ".toByteArray(Charsets.US_ASCII))
+        buffer.putInt(16)
+        buffer.putShort(1)
+        buffer.putShort(1)
+        buffer.putInt(sampleRate)
+        buffer.putInt(sampleRate * 2)
+        buffer.putShort(2)
+        buffer.putShort(16)
+        buffer.put("data".toByteArray(Charsets.US_ASCII))
+        buffer.putInt(dataBytes)
+        repeat(sampleCount) { index ->
+            val phase = 2.0 * Math.PI * frequency * index / sampleRate
+            buffer.putShort((Math.sin(phase) * Short.MAX_VALUE * 0.2).toInt().toShort())
+        }
+        val file = File(context.cacheDir, name)
+        file.writeBytes(buffer.array())
+        return file
+    }
+
+    private fun await(description: String, timeoutMs: Long = 15_000, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (condition()) return
+            SystemClock.sleep(50)
+        }
+        assertTrue("Timed out waiting for $description", condition())
+    }
+}
