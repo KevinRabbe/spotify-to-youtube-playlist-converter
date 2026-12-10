@@ -282,7 +282,8 @@ Updated: 2026-12-10
 
 - The browser Queue now offers Smart shuffle, which leaves the active/played portion unchanged and orders only upcoming tracks. It preserves intentional duplicate queue entries, spaces artists when a feasible ordering exists, and can weight favorites, less-played/long-unheard tracks, and down-rank repeated skips.
 - The four options are saved per account in the browser profile. They default to artist spacing only and remain opt-in for preference-based weighting.
-- The shared browser algorithm uses feasibility look-ahead so a locally valid pick does not strand identical-artist tracks at the end when a full no-adjacent ordering exists.
-- Verification: 40/40 DOM and rule tests pass; the isolated rendered Chrome smoke validates option rendering/persistence and artist spacing. Browser syntax and `git diff --check` pass. Android source and the Pixel were not touched.
+- Browser and Android smart shuffle use feasibility look-ahead so a locally valid pick does not strand identical-artist tracks at the end when a full no-adjacent ordering exists.
+- Verification: 40/40 DOM and rule tests pass; the isolated rendered Chrome smoke validates option rendering/persistence and artist spacing. Browser syntax and `git diff --check` pass. The Pixel was not accessed or updated.
 - The rendered Chrome smoke now also streams synthetic three-second PCM WAV tracks through the real FastAPI route, checks both explicit Next and natural track completion to the next playing item. This adds browser online-transition coverage; it does not establish Android background/lock-screen behavior.
+- Android's seeded look-ahead regression passes as part of 36 JVM tests (0 failures/skips); `:app:assembleDebug` succeeded. Latest APK: `android/app/build/outputs/apk/debug/app-debug.apk` (ignored).
 - M7 remains partial: gapless transition behavior, configurable crossfade, equalizer, and volume normalization are not yet implemented and signal-verified.

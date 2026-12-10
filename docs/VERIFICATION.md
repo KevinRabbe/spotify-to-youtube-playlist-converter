@@ -142,6 +142,7 @@ Pending for the Pixel:
 - Bluetooth transport controls and real audible behavior, if not already demonstrated.
 - Playback while the PC server is fully shut down, if automated testing cannot establish it.
 - Playlist offline sync and overlap/removal, once a populated playlist exists.
+- Android Smart shuffle uses the configured artist-spacing/favorite/discovery/skip preferences and remains stable with small or single-artist libraries.
 - Any genuinely physical-only mobile-data/VPN and seek scenario remaining after controlled integration tests.
 
 Never toggle the owner's network, wipe their app data or interrupt a live music session during unattended work.
@@ -198,6 +199,7 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | --- | --- | --- |
 | Ordering invariants and weighting | Pass | DOM/rule suite verifies every queue occurrence is retained, no adjacent same-artist pair when a feasible arrangement exists across 25 seeded runs, and favorite, discovery, and skip preferences affect ordering. |
 | Queue integration and preferences | Pass | The Queue action keeps current/played positions fixed, smart-shuffles only upcoming tracks, disables itself with fewer than two upcoming entries, and stores the four options under the signed-in account key. DOM test covers queue invariants and persistence. |
+| Android smart shuffle feasibility | Pass | Added seeded Kotlin regression coverage for the tail-stranding case; `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful, 36 JVM tests, 0 failures, 0 errors, 0 skipped. The updated debug APK is ignored at `android/app/build/outputs/apk/debug/app-debug.apk`. |
 | Rendered browser | Pass | Isolated Chrome smoke verifies four Playback controls, account-scoped preference save, smart shuffle artist spacing, and zero JavaScript exceptions/layout overflow. |
 | Actual browser streaming and track transitions | Pass | The same Chrome run uses generated three-second PCM WAV fixtures, streams through the isolated authenticated FastAPI server, checks explicit Next and natural end-of-track advance, and confirms the following item is ready and playing. This does not verify Android background or lock-screen controls. |
 | Remaining M7 audio processing | Pending implementation/verification | Crossfade, equalizer, normalization and actual gapless/output behavior remain unavailable and must be validated against generated audio before they can be claimed. Android Media3 behavior has not been changed. |
