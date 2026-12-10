@@ -37,7 +37,7 @@ test("actual inline browser script parses and IDs remain unique",()=>{
     assert.doesNotThrow(()=>new Function(script));
     const ids=[...html.matchAll(/\bid=["']([^"']+)["']/g)].map(m=>m[1]);
     assert.equal(ids.length,new Set(ids).size);
-    for(const m of html.matchAll(/(?:\$|querySelector(?:All)?)\(\s*["']#([A-Za-z][\w-]*)["']/g)) assert.ok(ids.includes(m[1]),m[1]);
+    for(const m of html.matchAll(/(?:\$|querySelector(?:All)?)\(\s*["']#([A-Za-z][\w-]*)["']/g)) assert.ok(m[1].endsWith("_")?ids.some(id=>id.startsWith(m[1])):ids.includes(m[1]),m[1]);
     assert.equal((html.match(/<audio id="audio"/g)||[]).length,1);
 });
 test("approved shell bindings and distinct playlist search are present",()=>{
@@ -82,7 +82,7 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     const storage=new Map();
     const localStorage={get length(){return storage.size;},key:i=>[...storage.keys()][i]??null,getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)};
     const winEvents={};
-    const window={innerWidth:width,localStorage,location:{href:"/"},addEventListener:(name,fn)=>{(winEvents[name]??=[]).push(fn);}};
+    const window={innerWidth:width,localStorage,location:{href:"/"},confirm:()=>true,addEventListener:(name,fn)=>{(winEvents[name]??=[]).push(fn);}};
     const resize=w=>{window.innerWidth=w;(winEvents.resize||[]).forEach(fn=>fn());};
     let failed=initialFailure;
     const songs={},tags={};
@@ -96,8 +96,8 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     const homeRules={favorites:{logic:"and",rules:[{field:"favorite",operator:"eq",value:true}],limit:5000},recently_played:{logic:"and",rules:[],limit:5000}};
     const homeSections=["recently_played","favorites"];
     const stats={total_songs:120,total_plays:100,total_duration_seconds:28800,favorite_songs:30,home_collections:{recently_played:[{video_id:"track-0"}],favorites:[{video_id:"track-0"}]},home_collection_counts:{favorites:30,recently_played:120},top_songs:[],top_artists:[]};
-    const payloads={"/api/library":{songs,track_tags:tags,context:{user_id:"test-user",username:"Test",role:"user"}},"/api/playlists":playlists,"/api/smart-playlists":[],"/api/preferences":{home_sections:homeSections,home_rules:homeRules,home_default_rules:homeRules,home_default_sections:homeSections},"/api/stats":stats,"/api/devices":{devices:[{id:"d1",name:"Browser"}],device:{id:"d1"}},"/api/playback-sessions":{sessions:[]},"/api/library/import-roots":{roots:[]},"/auth/sessions":{sessions:[]}};
-    let writes=0;const listeningRequests=[];let uuidCounter=0;
+    const payloads={"/api/library":{songs,track_tags:tags,context:{user_id:"test-user",username:"Test",role:"user"}},"/api/playlists":playlists,"/api/smart-playlists":[],"/api/preferences":{home_sections:homeSections,home_rules:homeRules,home_default_rules:homeRules,home_default_sections:homeSections},"/api/stats":stats,"/api/devices":{devices:[{id:"d1",name:"Browser"}],device:{id:"d1"}},"/api/playback-sessions":{sessions:[]},"/api/collections":{collections:[{id:"private:test-user",name:"My collection",owner_user_id:"test-user",owner_username:"Test",visibility:"private"}]},"/api/collections/private%3Atest-user/members":{members:[{user_id:"guest",username:"Guest",active:true}]},"/api/collections/private%3Atest-user/share-targets":{users:[{id:"test-user",username:"Test"},{id:"guest",username:"Guest"}]},"/api/users":{users:[{id:"test-user",username:"Test",role:"admin",active:true},{id:"guest",username:"Guest",role:"user",active:true}]},"/api/system/info":{mode:"remote",bind_host:"127.0.0.1",port:8000,has_ffmpeg:false,paths:{media_root:"/synthetic/media"},capabilities:{range_streaming:true}},"/api/library/import-roots":{roots:[{id:"synthetic",name:"Music root"}]},"/api/backups":[{file:"library_backup_test.json",size_bytes:1024,modified_at:"2026-12-10"}],"/auth/sessions":{sessions:[{id:"s1",device_id:"d1",created_at:"2026-12-10",last_seen_at:"2026-12-10"}],current_session_id:"s1"}};
+    let writes=0;const listeningRequests=[];const backupRequests=[];let uuidCounter=0;
     const fetch=async (url,options={})=>{
         if(failed)throw new TypeError("network disconnected");
         if(url.startsWith("/api/stats/activity?period=")){
@@ -105,6 +105,11 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
             return {ok:true,json:async()=>({period,anchor:"2026-12-10",start:period==="30d"?"2026-11-11":null,totals:{sessions:4,listened_ms:period==="all"?7200000:3600000,plays:3,meaningful_plays:2,skips:1},trend_unit:period==="30d"?"day":"month",trend:[{bucket:period==="30d"?"2026-12-10":"2026-12",listened_ms:3600000}],top_tracks:{listened_ms:[row],meaningful_plays:[row],plays:[row]},top_artists:{listened_ms:[row],meaningful_plays:[row],plays:[row]},recent:[row]})};
         }
         if(url==="/api/listening-events"){const body=JSON.parse(options.body);listeningRequests.push(body);return {ok:true,json:async()=>({accepted:body.events.map(e=>e.id),rejected:[]})};}
+        if(url==="/api/backup"&&options.method==="POST"){backupRequests.push("backup");return {ok:true,json:async()=>({backup_file:"safety_backup.json",size_bytes:2048})};}
+        if(url==="/api/restore"&&options.method==="POST"){backupRequests.push("restore");return {ok:true,json:async()=>({restored_from:JSON.parse(options.body).backup_file})};}
+        if(url.startsWith("/api/devices/")&&options.method==="DELETE")return {ok:true,json:async()=>({ok:true})};
+        if(url.startsWith("/auth/sessions/")&&options.method==="DELETE")return {ok:true,json:async()=>({ok:true})};
+        if(url==="/auth/logout"&&options.method==="POST")return {ok:true,json:async()=>({ok:true})};
         if(url.endsWith("/played"))throw Error("Legacy event endpoint must not be used by browser");
         if(url==="/api/library/query"){
             const rule=JSON.parse(options.body);
@@ -127,8 +132,8 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     };
     const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
-    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox,loadStatsActivity,openStatsFocus,renderStats};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")});
-    return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;},listeningRequests};
+    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox,loadStatsActivity,openStatsFocus,renderStats,restoreServerBackup};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")});
+    return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;},listeningRequests,backupRequests};
 }
 async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}
 
@@ -433,4 +438,75 @@ test("failed statistics period change does not display previous period totals",a
     a.setFailure(true);a.get("stat_period").value="12m";a.get("stat_period").emit("change");await settle();
     assert.equal(a.get("stat_listening_time").textContent,"—");assert.match(a.get("stat_activity_status").textContent,/Could not load/);
     a.setFailure(false);await a.app.loadStatsActivity();assert.equal(a.get("stat_listening_time").textContent,"1 h 0 min");
+});
+
+test("revoking the current device stops playback, clears its session and signs out",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.app.setView("account");await settle();
+    a.app.state.playbackDeviceId="d1";a.app.state.queue=["track-0"];a.app.state.queueIndex=0;
+    a.get("audio").src="/library/song/track-0";a.get("audio").paused=false;
+    const button={dataset:{accountAction:"revoke-device",id:"d1"}};
+    a.get(".settings-layout").emit("click",{target:{closest:()=>button}});
+    await settle();
+    assert.equal(a.get("audio").paused,true);assert.equal(a.get("audio").src,"");
+    assert.equal(a.app.state.queue.length,0);assert.equal(a.window.location.href,"/auth/login");
+    assert.equal(a.storage.has("music_device:test-user"),false);
+});
+
+test("revoking the current login session signs out after explicit confirmation",async()=>{
+    const a=createHarness(html,ui);await settle();a.app.setView("account");await settle();
+    const button={dataset:{accountAction:"revoke-session",id:"s1"}};
+    a.get(".settings-layout").emit("click",{target:{closest:()=>button}});await settle();
+    assert.equal(a.window.location.href,"/auth/login");
+    assert.equal(a.get("audio").paused,true);
+});
+
+test("canceling a device revocation leaves the device and playback untouched",async()=>{
+    const a=createHarness(html,ui);await settle();a.app.setView("account");await settle();
+    a.window.confirm=()=>false;
+    a.app.state.playbackDeviceId="d1";a.app.state.queue=["track-0"];a.app.state.queueIndex=0;
+    a.get("audio").src="/library/song/track-0";a.get("audio").paused=false;
+    const button={dataset:{accountAction:"revoke-device",id:"d1"}};
+    a.get(".settings-layout").emit("click",{target:{closest:()=>button}});await settle();
+    assert.equal(a.window.location.href,"/");assert.equal(a.get("audio").paused,false);
+    assert.equal(a.app.state.queue.length,1);
+});
+
+test("Settings tabs expose device-local layout, account access, and no server admin panel to regular users",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.get("nav_account").emit("click");await settle();
+    assert.equal(a.get("settings_panel_account").hidden,false);
+    assert.match(a.get("account_collections").innerHTML,/My collection/);
+    assert.equal(a.get("share_collection_panel").hidden,false);
+    assert.match(a.get("share_user_select").innerHTML,/Guest/);
+    assert.equal(a.get("settings_tab_server").hidden,true);
+    a.get("settings_tab_appearance").emit("click");
+    assert.equal(a.get("settings_panel_appearance").hidden,false);
+    a.get("settings_toggle_navigation").emit("click");
+    assert.equal(a.app.shellLayout.model().railCompact,true);
+    a.get("settings_tab_devices").emit("click");
+    assert.equal(a.get("settings_panel_devices").hidden,false);
+    assert.equal(a.get("settings_panel_appearance").hidden,true);
+});
+
+test("administrator Settings load read-only host details and collection grants",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.app.state.library.context.role="admin";
+    a.app.setView("account");await settle();
+    assert.equal(a.get("settings_tab_server").hidden,false);
+    assert.match(a.get("collection_members").innerHTML,/Guest/);
+    assert.match(a.get("server_status").innerHTML,/127\.0\.0\.1/);
+    assert.match(a.get("server_import_roots").innerHTML,/Music root/);
+    a.get("settings_tab_server").emit("click");
+    assert.equal(a.get("settings_panel_server").hidden,false);
+});
+
+test("server restore creates a safety backup before restoring the selected library backup",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.app.state.library.context.role="admin";
+    a.app.setView("account");await settle();
+    a.get("server_backup_select").value="library_backup_test.json";
+    await a.app.restoreServerBackup();
+    assert.deepEqual(a.backupRequests,["backup","restore"]);
+    assert.match(a.get("server_backup_status").textContent,/safety_backup\.json/);
 });

@@ -96,3 +96,16 @@ Never toggle the owner's network, wipe their app data or interrupt a live music 
 ## Progress/gate rules
 
 Record status as not run/pass/fail/blocked with revision, command or device observation, and concise evidence. A physical-only check can remain pending while independent work proceeds under the owner's explicit temporary exception. Actual implementation failures, security defects and data-integrity problems block dependent work. Do not falsely mark an unverified feature complete.
+
+## 2026-12-10 — Settings and access-control checkpoint
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Python backend and API | Pass, 65 tests with one skip | `.venv/Scripts/python.exe -m unittest discover -s tests -v`; isolated temporary DATA_ROOT/MEDIA_ROOT/BACKUP_ROOT/TEMP_ROOT. Includes session-to-device binding/reuse, current-device revoke, collection-grant owner checks/revocation, final-grant privacy and admin-only system information. One Windows symlink-escape fixture is skipped because the environment cannot create symlinks. |
+| Browser logic | Pass, 35 tests | `node --test tests/test_ui_shell.js`; isolated synthetic catalog and DOM stub. Covers regular/admin Settings tabs, device-local layout controls, server visibility, grant rendering, and safety-backup-before-restore ordering, plus previous queue/history/UI regressions. This is not a rendered Chromium/browser-engine run. |
+| Python syntax and whitespace | Pass | `python -m py_compile main.py database.py config.py security.py`; `git diff --check`. |
+| Android | Pass for latest Android source checkpoint | `JAVA_HOME=F:\android_studio\jbr; .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline`; Gradle reported `BUILD SUCCESSFUL`. No Android source changed during this Settings checkpoint. APK output is ignored under `android/app/build/outputs/apk/debug/app-debug.apk`. |
+| Public filesystem disclosure | Pass | Unauthenticated `/api/health` retains coarse health and compatibility fields but omits storage paths/bind details. `/api/system/info` returns 403 to a regular account and full paths only to an administrator. |
+| Rendered browser and physical device | Pending | No browser-engine automation dependency is installed in the workspace; no login was automated through the Windows UI. Physical Pixel checks are consolidated below and remain for the owner. |
+
+Run all application tests with isolated roots. Never point automated integration tests at the owner's live database, music directory or migration backups. `ui/website-shell` remains an open draft PR branch; this checkpoint is not merged to `main`.

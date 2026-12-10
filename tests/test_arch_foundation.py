@@ -165,16 +165,19 @@ class ArchitectureFoundationTests(unittest.TestCase):
         authed = self.client.get("/api/library")
         self.assertEqual(authed.status_code, 200)
 
-    def test_health_reports_mode_and_roots(self):
-        r = self.client.get("/api/health")
+    def test_public_health_reports_mode_without_disclosing_filesystem_paths(self):
+        r = TestClient(main.app).get("/api/health")
         self.assertEqual(r.status_code, 200)
         p = r.json()
         self.assertIn("mode", p)
-        self.assertIn("data_root", p)
-        self.assertIn("media_root", p)
-        self.assertIn("backup_root", p)
-        self.assertIn("temp_root", p)
-        self.assertIn("migration_report", p)
+        for field in ("data_root", "media_root", "backup_root", "temp_root", "database_path", "migration_report", "bind_host"):
+            self.assertNotIn(field, p)
+
+        info = self.client.get("/api/system/info")
+        self.assertEqual(info.status_code, 200)
+        self.assertIn("media_root", info.json()["paths"])
+        admin_health = self.client.get("/api/health")
+        self.assertIn("data_root", admin_health.json())
 
     def test_system_info_endpoint(self):
         r = self.client.get("/api/system/info")

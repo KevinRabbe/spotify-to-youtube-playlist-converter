@@ -826,6 +826,19 @@ def list_auth_sessions(path: str | os.PathLike[str], user_id: str) -> list[dict[
     return [dict(row) for row in rows]
 
 
+def auth_session_id_for_token(path: str | os.PathLike[str], user_id: str, token: str) -> str:
+    if not token:
+        return ""
+    initialize(path)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with connection(path) as conn:
+        row = conn.execute(
+            "SELECT id FROM auth_sessions WHERE token_hash=? AND user_id=? AND revoked_at IS NULL",
+            (token_hash, user_id),
+        ).fetchone()
+    return str(row["id"]) if row else ""
+
+
 def create_user(
     path: str | os.PathLike[str],
     state: dict[str, Any],
@@ -898,8 +911,9 @@ def list_collections(path: str | os.PathLike[str], user_id: str) -> list[dict[st
     initialize(path)
     with connection(path) as conn:
         rows = conn.execute(
-            "SELECT DISTINCT collections.id, collections.owner_user_id, collections.name, collections.visibility "
-            "FROM collections LEFT JOIN collection_members ON collection_members.collection_id=collections.id "
+            "SELECT DISTINCT collections.id, collections.owner_user_id, users.username AS owner_username, collections.name, collections.visibility "
+            "FROM collections JOIN users ON users.id=collections.owner_user_id "
+            "LEFT JOIN collection_members ON collection_members.collection_id=collections.id "
             "WHERE collections.owner_user_id=? OR collection_members.user_id=? "
             "OR (SELECT role FROM users WHERE id=?)='admin' ORDER BY collections.name COLLATE NOCASE",
             (user_id, user_id, user_id),
@@ -924,6 +938,36 @@ def set_collection_member(
             (collection_id, user_id, int(can_manage), now),
         )
         conn.execute("UPDATE collections SET visibility='shared' WHERE id=?", (collection_id,))
+    return True
+
+
+def list_collection_members(path: str | os.PathLike[str], collection_id: str) -> list[dict[str, Any]]:
+    initialize(path)
+    with connection(path) as conn:
+        rows = conn.execute(
+            "SELECT users.id AS user_id, users.username, users.active, collection_members.can_manage, collection_members.created_at "
+            "FROM collection_members JOIN users ON users.id=collection_members.user_id "
+            "WHERE collection_members.collection_id=? ORDER BY users.username COLLATE NOCASE",
+            (collection_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def remove_collection_member(path: str | os.PathLike[str], collection_id: str, user_id: str) -> bool:
+    initialize(path)
+    with connection(path) as conn:
+        cursor = conn.execute(
+            "DELETE FROM collection_members WHERE collection_id=? AND user_id=?",
+            (collection_id, user_id),
+        )
+        if cursor.rowcount != 1:
+            return False
+        remaining = conn.execute(
+            "SELECT COUNT(*) FROM collection_members WHERE collection_id=? AND can_read=1",
+            (collection_id,),
+        ).fetchone()[0]
+        if remaining == 0:
+            conn.execute("UPDATE collections SET visibility='private' WHERE id=?", (collection_id,))
     return True
 
 
@@ -966,12 +1010,49 @@ def release_unreferenced_media(path: str | os.PathLike[str], source_id: str) -> 
         return str(row["storage_key"] or "")
 
 
-def create_device(path: str | os.PathLike[str], user_id: str, name: str) -> str:
+def create_device(
+    path: str | os.PathLike[str], user_id: str, name: str,
+    session_token: str = "", requested_device_id: str = "",
+) -> str:
     initialize(path)
-    device_id = uuid.uuid4().hex
     now = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
     with connection(path) as conn:
+        if session_token:
+            token_hash = hashlib.sha256(session_token.encode("utf-8")).hexdigest()
+            session = conn.execute(
+                "SELECT id, device_id FROM auth_sessions WHERE token_hash=? AND user_id=? AND revoked_at IS NULL",
+                (token_hash, user_id),
+            ).fetchone()
+            if not session:
+                return ""
+            current_id = str(session["device_id"] or "")
+            if current_id:
+                current = conn.execute(
+                    "SELECT id FROM devices WHERE id=? AND user_id=? AND revoked_at IS NULL",
+                    (current_id, user_id),
+                ).fetchone()
+                if current:
+                    return current_id
+            if requested_device_id:
+                requested = conn.execute(
+                    "SELECT id FROM devices WHERE id=? AND user_id=? AND revoked_at IS NULL",
+                    (requested_device_id, user_id),
+                ).fetchone()
+                if requested:
+                    conn.execute(
+                        "UPDATE auth_sessions SET device_id=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
+                        (requested_device_id, session["id"], user_id),
+                    )
+                    return requested_device_id
+        device_id = uuid.uuid4().hex
         conn.execute("INSERT INTO devices(id, user_id, name, created_at) VALUES (?, ?, ?, ?)", (device_id, user_id, name, now))
+        if session_token:
+            cursor = conn.execute(
+                "UPDATE auth_sessions SET device_id=? WHERE token_hash=? AND user_id=? AND revoked_at IS NULL",
+                (device_id, token_hash, user_id),
+            )
+            if cursor.rowcount != 1:
+                raise RuntimeError("The authenticated session could not be linked to its device.")
     return device_id
 
 

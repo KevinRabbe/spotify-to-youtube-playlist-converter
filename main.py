@@ -714,7 +714,9 @@ def token_logout(request: Request):
 def auth_sessions(request: Request):
     user_id = _effective_user_id(request)
     sessions = database.list_auth_sessions(_database_path(), user_id)
-    return JSONResponse({"sessions": sessions})
+    token = str(request.session.get("session_token") or "")
+    current_session_id = database.auth_session_id_for_token(_database_path(), user_id, token)
+    return JSONResponse({"sessions": sessions, "current_session_id": current_session_id})
 
 
 @app.delete("/auth/sessions/{session_id}")
@@ -788,6 +790,40 @@ def api_collection_share(request: Request, collection_id: str, payload: dict = B
     return JSONResponse({"ok": True, "collection_id": collection_id, "user_id": target_id})
 
 
+@app.get("/api/collections/{collection_id}/members")
+def api_collection_members(request: Request, collection_id: str):
+    user_id = _effective_user_id(request)
+    collection = next((item for item in database.list_collections(_database_path(), user_id) if item["id"] == collection_id), None)
+    if not collection or (collection["owner_user_id"] != user_id and getattr(request.state, "role", "") != "admin"):
+        raise HTTPException(status_code=403, detail={"code": "collection_owner_required", "message": "Only the collection owner can manage its access."})
+    return JSONResponse({"members": database.list_collection_members(_database_path(), collection_id)})
+
+
+@app.get("/api/collections/{collection_id}/share-targets")
+def api_collection_share_targets(request: Request, collection_id: str):
+    user_id = _effective_user_id(request)
+    collection = next((item for item in database.list_collections(_database_path(), user_id) if item["id"] == collection_id), None)
+    if not collection or (collection["owner_user_id"] != user_id and getattr(request.state, "role", "") != "admin"):
+        raise HTTPException(status_code=403, detail={"code": "collection_owner_required", "message": "Only the collection owner can manage its access."})
+    users = [
+        {"id": user["id"], "username": user["username"]}
+        for user in database.list_users(_database_path())
+        if user["active"]
+    ]
+    return JSONResponse({"users": users})
+
+
+@app.delete("/api/collections/{collection_id}/members/{member_user_id}")
+def api_collection_member_revoke(request: Request, collection_id: str, member_user_id: str):
+    user_id = _effective_user_id(request)
+    collection = next((item for item in database.list_collections(_database_path(), user_id) if item["id"] == collection_id), None)
+    if not collection or (collection["owner_user_id"] != user_id and getattr(request.state, "role", "") != "admin"):
+        raise HTTPException(status_code=403, detail={"code": "collection_owner_required", "message": "Only the collection owner can manage its access."})
+    if not database.remove_collection_member(_database_path(), collection_id, member_user_id):
+        raise HTTPException(status_code=404, detail={"code": "collection_member_not_found", "message": "Collection access grant not found."})
+    return JSONResponse({"ok": True, "collection_id": collection_id, "user_id": member_user_id})
+
+
 @app.get("/api/collections")
 def api_collections(request: Request):
     return JSONResponse({"collections": database.list_collections(_database_path(), _effective_user_id(request))})
@@ -803,7 +839,12 @@ def api_device_create(request: Request, payload: dict = Body(...)):
     name = str((payload or {}).get("name") or "").strip()
     if not name or len(name) > 120:
         raise HTTPException(status_code=400, detail={"code": "invalid_device_name", "message": "Device name must be 1 to 120 characters."})
-    device_id = database.create_device(_database_path(), _effective_user_id(request), name)
+    user_id = _effective_user_id(request)
+    token = str(request.session.get("session_token") or "")
+    requested_device_id = str((payload or {}).get("device_id") or "")
+    device_id = database.create_device(_database_path(), user_id, name, token, requested_device_id)
+    if not device_id:
+        raise HTTPException(status_code=401, detail={"code": "authentication_required", "message": "Sign in again to register this device."})
     return JSONResponse({"ok": True, "device": {"id": device_id, "name": name}}, status_code=201)
 
 
@@ -1102,38 +1143,48 @@ async def api_library_import_folder(root_id: str, request: Request):
 
 
 @app.get('/api/health')
-def api_health():
+def api_health(request: Request):
     has_ffmpeg = shutil.which("ffmpeg") is not None
-    return JSONResponse({
+    payload = {
         "has_ffmpeg": has_ffmpeg,
         # Backward-compatible alias for older frontend checks.
         "ffmpeg_found": has_ffmpeg,
-        "library_path": LIBRARY_PATH,
-        "database_path": _database_path(),
-        "songs_dir": SONGS_DIR,
-        "data_root": DATA_ROOT,
-        "media_root": SONGS_DIR,
-        "backup_root": config.BACKUP_ROOT,
-        "temp_root": config.TEMP_ROOT,
         "mode": config.MODE,
-        "lan_mode": config.LAN_MODE,
         "token_required": AuthService.token_required(),
         "account_authentication_required": True,
-        "bind_host": config.APP_BIND_HOST,
-        "port": config.APP_PORT,
         "range_streaming_enabled": True,
-        "trust_proxy_headers": config.TRUST_PROXY_HEADERS,
         "enforce_https_in_remote": config.ENFORCE_HTTPS_IN_REMOTE,
         "api_contract_version": API_CONTRACT_VERSION,
-        "migration_report": LAST_MIGRATION_REPORT,
-    })
+    }
+    try:
+        _require_admin(request)
+    except HTTPException:
+        pass
+    else:
+        payload.update({
+            "library_path": LIBRARY_PATH,
+            "database_path": _database_path(),
+            "songs_dir": SONGS_DIR,
+            "data_root": DATA_ROOT,
+            "media_root": SONGS_DIR,
+            "backup_root": config.BACKUP_ROOT,
+            "temp_root": config.TEMP_ROOT,
+            "lan_mode": config.LAN_MODE,
+            "bind_host": config.APP_BIND_HOST,
+            "port": config.APP_PORT,
+            "trust_proxy_headers": config.TRUST_PROXY_HEADERS,
+            "migration_report": LAST_MIGRATION_REPORT,
+        })
+    return JSONResponse(payload)
 
 
 @app.get('/api/system/info')
 def api_system_info(request: Request):
+    _require_admin(request)
     return JSONResponse({
         "app": "personal-music-platform",
         "api_contract_version": API_CONTRACT_VERSION,
+        "has_ffmpeg": shutil.which("ffmpeg") is not None,
         "mode": config.MODE,
         "bind_host": config.APP_BIND_HOST,
         "port": config.APP_PORT,

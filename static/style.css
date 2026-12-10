@@ -754,7 +754,16 @@ input[type="search"]:focus, input[type="url"]:focus, input[type="text"]:focus {
     .builder-rule-controls { grid-template-columns: 1fr 1fr; }
 }
 /* Account and device management */
-.account-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; align-items: start; }
+.settings-layout { display: grid; gap: 1rem; align-items: start; }
+.settings-nav { display: flex; flex-wrap: wrap; gap: 0.4rem; border-bottom: 1px solid var(--panel-border); padding-bottom: 0.7rem; }
+.settings-tab { border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); padding: 0.55rem 0.8rem; cursor: pointer; }
+.settings-tab:hover { background: var(--bg2); color: var(--text-primary); }
+.settings-tab.active { border-color: var(--panel-border); background: var(--bg2); color: var(--text-primary); }
+.settings-content { display: grid; gap: 1rem; max-width: 900px; }
+.settings-panel { display: grid; gap: 0.8rem; }
+.settings-subpanel { display: grid; gap: 0.6rem; padding-top: 0.5rem; border-top: 1px solid var(--panel-border); }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.account-group { display: grid; gap: 0.45rem; padding: 0.8rem 0; border-top: 1px solid var(--panel-border); }
 .account-identity { color: var(--text-secondary); margin: 0.4rem 0 1rem; overflow-wrap: anywhere; }
 .account-list { display: grid; gap: 0.55rem; }
 .account-row { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; padding: 0.7rem 0; border-top: 1px solid var(--panel-border-2); }

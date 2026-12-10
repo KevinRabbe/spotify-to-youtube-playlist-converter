@@ -142,9 +142,11 @@ class ServerApi(context: Context) {
     fun registerDevice(accountId: String): String {
         val savedAccount = devicePreferences.getString("account_id", null)
         if (savedAccount != accountId) devicePreferences.edit().remove("device_id").apply()
-        devicePreferences.getString("device_id", null)?.let { if (it.isNotBlank()) return it }
         val name = "Android · ${Build.MODEL.take(90)}"
-        val body = JSONObject().put("name", name).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val savedDevice = devicePreferences.getString("device_id", null).orEmpty()
+        val payload = JSONObject().put("name", name)
+        if (savedDevice.isNotBlank()) payload.put("device_id", savedDevice)
+        val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val response = client.newCall(Request.Builder().url(url("api/devices")).post(body).build()).execute()
         response.use {
             if (!it.isSuccessful) throw IOException("Could not register this Android device.")

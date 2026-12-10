@@ -13,7 +13,7 @@ class BrowserTemplateTests(unittest.TestCase):
             html,
         )
         self.assertEqual(len(ids), len(set(ids)), "HTML IDs must be unique")
-        missing = sorted(set(selectors) - set(ids))
+        missing = sorted(selector for selector in set(selectors) if selector not in ids and not (selector.endswith("_") and any(item.startswith(selector) for item in ids)))
         self.assertEqual(missing, [], f"JavaScript references missing HTML IDs: {missing}")
 
     def test_playlist_builder_uses_shared_rule_filter_and_wires_all_actions(self):

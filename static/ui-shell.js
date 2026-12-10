@@ -167,7 +167,7 @@
         doc.addEventListener("keydown",e=>{if(e.key==="Escape"&&(overlays.rail||overlays.queue)) closeOverlays();});
         bindResize("rail_resize","rail"); bindResize("queue_resize","queue");
         render();
-        return {render,model,setQueueOpen,closeOverlays,resizePanel};
+        return {render,model,toggleRail,setQueueOpen,closeOverlays,resizePanel};
     }
     function homeDraft(enabled, known, rules) {
         const ids = [...new Set(enabled.filter(id => known.includes(id)))];

@@ -194,38 +194,74 @@
             </section>
 
             <section class="view" id="view_account" hidden>
-                <div class="account-layout">
-                    <section class="panel">
-                        <div class="panel-header"><div class="panel-title">Signed-in account</div></div>
-                        <div id="account_identity" class="account-identity"></div>
-                        <button class="btn btn-secondary btn-sm" id="btn_logout" type="button">Sign out</button>
-                    </section>
-                    <section class="panel">
-                        <div class="panel-header"><div class="panel-title">This browser</div></div>
-                        <div id="account_devices" class="account-list"></div>
-                    </section>
-                    <section class="panel">
-                        <div class="panel-header"><div class="panel-title">Active sessions</div></div>
-                        <div id="account_sessions" class="account-list"></div>
-                    </section>
-                    <section class="panel" id="admin_accounts_panel" hidden>
-                        <div class="panel-header"><div class="panel-title">Manage accounts</div></div>
-                        <form id="create_user_form" class="account-form">
-                            <label>Username<input name="username" required minlength="3" maxlength="64" autocomplete="off"></label>
-                            <label>Temporary password<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
-                            <label>Role<select name="role" class="select"><option value="user">Regular user</option><option value="admin">Administrator</option></select></label>
-                            <button class="btn btn-primary btn-sm" type="submit">Create account</button>
-                        </form>
-                        <div id="account_users" class="account-list"></div>
-                    </section>
-                    <section class="panel" id="share_collection_panel" hidden>
-                        <div class="panel-header"><div class="panel-title">Share a collection</div></div>
-                        <form id="share_collection_form" class="account-form">
-                            <label>Collection<select name="collection_id" id="share_collection_select" class="select" required></select></label>
-                            <label>Account<select name="user_id" id="share_user_select" class="select" required></select></label>
-                            <button class="btn btn-primary btn-sm" type="submit">Grant read access</button>
-                        </form>
-                    </section>
+                <div class="settings-layout">
+                    <nav class="settings-nav" aria-label="Settings sections" role="tablist">
+                        <button class="settings-tab active" id="settings_tab_playback" type="button" role="tab" aria-controls="settings_panel_playback" aria-selected="true" data-settings-tab="playback">Playback</button>
+                        <button class="settings-tab" id="settings_tab_appearance" type="button" role="tab" aria-controls="settings_panel_appearance" aria-selected="false" data-settings-tab="appearance">Appearance</button>
+                        <button class="settings-tab" id="settings_tab_account" type="button" role="tab" aria-controls="settings_panel_account" aria-selected="false" data-settings-tab="account">Account</button>
+                        <button class="settings-tab" id="settings_tab_devices" type="button" role="tab" aria-controls="settings_panel_devices" aria-selected="false" data-settings-tab="devices">Devices</button>
+                        <button class="settings-tab" id="settings_tab_library" type="button" role="tab" aria-controls="settings_panel_library" aria-selected="false" data-settings-tab="library">Library &amp; sharing</button>
+                        <button class="settings-tab" id="settings_tab_server" type="button" role="tab" aria-controls="settings_panel_server" aria-selected="false" data-settings-tab="server" hidden>Server</button>
+                    </nav>
+                    <div class="settings-content">
+                        <section class="panel settings-panel" id="settings_panel_playback" role="tabpanel" aria-labelledby="settings_tab_playback">
+                            <div class="panel-header"><div class="panel-title">Playback</div></div>
+                            <p class="stat-sub">Use the persistent player for play, pause, skip, shuffle, repeat, seek and volume. These controls apply immediately on this device.</p>
+                            <p class="stat-sub">Crossfade, equalizer and volume normalization are not available in this client yet.</p>
+                        </section>
+                        <section class="panel settings-panel" id="settings_panel_appearance" role="tabpanel" aria-labelledby="settings_tab_appearance" hidden>
+                            <div class="panel-header"><div class="panel-title">Appearance and layout</div></div>
+                            <p class="stat-sub">Layout choices are saved in this browser on this device.</p>
+                            <div class="settings-actions"><button class="btn btn-secondary btn-sm" id="settings_toggle_navigation" type="button">Toggle navigation width</button><button class="btn btn-secondary btn-sm" id="settings_toggle_queue" type="button">Show or hide queue</button></div>
+                        </section>
+                        <section class="panel settings-panel" id="settings_panel_account" role="tabpanel" aria-labelledby="settings_tab_account" hidden>
+                            <div class="panel-header"><div class="panel-title">Signed-in account</div></div>
+                            <div id="account_identity" class="account-identity"></div>
+                            <button class="btn btn-secondary btn-sm" id="btn_logout" type="button">Sign out</button>
+                            <section class="settings-subpanel" id="admin_accounts_panel" hidden>
+                                <div class="panel-header"><div class="panel-title">Manage accounts</div></div>
+                                <form id="create_user_form" class="account-form">
+                                    <label>Username<input name="username" required minlength="3" maxlength="64" autocomplete="off"></label>
+                                    <label>Temporary password<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+                                    <label>Confirm temporary password<input name="confirm_password" type="password" required minlength="12" autocomplete="new-password"></label>
+                                    <label>Role<select name="role" class="select"><option value="user">Regular user</option><option value="admin">Administrator</option></select></label>
+                                    <button class="btn btn-primary btn-sm" type="submit">Create account</button>
+                                </form>
+                                <div id="account_users" class="account-list"></div>
+                            </section>
+                        </section>
+                        <section class="panel settings-panel" id="settings_panel_devices" role="tabpanel" aria-labelledby="settings_tab_devices" hidden>
+                            <div class="panel-header"><div class="panel-title">This browser and other devices</div></div>
+                            <div id="account_devices" class="account-list"></div>
+                            <div class="panel-header"><div class="panel-title">Active sessions</div></div>
+                            <div id="account_sessions" class="account-list"></div>
+                        </section>
+                        <section class="panel settings-panel" id="settings_panel_library" role="tabpanel" aria-labelledby="settings_tab_library" hidden>
+                            <div class="panel-header"><div class="panel-title">Accessible collections</div></div>
+                            <div id="account_collections" class="account-list"></div>
+                            <section class="settings-subpanel" id="share_collection_panel" hidden>
+                                <div class="panel-header"><div class="panel-title">Share a collection</div></div>
+                                <form id="share_collection_form" class="account-form">
+                                    <label>Collection<select name="collection_id" id="share_collection_select" class="select" required></select></label>
+                                    <label>Account<select name="user_id" id="share_user_select" class="select" required></select></label>
+                                    <button class="btn btn-primary btn-sm" type="submit">Grant read access</button>
+                                </form>
+                                <div id="collection_members" class="account-list"></div>
+                            </section>
+                        </section>
+                        <section class="panel settings-panel" id="settings_panel_server" role="tabpanel" aria-labelledby="settings_tab_server" hidden>
+                <div class="panel-header"><div class="panel-title">Server status · administrator only</div></div>
+                <p class="stat-sub">Host paths and import folders are read-only here. Change server settings on the host. No credentials are shown here.</p>
+                            <div id="server_status" class="account-list"></div>
+                            <div class="panel-header"><div class="panel-title">Configured import folders</div></div>
+                            <div id="server_import_roots" class="account-list"></div>
+                            <div class="panel-header"><div><div class="panel-title">Library backups</div><div class="stat-sub">Includes library and playlist data, not audio files.</div></div></div>
+                            <div class="settings-actions"><button class="btn btn-secondary btn-sm" id="server_backup_create" type="button">Create backup</button><button class="btn btn-secondary btn-sm" id="server_backup_refresh" type="button">Refresh backup list</button></div>
+                            <label>Available backups<select id="server_backup_select" class="select"></select></label>
+                            <button class="btn btn-secondary btn-sm" id="server_backup_restore" type="button" disabled>Restore selected backup</button>
+                            <p id="server_backup_status" class="stat-sub" role="status"></p>
+                        </section>
+                    </div>
                 </div>
             </section>
         </main>
@@ -544,6 +580,7 @@
             repeat: "off", // off | all | one
             queuePersistenceReady: false,
             playbackDeviceId: "",
+            currentAuthSessionId: "",
             restorePositionSeconds: null,
             lastPlaybackSyncAt: 0,
             playbackSyncTimer: null,
@@ -680,6 +717,15 @@
             const ss = Math.floor(s % 60);
             if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
             return `${m}:${String(ss).padStart(2, "0")}`;
+        }
+
+        function fmtBytes(value) {
+            const bytes = Math.max(0, Number(value) || 0);
+            if (bytes < 1024) return `${bytes} B`;
+            const units = ["KB", "MB", "GB"];
+            let size = bytes / 1024, unit = 0;
+            while (size >= 1024 && unit < units.length - 1) { size /= 1024; unit++; }
+            return `${size.toFixed(size < 10 ? 1 : 0)} ${units[unit]}`;
         }
 
         const MASTER_VOLUME_CAP = 0.35;
@@ -1006,12 +1052,12 @@
             const deviceKey = deviceStorageKey();
             let deviceId = "";
             try { deviceId = localStorage.getItem(deviceKey) || ""; } catch (e) {}
-            const devices = await apiGet("/api/devices");
-            if (!devices.devices?.some(device => device.id === deviceId && !device.revoked_at)) {
-                const created = await apiSend("/api/devices", "POST", { name: `Browser - ${navigator.platform || "Desktop"}` });
-                deviceId = created.device.id;
-                try { localStorage.setItem(deviceKey, deviceId); } catch (e) {}
-            }
+            const registered = await apiSend("/api/devices", "POST", {
+                name: `Browser - ${navigator.platform || "Desktop"}`,
+                ...(deviceId ? { device_id: deviceId } : {}),
+            });
+            deviceId = registered.device.id;
+            try { localStorage.setItem(deviceKey, deviceId); } catch (e) {}
             state.playbackDeviceId = deviceId;
             const result = await apiGet("/api/playback-sessions");
             const saved = (result.sessions || []).find(item => item.device_id === deviceId)?.state;
@@ -1129,7 +1175,7 @@
                 loadStatsActivity();
             } else {
                 setText($("#view_title"), "Settings");
-                setText($("#view_status"), "Sessions and devices");
+                setText($("#view_status"), "Playback, appearance, account and access controls");
                 renderAccount().catch(err => toast(err.message || err));
             }
         }
@@ -1445,32 +1491,106 @@
             setQueue(playlist?.name || "Playlist",ids,0);
         }
 
+        function switchSettingsTab(name) {
+            const sections = ["playback", "appearance", "account", "devices", "library", "server"];
+            if (!sections.includes(name) || (name === "server" && state.library?.context?.role !== "admin")) return;
+            for (const section of sections) {
+                const button = $("#settings_tab_" + section);
+                const panel = $("#settings_panel_" + section);
+                const active = section === name;
+                button.classList.toggle("active", active);
+                button.setAttribute("aria-selected", String(active));
+                panel.hidden = !active || button.hidden;
+            }
+        }
+
+        async function loadServerBackups() {
+            const backups = await apiGet("/api/backups");
+            const select = $("#server_backup_select");
+            select.innerHTML = (backups || []).map(item => `<option value="${escapeHtml(item.file)}">${escapeHtml(item.file)} · ${fmtBytes(item.size_bytes)} · ${escapeHtml(item.modified_at || "")}</option>`).join("");
+            $("#server_backup_restore").disabled = !(backups || []).length;
+            if (!(backups || []).length) setText($("#server_backup_status"), "No library backups found.");
+            return backups || [];
+        }
+
+        async function createServerBackup() {
+            const result = await apiSend("/api/backup", "POST", {});
+            setText($("#server_backup_status"), `Created ${result.backup_file} · ${fmtBytes(result.size_bytes)}`);
+            await loadServerBackups();
+            toast("Library backup created");
+            return result;
+        }
+
+        async function restoreServerBackup() {
+            const backupFile = $("#server_backup_select").value;
+            if (!backupFile) return toast("Choose a backup first");
+            if (!window.confirm(`Restore ${backupFile}? This replaces the current library and playlist data. A safety backup will be created first.`)) return;
+            setText($("#server_backup_status"), "Creating a safety backup before restore…");
+            try {
+                const safety = await apiSend("/api/backup", "POST", {});
+                const restored = await apiSend("/api/restore", "POST", { backup_file: backupFile });
+                await refresh();
+                await loadServerBackups();
+                setText($("#server_backup_status"), `Restored ${restored.restored_from}. Safety backup: ${safety.backup_file}.`);
+                toast("Library restore complete");
+                return restored;
+            } catch (err) {
+                setText($("#server_backup_status"), `Restore failed: ${err.message || err}`);
+                throw err;
+            }
+        }
+
         async function renderAccount() {
             const context = state.library?.context || {};
             setText($("#account_identity"), `${context.username || context.user_id || "Account"} · ${context.role || "user"}`);
-            const [deviceResult, sessionResult] = await Promise.all([apiGet("/api/devices"), apiGet("/auth/sessions")]);
+            const [deviceResult, sessionResult, collectionResult] = await Promise.all([apiGet("/api/devices"), apiGet("/auth/sessions"), apiGet("/api/collections")]);
+            state.currentAuthSessionId = sessionResult.current_session_id || "";
             $("#account_devices").innerHTML = (deviceResult.devices || []).map(device => `
                 <div class="account-row"><div><strong>${escapeHtml(device.name)}</strong><small>${device.revoked_at ? "Revoked" : "Active"}${device.id === state.playbackDeviceId ? " · This browser" : ""}</small></div>
                 ${device.revoked_at ? "" : `<button class="btn btn-secondary btn-sm" type="button" data-account-action="revoke-device" data-id="${escapeHtml(device.id)}">Revoke</button>`}</div>
             `).join("") || `<div class="empty">No devices registered.</div>`;
+            const deviceNames = new Map((deviceResult.devices || []).map(device => [device.id, device.name]));
             $("#account_sessions").innerHTML = (sessionResult.sessions || []).map(session => `
-                <div class="account-row"><div><strong>Session ${escapeHtml(session.id.slice(0, 8))}</strong><small>Last active ${escapeHtml(session.last_seen_at || session.created_at || "")}${session.revoked_at ? " · Revoked" : ""}</small></div>
+                <div class="account-row"><div><strong>${session.id === sessionResult.current_session_id ? "This session" : `Session ${escapeHtml(session.id.slice(0, 8))}`}</strong><small>${session.device_id ? escapeHtml(deviceNames.get(session.device_id) || "Registered device") + " · " : ""}Last active ${escapeHtml(session.last_seen_at || session.created_at || "")}${session.revoked_at ? " · Revoked" : ""}</small></div>
                 ${session.revoked_at ? "" : `<button class="btn btn-secondary btn-sm" type="button" data-account-action="revoke-session" data-id="${escapeHtml(session.id)}">Revoke</button>`}</div>
             `).join("") || `<div class="empty">No sessions found.</div>`;
             const isAdmin = context.role === "admin";
             $("#admin_accounts_panel").hidden = !isAdmin;
+            $("#settings_tab_server").hidden = !isAdmin;
+            const manageableCollections = (collectionResult.collections || []).filter(collection => isAdmin || collection.owner_user_id === context.user_id);
+            $("#share_collection_panel").hidden = manageableCollections.length === 0;
+            $("#account_collections").innerHTML = (collectionResult.collections || []).map(collection => `
+                <div class="account-row"><div><strong>${escapeHtml(collection.name)}</strong><small>${escapeHtml(collection.visibility)} · ${collection.owner_user_id === context.user_id ? "Owned by you" : `Shared by ${escapeHtml(collection.owner_username || "another account")}`}</small></div></div>
+            `).join("") || `<div class="empty">No accessible collections.</div>`;
+            const [memberResults, shareTargetResult] = manageableCollections.length ? await Promise.all([
+                Promise.all(manageableCollections.map(collection => apiGet(`/api/collections/${encodeURIComponent(collection.id)}/members`))),
+                isAdmin ? Promise.resolve(null) : apiGet(`/api/collections/${encodeURIComponent(manageableCollections[0].id)}/share-targets`)
+            ]) : [[], null];
+            let shareUsers = shareTargetResult?.users || [];
             if (isAdmin) {
-                const [result, collectionResult] = await Promise.all([apiGet("/api/users"), apiGet("/api/collections")]);
+                const [result, health, roots] = await Promise.all([apiGet("/api/users"), apiGet("/api/system/info"), apiGet("/api/library/import-roots")]);
+                shareUsers = result.users || [];
                 $("#account_users").innerHTML = (result.users || []).map(user => `
                     <div class="account-row"><div><strong>${escapeHtml(user.username)}</strong><small>${escapeHtml(user.role)} · ${user.active ? "Active" : "Disabled"}</small></div>
                     ${(user.id !== context.user_id || user.role !== "admin") ? `<button class="btn btn-secondary btn-sm" type="button" data-account-action="toggle-user" data-id="${escapeHtml(user.id)}" data-active="${user.active ? "1" : "0"}">${user.active ? "Disable" : "Enable"}</button>` : ""}</div>
                 `).join("") || `<div class="empty">No accounts found.</div>`;
-                $("#share_collection_panel").hidden = false;
-                $("#share_collection_select").innerHTML = (collectionResult.collections || []).map(collection => `<option value="${escapeHtml(collection.id)}">${escapeHtml(collection.name)} · ${escapeHtml(collection.owner_user_id)}</option>`).join("");
-                $("#share_user_select").innerHTML = (result.users || []).filter(user => user.active).map(user => `<option value="${escapeHtml(user.id)}">${escapeHtml(user.username)}</option>`).join("");
+                $("#server_status").innerHTML = `<div class="account-row"><div><strong>${health.mode === "remote" ? "Remote mode · HTTPS enforced" : "Local mode"}</strong><small>Bind ${escapeHtml(health.bind_host)} · port ${escapeHtml(health.port)} · range streaming ${health.capabilities?.range_streaming ? "on" : "off"}</small></div></div><div class="account-row"><div><strong>Media transcoding support</strong><small>${health.has_ffmpeg ? "FFmpeg available" : "FFmpeg not installed"}</small></div></div><div class="account-row"><div><strong>Storage root</strong><small>${escapeHtml(health.paths?.media_root || "Unavailable")}</small></div></div>`;
+                $("#server_import_roots").innerHTML = (roots.roots || []).map(root => `<div class="account-row"><div><strong>${escapeHtml(root.name)}</strong><small>Configured on host · read-only</small></div></div>`).join("") || `<div class="empty">No configured import folders.</div>`;
+                await loadServerBackups();
             } else {
-                $("#share_collection_panel").hidden = true;
+                $("#account_users").innerHTML = "";
+                $("#server_status").innerHTML = "";
+                $("#server_import_roots").innerHTML = "";
+                $("#server_backup_select").innerHTML = "";
+                $("#server_backup_restore").disabled = true;
+                $("#server_backup_status").textContent = "";
             }
+            $("#share_collection_select").innerHTML = manageableCollections.map(collection => `<option value="${escapeHtml(collection.id)}">${escapeHtml(collection.name)} · ${escapeHtml(collection.owner_username || "you")}</option>`).join("");
+            $("#share_user_select").innerHTML = shareUsers.filter(user => user.active !== false && user.id !== context.user_id).map(user => `<option value="${escapeHtml(user.id)}">${escapeHtml(user.username)}</option>`).join("");
+            $("#collection_members").innerHTML = manageableCollections.map((collection, index) => {
+                    const members = memberResults[index]?.members || [];
+                    return `<div class="account-group"><strong>${escapeHtml(collection.name)}</strong>${members.map(member => `<div class="account-row"><div><span>${escapeHtml(member.username)}</span><small>${member.active ? "Can read" : "Account disabled"}</small></div><button class="btn btn-secondary btn-sm" type="button" data-account-action="revoke-member" data-id="${escapeHtml(member.user_id)}" data-collection="${escapeHtml(collection.id)}">Revoke access</button></div>`).join("") || `<div class="empty">No shared accounts.</div>`}</div>`;
+                }).join("") || "";
         }
 
         function renderQueue() {
@@ -2627,7 +2747,7 @@
             $("#search").value = ""; $("#song_filter").value = "favorites"; state.filterMode = "favorites"; state.lastClickedIndex = null;
             setView("library");
         });
-        $("#connection_settings").addEventListener("click", () => { $("#connection_details").open = false; setView("account"); });
+        $("#connection_settings").addEventListener("click", () => { $("#connection_details").open = false; setView("account"); switchSettingsTab("account"); });
         $("#cmd_search_wrap").addEventListener("submit", event => {
             event.preventDefault();
             if (state.view !== "library" || state.homeCollection) { $("#song_filter").value = "all"; state.filterMode = "all"; clearLibraryRule();state.importedFilterIds=null; }
@@ -2649,7 +2769,7 @@
             if(d.statPlay&&isPlayable(d.statPlay))return setQueue("Statistics",[d.statPlay],0);
             if(d.statBucket)setText($("#stat_chart_detail"),d.statBucket);
         });
-        $("#nav_account").addEventListener("click", () => setView("account"));
+        $("#nav_account").addEventListener("click", () => { setView("account"); switchSettingsTab("account"); });
         $("#home_open_library").addEventListener("click", () => { state.homeCollection=null;state.statsFocus=null; setView("library"); });
         $("#clear_home_collection").addEventListener("click",()=>{state.homeCollection=null;setView("library");});
         $("#home_configure").addEventListener("click", openHomePreferences);
@@ -2688,14 +2808,25 @@
         });
 
         $("#btn_refresh").addEventListener("click", () => refreshAndConnect().catch(err => toast(err.message || err)));
-        $("#btn_logout").addEventListener("click", async () => {
+        async function signOutCurrentBrowser() {
+            clearQueue();
+            clearTimeout(state.playbackSyncTimer);
+            try {
+                localStorage.removeItem(queueStorageKey());
+                localStorage.removeItem(deviceStorageKey());
+            } catch (e) {}
             try { await apiSend("/auth/logout", "POST", null); } catch (e) {}
             window.location.href = "/auth/login";
+        }
+        $("#btn_logout").addEventListener("click", async () => {
+            await signOutCurrentBrowser();
         });
         $("#create_user_form").addEventListener("submit", async event => {
             event.preventDefault();
             const form = event.currentTarget;
             const data = Object.fromEntries(new FormData(form).entries());
+            if (data.password !== data.confirm_password) { toast("Passwords do not match"); return; }
+            delete data.confirm_password;
             try {
                 await apiSend("/api/users", "POST", data);
                 form.reset();
@@ -2711,23 +2842,30 @@
             try {
                 await apiSend(`/api/collections/${encodeURIComponent(collectionId)}/members`, "POST", { user_id: userId });
                 toast("Collection access granted");
+                await renderAccount();
             } catch (err) { toast(err.message || err); }
         });
-        document.querySelector(".account-layout").addEventListener("click", async event => {
+        document.querySelector(".settings-layout").addEventListener("click", async event => {
             const button = event.target.closest("button[data-account-action]");
             if (!button) return;
             const id = button.dataset.id;
             try {
                 if (button.dataset.accountAction === "revoke-device") {
+                    const current = state.playbackDeviceId === id;
+                    if (!window.confirm(current ? "Revoke this browser device and sign out?" : "Revoke this device and its active login sessions?")) return;
                     await apiSend(`/api/devices/${encodeURIComponent(id)}`, "DELETE", null);
-                    if (state.playbackDeviceId === id) {
-                        try { localStorage.removeItem(deviceStorageKey()); } catch (e) {}
-                        state.playbackDeviceId = "";
-                    }
+                    if (current) return signOutCurrentBrowser();
                 } else if (button.dataset.accountAction === "revoke-session") {
+                    const current = id === state.currentAuthSessionId;
+                    if (!window.confirm(current ? "Revoke this session and sign out?" : "Revoke this login session?")) return;
                     await apiSend(`/auth/sessions/${encodeURIComponent(id)}`, "DELETE", null);
+                    if (current) return signOutCurrentBrowser();
                 } else if (button.dataset.accountAction === "toggle-user") {
                     await apiSend(`/api/users/${encodeURIComponent(id)}/active`, "PATCH", { active: button.dataset.active !== "1" });
+                } else if (button.dataset.accountAction === "revoke-member") {
+                    const collectionId = button.dataset.collection;
+                    if (!window.confirm("Remove this account's access to the selected collection?")) return;
+                    await apiSend(`/api/collections/${encodeURIComponent(collectionId)}/members/${encodeURIComponent(id)}`, "DELETE", null);
                 }
                 await renderAccount();
             } catch (err) {
@@ -2735,6 +2873,14 @@
                 if (String(err.message || err).includes("authentication_required")) window.location.href = "/auth/login";
             }
         });
+        for (const section of ["playback", "appearance", "account", "devices", "library", "server"]) {
+            $("#settings_tab_" + section).addEventListener("click", () => switchSettingsTab(section));
+        }
+        $("#settings_toggle_navigation").addEventListener("click", () => shellLayout.toggleRail());
+        $("#settings_toggle_queue").addEventListener("click", () => shellLayout.setQueueOpen(!shellLayout.model().queueVisible));
+        $("#server_backup_create").addEventListener("click", () => createServerBackup().catch(err => toast(err.message || err)));
+        $("#server_backup_refresh").addEventListener("click", () => loadServerBackups().catch(err => toast(err.message || err)));
+        $("#server_backup_restore").addEventListener("click", () => restoreServerBackup().catch(err => toast(err.message || err)));
         $("#import_dismiss").addEventListener("click",()=>{if(!state.importBusy)$("#import_result").hidden=true;});
         $("#import_view_tracks").addEventListener("click",()=>{
             clearLibraryFilters();state.importedFilterIds=state.importedTrackIds.slice();setView("library");
