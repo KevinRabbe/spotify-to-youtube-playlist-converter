@@ -2,12 +2,14 @@ package com.kevin.personalmusic
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import android.content.ContentValues
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class OfflineStoreIntegrationTest {
@@ -45,5 +47,33 @@ class OfflineStoreIntegrationTest {
         assertTrue("Acknowledged events must not return after reopening", afterAcknowledgement.pendingEvents(account).isEmpty())
         assertFalse("An unrelated account's pending event must remain", afterAcknowledgement.pendingEvents(otherAccount).isEmpty())
         afterAcknowledgement.close()
+    }
+
+    @Test
+    fun crashRecoveryDeletesOnlyUnreferencedFinalBlobsAndKeepsResumableParts() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        clearQaAppState(context)
+        val directory = File(context.filesDir, "offline-audio").apply { mkdirs() }
+        val orphanHash = "b".repeat(64)
+        val referencedHash = "c".repeat(64)
+        val orphan = File(directory, orphanHash).apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val partial = File(directory, "$orphanHash.part").apply { writeBytes(byteArrayOf(4, 5)) }
+        val referenced = File(directory, referencedHash).apply { writeBytes(byteArrayOf(6, 7, 8)) }
+
+        val beforeCrash = OfflineStore(context)
+        val reference = ContentValues().apply {
+            put("account_id", "recovery-account"); put("track_id", "referenced-track")
+            put("sha256", referencedHash); put("byte_size", referenced.length())
+            put("source_type", "manual"); put("source_id", "referenced-track")
+        }
+        assertTrue(beforeCrash.writableDatabase.insert("offline_track_refs", null, reference) != -1L)
+        beforeCrash.close()
+
+        val afterRestart = OfflineStore(context)
+        assertEquals("Only the finalized file with no database reference is an orphan", 1, afterRestart.reconcileUnreferencedBlobs())
+        assertFalse("Unreferenced finalized blob should be removed after restart", orphan.exists())
+        assertTrue("Resumable partial download must be preserved", partial.exists())
+        assertTrue("Referenced finalized blob must be preserved", referenced.exists())
+        afterRestart.close()
     }
 }
