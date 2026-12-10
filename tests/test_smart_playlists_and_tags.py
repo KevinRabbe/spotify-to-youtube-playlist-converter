@@ -54,7 +54,10 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
     def test_smart_playlist_evaluates_converts_edits_and_deletes(self):
         rules = {"logic": "and", "rules": [
             {"field": "artist", "operator": "contains", "value": "aster"},
-            {"field": "duration_seconds", "operator": "gte", "value": 120},
+            {"logic": "or", "rules": [
+                {"field": "duration_seconds", "operator": "gte", "value": 120},
+                {"field": "favorite", "operator": "eq", "value": False},
+            ]},
         ], "sort": {"field": "title", "direction": "asc"}, "limit": 10}
         created = self.client.post("/api/smart-playlists", json={"name": "Evening jazz", "rules": rules})
         self.assertEqual(created.status_code, 201, created.text)
@@ -69,8 +72,16 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         manual_id = converted.json()["id"]
         self.assertEqual(self.client.get(f"/api/playlist/local/{manual_id}").json()["tracks"][0]["video_id"], "track01")
 
-        updated = self.client.patch(f"/api/smart-playlists/{playlist_id}", json={"name": "Aster tracks", "rules": {"logic": "and", "rules": [{"field": "favorite", "operator": "eq", "value": True}]}})
+        nested_update = {"logic": "or", "rules": [
+            {"field": "favorite", "operator": "eq", "value": True},
+            {"logic": "and", "rules": [
+                {"field": "artist", "operator": "eq", "value": "Birch"},
+                {"field": "duration_seconds", "operator": "gte", "value": 200},
+            ]},
+        ]}
+        updated = self.client.patch(f"/api/smart-playlists/{playlist_id}", json={"name": "Aster tracks", "rules": nested_update})
         self.assertEqual(updated.status_code, 200, updated.text)
+        self.assertEqual(self.client.get("/api/smart-playlists").json()[0]["rules"], nested_update)
         self.assertEqual(self.client.get(f"/api/smart-playlists/{playlist_id}/tracks").json()[0]["video_id"], "track01")
         self.assertEqual(self.client.delete(f"/api/smart-playlists/{playlist_id}").status_code, 200)
         self.assertEqual(self.client.get("/api/smart-playlists").json(), [])
@@ -101,6 +112,9 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         self.assertEqual(stats["skip_count"], 1)
         self.assertEqual(stats["listening_sessions"], 2)
         self.assertEqual(stats["daily_listening"][-1]["listened_ms"], 49000)
+        songs = self.client.get("/api/library").json()["songs"]
+        self.assertEqual(songs["track01"]["skip_count"], 0)
+        self.assertEqual(songs["track02"]["skip_count"], 1)
 
     def test_home_preferences_persist_and_are_account_private(self):
         sections = ["favorites", "smart_playlists"]

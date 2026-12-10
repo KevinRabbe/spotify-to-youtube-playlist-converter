@@ -126,6 +126,8 @@ class MainActivity : ComponentActivity() {
                     visibleTracks,
                     avoidSameArtist = offlineStore.avoidSameArtistOnShuffle(),
                     favorFavorites = offlineStore.favorFavoritesOnShuffle(),
+                    discoverLessPlayed = offlineStore.discoverLessPlayedOnShuffle(),
+                    downRankSkipped = offlineStore.downRankSkippedOnShuffle(),
                 )
                 val queue = PlaybackService.mediaItems(api, offlineStore, accountId, shuffled)
                 controller?.let { player ->
@@ -139,19 +141,27 @@ class MainActivity : ComponentActivity() {
         controls.addView(Button(this).apply { text = "Play / pause"; setOnClickListener { controller?.let { if (it.isPlaying) it.pause() else it.play() } } })
         controls.addView(Button(this).apply { text = "Next"; setOnClickListener { controller?.seekToNextMediaItem() } })
         root.addView(controls, matchWrap())
-        val shuffleSettings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        shuffleSettings.addView(CheckBox(this).apply {
-            text = "Avoid same artist"
-            setTextColor(0xFFB8C3D0.toInt())
-            isChecked = offlineStore.avoidSameArtistOnShuffle()
+        val shuffleSettings = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        val artistFavoriteSettings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        artistFavoriteSettings.addView(CheckBox(this).apply {
+            text = "Avoid same artist"; setTextColor(0xFFB8C3D0.toInt()); isChecked = offlineStore.avoidSameArtistOnShuffle()
             setOnCheckedChangeListener { _, checked -> offlineStore.setAvoidSameArtistOnShuffle(checked) }
         })
-        shuffleSettings.addView(CheckBox(this).apply {
-            text = "Favor favorites"
-            setTextColor(0xFFB8C3D0.toInt())
-            isChecked = offlineStore.favorFavoritesOnShuffle()
+        artistFavoriteSettings.addView(CheckBox(this).apply {
+            text = "Favor favorites"; setTextColor(0xFFB8C3D0.toInt()); isChecked = offlineStore.favorFavoritesOnShuffle()
             setOnCheckedChangeListener { _, checked -> offlineStore.setFavorFavoritesOnShuffle(checked) }
         })
+        val discoverySettings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        discoverySettings.addView(CheckBox(this).apply {
+            text = "Discover less played"; setTextColor(0xFFB8C3D0.toInt()); isChecked = offlineStore.discoverLessPlayedOnShuffle()
+            setOnCheckedChangeListener { _, checked -> offlineStore.setDiscoverLessPlayedOnShuffle(checked) }
+        })
+        discoverySettings.addView(CheckBox(this).apply {
+            text = "Down-rank skips"; setTextColor(0xFFB8C3D0.toInt()); isChecked = offlineStore.downRankSkippedOnShuffle()
+            setOnCheckedChangeListener { _, checked -> offlineStore.setDownRankSkippedOnShuffle(checked) }
+        })
+        shuffleSettings.addView(artistFavoriteSettings)
+        shuffleSettings.addView(discoverySettings)
         root.addView(shuffleSettings, matchWrap())
 
         songs = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

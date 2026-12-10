@@ -297,9 +297,7 @@
         </div>
         <div class="modal-body">
             <div class="field"><label for="smart_name">Name</label><input id="smart_name" class="input" maxlength="100"></div>
-            <div class="field"><label for="smart_logic">Match conditions</label><select id="smart_logic" class="select"><option value="and">All conditions (AND)</option><option value="or">Any condition (OR)</option></select></div>
             <div id="smart_rules" class="smart-rules"></div>
-            <button class="btn btn-secondary btn-sm" id="smart_add_rule" type="button">Add condition</button>
             <div class="smart-rule-options">
                 <label>Order by<select id="smart_sort" class="select"><option value="">Default order</option><option value="title">Title</option><option value="artist">Artist</option><option value="added_at">Date added</option><option value="play_count">Play count</option><option value="last_played_at">Last played</option></select></label>
                 <label>Direction<select id="smart_direction" class="select"><option value="asc">Ascending</option><option value="desc">Descending</option></select></label>
@@ -443,6 +441,8 @@
             <button class="btn btn-danger" id="modal4_delete" type="button">Delete</button>
         </div>
     </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <script>
         const $ = (sel) => document.querySelector(sel);
@@ -1422,9 +1422,9 @@
             ["last_played_at", "Last played"], ["favorite", "Favorite"],
         ];
 
-        function addSmartRuleRow(rule = {}) {
+        function addSmartRuleRow(parent, rule = {}) {
             const row = document.createElement("div");
-            row.className = "smart-rule-row";
+            row.className = "smart-rule-row smart-rule-condition";
             const field = document.createElement("select");
             field.className = "select smart-rule-field";
             field.setAttribute("aria-label", "Rule field");
@@ -1458,26 +1458,76 @@
                 operator.value = field.value === "favorite" ? "eq" : ["duration_seconds", "play_count", "skip_count"].includes(field.value) ? "gte" : "contains";
             });
             row.append(field, operator, value, excludeLabel, remove);
-            $("#smart_rules").appendChild(row);
+            parent.appendChild(row);
+        }
+
+        function createSmartRuleGroup(group = {}, root = false) {
+            const element = document.createElement("section");
+            element.className = "smart-rule-group";
+            const controls = document.createElement("div");
+            controls.className = "smart-rule-group-controls";
+            const logic = document.createElement("select");
+            logic.className = "select smart-rule-logic";
+            logic.setAttribute("aria-label", "Group matching logic");
+            logic.add(new Option("All conditions (AND)", "and"));
+            logic.add(new Option("Any condition (OR)", "or"));
+            logic.value = group.logic === "or" ? "or" : "and";
+            controls.appendChild(logic);
+            const children = document.createElement("div");
+            children.className = "smart-rule-children";
+            element.append(controls, children);
+            if (!root) {
+                const removeGroup = document.createElement("button");
+                removeGroup.type = "button";
+                removeGroup.className = "icon-btn";
+                removeGroup.textContent = "x";
+                removeGroup.title = "Remove group";
+                removeGroup.addEventListener("click", () => element.remove());
+                controls.appendChild(removeGroup);
+            }
+            if (root) {
+                const addCondition = document.createElement("button");
+                addCondition.type = "button";
+                addCondition.className = "btn btn-secondary btn-sm";
+                addCondition.textContent = "Add condition";
+                addCondition.addEventListener("click", () => addSmartRuleRow(children));
+                const addGroup = document.createElement("button");
+                addGroup.type = "button";
+                addGroup.className = "btn btn-secondary btn-sm";
+                addGroup.textContent = "Add group";
+                addGroup.addEventListener("click", () => children.appendChild(createSmartRuleGroup()));
+                controls.append(addCondition, addGroup);
+            } else {
+                const addCondition = document.createElement("button");
+                addCondition.type = "button";
+                addCondition.className = "btn btn-secondary btn-sm";
+                addCondition.textContent = "Add condition";
+                addCondition.addEventListener("click", () => addSmartRuleRow(children));
+                const addGroup = document.createElement("button");
+                addGroup.type = "button";
+                addGroup.className = "btn btn-secondary btn-sm";
+                addGroup.textContent = "Add subgroup";
+                addGroup.addEventListener("click", () => children.appendChild(createSmartRuleGroup()));
+                controls.append(addCondition, addGroup);
+            }
+            (Array.isArray(group.rules) ? group.rules : []).forEach(rule => {
+                if (rule && Array.isArray(rule.rules)) children.appendChild(createSmartRuleGroup(rule));
+                else if (rule && typeof rule === "object") addSmartRuleRow(children, rule);
+            });
+            return element;
         }
 
         function openSmartPlaylistEditor(playlist) {
-            if (playlist?.rules?.rules?.some(item => Array.isArray(item.rules))) {
-                toast("This playlist uses nested rule groups, which the current editor cannot safely modify yet.");
-                return;
-            }
             state.editingSmartPlaylistId = playlist?.id || null;
             $("#smart_modal_title").textContent = playlist ? "Edit smart playlist" : "New smart playlist";
             $("#smart_modal_save").textContent = playlist ? "Save changes" : "Create smart playlist";
             $("#smart_name").value = playlist?.name || "";
-            $("#smart_logic").value = playlist?.rules?.logic === "or" ? "or" : "and";
             $("#smart_sort").value = playlist?.rules?.sort?.field || "";
             $("#smart_direction").value = playlist?.rules?.sort?.direction || "asc";
             $("#smart_limit").value = String(playlist?.rules?.limit || 500);
-            $("#smart_rules").replaceChildren();
-            const existing = playlist?.rules?.rules || [];
-            existing.filter(item => !item.rules).forEach(addSmartRuleRow);
-            if (!existing.length) addSmartRuleRow();
+            const rules = playlist?.rules && Array.isArray(playlist.rules.rules) ? playlist.rules : { logic: "and", rules: [] };
+            $("#smart_rules").replaceChildren(createSmartRuleGroup(rules, true));
+            if (!rules.rules.length) addSmartRuleRow($("#smart_rules .smart-rule-children"));
             $("#smart_modal_backdrop").hidden = false;
             $("#smart_modal").hidden = false;
             $("#smart_name").focus();
@@ -1490,25 +1540,30 @@
 
         async function saveSmartPlaylist() {
             const name = $("#smart_name").value.trim();
-            const rules = Array.from($("#smart_rules").querySelectorAll(".smart-rule-row")).map(row => {
-                const field = row.querySelector(".smart-rule-field").value;
-                const operator = row.querySelector(".smart-rule-operator").value;
-                const raw = row.querySelector(".smart-rule-value").value.trim();
-                if (!raw) throw new Error("Enter a value for each rule condition.");
-                let value = raw;
-                if (["duration_seconds", "play_count", "skip_count"].includes(field)) {
-                    value = Number(raw);
-                    if (!Number.isFinite(value)) throw new Error("Numeric conditions need a valid number.");
-                } else if (field === "favorite") {
-                    if (!/^(true|false)$/i.test(raw)) throw new Error("Favorite value must be true or false.");
-                    value = raw.toLowerCase() === "true";
-                }
-                return { field, operator, value, exclude: row.querySelector(".smart-rule-exclude input").checked };
-            });
+            function readRuleGroup(group) {
+                const rules = Array.from(group.querySelector(".smart-rule-children").children).map(child => {
+                    if (child.classList.contains("smart-rule-group")) return readRuleGroup(child);
+                    const row = child;
+                    const field = row.querySelector(".smart-rule-field").value;
+                    const operator = row.querySelector(".smart-rule-operator").value;
+                    const raw = row.querySelector(".smart-rule-value").value.trim();
+                    if (!raw) throw new Error("Enter a value for each rule condition.");
+                    let value = raw;
+                    if (["duration_seconds", "play_count", "skip_count"].includes(field)) {
+                        value = Number(raw);
+                        if (!Number.isFinite(value)) throw new Error("Numeric conditions need a valid number.");
+                    } else if (field === "favorite") {
+                        if (!/^(true|false)$/i.test(raw)) throw new Error("Favorite value must be true or false.");
+                        value = raw.toLowerCase() === "true";
+                    }
+                    return { field, operator, value, exclude: row.querySelector(".smart-rule-exclude input").checked };
+                });
+                if (!rules.length) throw new Error("Each rule group needs at least one condition or subgroup.");
+                return { logic: group.querySelector(".smart-rule-logic").value, rules };
+            }
             if (!name) throw new Error("Give the smart playlist a name.");
-            if (!rules.length) throw new Error("Add at least one rule condition.");
             const sortField = $("#smart_sort").value;
-            const ruleSet = { logic: $("#smart_logic").value, rules, limit: Number($("#smart_limit").value) || 500 };
+            const ruleSet = { ...readRuleGroup($("#smart_rules .smart-rule-group")), limit: Number($("#smart_limit").value) || 500 };
             if (sortField) ruleSet.sort = { field: sortField, direction: $("#smart_direction").value };
             const id = state.editingSmartPlaylistId;
             if (id) await apiSend(`/api/smart-playlists/${encodeURIComponent(id)}`, "PATCH", { name, rules: ruleSet });
@@ -2267,7 +2322,6 @@
         $("#smart_modal_close").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_cancel").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_backdrop").addEventListener("click", closeSmartPlaylistEditor);
-        $("#smart_add_rule").addEventListener("click", () => addSmartRuleRow());
         $("#smart_modal_save").addEventListener("click", () => saveSmartPlaylist().catch(err => toast(err.message || err)));
         $("#tags_modal_save").addEventListener("click", async () => {
             const videoId = state.pendingTagVideoId;

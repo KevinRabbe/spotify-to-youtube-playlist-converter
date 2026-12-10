@@ -133,6 +133,12 @@ def _canonical_to_legacy_view(canonical: dict, user_id: str = DEFAULT_USER_ID) -
     visible = set(database.accessible_track_sources(_database_path(), user_id))
     if user_id != DEFAULT_USER_ID or visible:
         songs = {key: value for key, value in songs.items() if key in visible}
+    skip_counts = database.track_skip_counts(_database_path(), user_id)
+    for source_id, song in list(songs.items()):
+        if isinstance(song, dict):
+            enriched = dict(song)
+            enriched["skip_count"] = skip_counts.get(str(source_id), 0)
+            songs[source_id] = enriched
     states = canonical.get("user_track_states") if isinstance(canonical.get("user_track_states"), dict) else {}
     personal = states.get(user_id) if isinstance(states.get(user_id), dict) else {}
     for source_id, song in songs.items():

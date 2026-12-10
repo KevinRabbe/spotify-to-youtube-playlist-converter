@@ -1,13 +1,14 @@
 package com.kevin.personalmusic
 
 import kotlin.random.Random
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IntelligentShuffleTest {
-    private fun track(id: String, artist: String, favorite: Boolean = false) = Track(
+    private fun track(id: String, artist: String, favorite: Boolean = false, playCount: Int = 0, skipCount: Int = 0, lastPlayedAt: String = "") = Track(
         id = id,
         title = id,
         artist = artist,
@@ -17,6 +18,9 @@ class IntelligentShuffleTest {
         contentSha256 = "",
         byteSize = 0,
         favorite = favorite,
+        playCount = playCount,
+        skipCount = skipCount,
+        lastPlayedAt = lastPlayedAt,
     )
 
     @Test
@@ -43,10 +47,50 @@ class IntelligentShuffleTest {
     @Test
     fun favoriteWeightCanBeEnabledWithoutDroppingTracks() {
         val tracks = listOf(track("favorite", "A", favorite = true), track("regular", "B"))
-        val favoriteFirst = (0 until 100).count { seed ->
-            IntelligentShuffle.order(tracks, Random(seed), avoidSameArtist = false, favorFavorites = true).first().favorite
+        val random = Random(31)
+        val favoriteFirst = (0 until 1000).count {
+            IntelligentShuffle.order(tracks, random, avoidSameArtist = false, favorFavorites = true).first().favorite
         }
         assertEquals(2, IntelligentShuffle.order(tracks, Random(31), avoidSameArtist = false, favorFavorites = true).size)
-        assertTrue("Expected favorite weighting to affect ordering, got $favoriteFirst/100", favoriteFirst > 55)
+        assertTrue("Expected favorite weighting to affect ordering, got $favoriteFirst/1000", favoriteFirst > 550)
+    }
+
+    @Test
+    fun discoveryWeightPrefersUnplayedAndLongUnheardTracks() {
+        val now = Instant.parse("2026-12-10T00:00:00Z")
+        val tracks = listOf(
+            track("discovery", "A", playCount = 0),
+            track("frequent", "B", playCount = 20, lastPlayedAt = "2026-12-09T00:00:00Z"),
+        )
+        val random = Random(89)
+        val discoveryFirst = (0 until 1000).count {
+            IntelligentShuffle.order(tracks, random, avoidSameArtist = false, discoverLessPlayed = true, now = now).first().id == "discovery"
+        }
+        assertTrue("Expected shuffle to surface an unplayed track more often, got $discoveryFirst/1000", discoveryFirst > 550)
+    }
+
+    @Test
+    fun longUnheardPlayedTracksAreFavoredButUnknownHistoryIsNotTreatedAsOld() {
+        val now = Instant.parse("2026-12-10T00:00:00Z")
+        fun firstCount(left: Track, right: Track): Int {
+            val random = Random(127)
+            return (0 until 1000).count {
+                IntelligentShuffle.order(listOf(left, right), random, avoidSameArtist = false, discoverLessPlayed = true, now = now).first().id == left.id
+            }
+        }
+        val old = firstCount(track("old", "A", playCount = 5, lastPlayedAt = "2026-05-01"), track("recent", "B", playCount = 5, lastPlayedAt = "2026-12-09"))
+        val unknown = firstCount(track("unknown", "A", playCount = 5), track("recent", "B", playCount = 5, lastPlayedAt = "2026-12-09"))
+        assertTrue("Expected a long-unheard track to be favored, got $old/1000", old > 550)
+        assertTrue("Missing history should not be assumed old, got $unknown/1000", unknown in 450..550)
+    }
+
+    @Test
+    fun skippedTracksAreDownRankedWhenEnabled() {
+        val tracks = listOf(track("often-skipped", "A", skipCount = 8), track("regular", "B"))
+        val random = Random(211)
+        val skippedFirst = (0 until 1000).count {
+            IntelligentShuffle.order(tracks, random, avoidSameArtist = false, downRankSkipped = true).first().id == "often-skipped"
+        }
+        assertTrue("Expected skipped tracks to appear first less often, got $skippedFirst/1000", skippedFirst < 450)
     }
 }

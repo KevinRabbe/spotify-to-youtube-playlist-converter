@@ -619,6 +619,21 @@ def listening_summary(path: str | os.PathLike[str], user_id: str) -> dict[str, A
     }
 
 
+def track_skip_counts(path: str | os.PathLike[str], user_id: str) -> dict[str, int]:
+    """Return skipped-event counts keyed by the legacy IDs exposed to clients."""
+    initialize(path)
+    with connection(path) as conn:
+        rows = conn.execute(
+            "SELECT source_ids.source_id, COUNT(*) AS skip_count "
+            "FROM listening_events "
+            "JOIN track_source_ids AS source_ids ON source_ids.track_id=listening_events.track_id "
+            "WHERE listening_events.user_id=? AND listening_events.event_type='skipped' "
+            "AND source_ids.source='legacy' GROUP BY source_ids.source_id",
+            (user_id,),
+        ).fetchall()
+    return {str(row["source_id"]): int(row["skip_count"] or 0) for row in rows}
+
+
 def initial_setup_required(path: str | os.PathLike[str], default_user_id: str) -> bool:
     initialize(path)
     with connection(path) as conn:

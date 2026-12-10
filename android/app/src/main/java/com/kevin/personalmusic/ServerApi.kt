@@ -30,7 +30,10 @@ data class Track(
     val contentSha256: String,
     val byteSize: Long,
     val favorite: Boolean,
-    val artworkFile: String = ""
+    val artworkFile: String = "",
+    val playCount: Int = 0,
+    val skipCount: Int = 0,
+    val lastPlayedAt: String = "",
 )
 
 data class MusicPlaylist(val id: String, val name: String, val trackIds: List<String>, val kind: String)
@@ -175,7 +178,10 @@ class ServerApi(context: Context) {
                     artworkUrl = item.nonNullString("thumbnail_url").orEmpty(),
                     contentSha256 = item.nonNullString("content_sha256").orEmpty(),
                     byteSize = item.optLong("byte_size"),
-                    favorite = item.optBoolean("favorite")
+                    favorite = item.optBoolean("favorite"),
+                    playCount = item.optInt("play_count"),
+                    skipCount = item.optInt("skip_count"),
+                    lastPlayedAt = item.nonNullString("last_played_at").orEmpty(),
                 )
             }
             val playlists = mutableListOf<MusicPlaylist>()

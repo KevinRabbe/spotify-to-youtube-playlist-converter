@@ -1,6 +1,10 @@
 package com.kevin.personalmusic
 
 import kotlin.random.Random
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 /** Produces a full, duplicate-free order and avoids adjacent artists when possible. */
 internal object IntelligentShuffle {
@@ -9,6 +13,9 @@ internal object IntelligentShuffle {
         random: Random = Random.Default,
         avoidSameArtist: Boolean = true,
         favorFavorites: Boolean = false,
+        discoverLessPlayed: Boolean = false,
+        downRankSkipped: Boolean = false,
+        now: Instant = Instant.now(),
     ): List<Track> {
         val remaining = tracks.toMutableList()
         val result = ArrayList<Track>(tracks.size)
@@ -18,12 +25,37 @@ internal object IntelligentShuffle {
                 remaining[it].artist.trim().lowercase() != previousArtist
             }
             val candidates = if (spaced.isNotEmpty()) spaced else remaining.indices.toList()
-            val weighted = if (favorFavorites) candidates.flatMap { index ->
-                List(if (remaining[index].favorite) 3 else 1) { index }
-            } else candidates
+            val weighted = candidates.flatMap { index ->
+                List(weight(remaining[index], favorFavorites, discoverLessPlayed, downRankSkipped, now)) { index }
+            }
             val chosen = weighted[random.nextInt(weighted.size)]
             result += remaining.removeAt(chosen)
         }
+        return result
+    }
+
+    private fun weight(track: Track, favorFavorites: Boolean, discoverLessPlayed: Boolean, downRankSkipped: Boolean, now: Instant): Int {
+        var result = 3
+        if (favorFavorites && track.favorite) result += 2
+        if (discoverLessPlayed) {
+            result += when {
+                track.playCount <= 0 -> 3
+                track.playCount <= 2 -> 2
+                track.playCount <= 10 -> 1
+                else -> 0
+            }
+            val lastPlayed = track.lastPlayedAt.takeIf { it.isNotBlank() }?.let { value ->
+                runCatching { Instant.parse(value) }.getOrNull()
+                    ?: runCatching { LocalDate.parse(value).atStartOfDay().toInstant(ZoneOffset.UTC) }.getOrNull()
+            }
+            val ageDays = lastPlayed?.let { Duration.between(it, now).toDays().coerceAtLeast(0) } ?: -1L
+            result += when {
+                ageDays >= 90 -> 2
+                ageDays >= 30 -> 1
+                else -> 0
+            }
+        }
+        if (downRankSkipped) result = (result - track.skipCount.coerceIn(0, 2)).coerceAtLeast(1)
         return result
     }
 }
