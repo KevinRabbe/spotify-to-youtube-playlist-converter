@@ -610,12 +610,19 @@ def listening_summary(path: str | os.PathLike[str], user_id: str) -> dict[str, A
             "GROUP BY substr(occurred_at,1,10) ORDER BY day",
             (user_id,),
         ).fetchall()
+        months = conn.execute(
+            "SELECT substr(occurred_at,1,7) AS month, SUM(listened_ms) AS listened_ms "
+            "FROM listening_events WHERE user_id=? AND date(occurred_at)>=date('now','start of month','-11 months') "
+            "GROUP BY substr(occurred_at,1,7) ORDER BY month",
+            (user_id,),
+        ).fetchall()
     return {
         "total_listening_ms": int(totals["listened_ms"] or 0),
         "listening_sessions": int(totals["sessions"] or 0),
         "skip_count": int(totals["skips"] or 0),
         "meaningful_play_count": int(totals["meaningful_plays"] or 0),
         "daily_listening": [{"date": str(row["day"]), "listened_ms": int(row["listened_ms"] or 0)} for row in days],
+        "monthly_listening": [{"month": str(row["month"]), "listened_ms": int(row["listened_ms"] or 0)} for row in months],
     }
 
 

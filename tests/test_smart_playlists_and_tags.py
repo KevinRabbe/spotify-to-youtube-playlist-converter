@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import tempfile
@@ -20,11 +21,11 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         with open(main.LIBRARY_PATH, "w", encoding="utf-8") as stream:
             json.dump({
                 "songs": {
-                    "track01": {"title": "Blue Morning", "artist": "Aster", "album": "First", "genre": "Jazz", "duration_seconds": 180, "favorite": True, "play_count": 4},
-                    "track02": {"title": "Red Evening", "artist": "Birch", "album": "Second", "genre": "Rock", "duration_seconds": 240, "favorite": False, "play_count": 1},
+                    "track01": {"title": "Blue Morning", "artist": "Aster", "album": "First", "genre": "Jazz", "duration_seconds": 180, "favorite": True, "play_count": 4, "added_at": "2026-01-02T10:00:00", "last_played_at": "2026-12-01T10:00:00"},
+                    "track02": {"title": "Red Evening", "artist": "Birch", "album": "Second", "genre": "Rock", "duration_seconds": 240, "favorite": False, "play_count": 1, "added_at": "2026-02-03T10:00:00", "last_played_at": "2026-12-02T10:00:00"},
                 },
                 "playlists": {},
-                "local_playlists": {},
+                "local_playlists": {"lp_evening": {"name": "Evening", "video_ids": ["track02"]}},
             }, stream)
         self.client = AuthenticatedTestClient(main.app)
         self.assertEqual(self.client.get("/api/library").status_code, 200)
@@ -144,23 +145,60 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         cycle = self.client.post("/api/smart-playlists", json={"name": "Cycle", "rules": {"logic": "and", "rules": [{"field": "playlist_ids", "operator": "contains", "value": "sp_abc123"}]}})
         self.assertEqual(cycle.status_code, 400)
 
+    def test_library_query_supports_every_playlist_builder_property(self):
+        self.client.put("/api/songs/track02/tags", json={"tags": ["road"]})
+        self.client.post("/api/listening-events", json={"events": [
+            {"id": "c" * 32, "track_id": "track02", "event_type": "skipped", "listened_ms": 3000, "occurred_at": main.now_iso()},
+        ]})
+        rules = [
+            ({"field": "title", "operator": "contains", "value": "red"}, "track02"),
+            ({"field": "artist", "operator": "eq", "value": "Aster"}, "track01"),
+            ({"field": "album", "operator": "contains", "value": "second"}, "track02"),
+            ({"field": "genre", "operator": "contains", "value": "rock"}, "track02"),
+            ({"field": "custom_tags", "operator": "contains", "value": "road"}, "track02"),
+            ({"field": "duration_seconds", "operator": "gte", "value": 200}, "track02"),
+            ({"field": "added_at", "operator": "contains", "value": "2026-01"}, "track01"),
+            ({"field": "play_count", "operator": "gt", "value": 2}, "track01"),
+            ({"field": "skip_count", "operator": "gte", "value": 1}, "track02"),
+            ({"field": "last_played_at", "operator": "contains", "value": "2026-12-02"}, "track02"),
+            ({"field": "favorite", "operator": "eq", "value": True}, "track01"),
+            ({"field": "playlist_ids", "operator": "contains", "value": "lp_evening"}, "track02"),
+        ]
+        for rule, expected_track in rules:
+            with self.subTest(field=rule["field"]):
+                response = self.client.post("/api/library/query", json={"logic": "and", "rules": [rule]})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual([row["video_id"] for row in response.json()], [expected_track])
+
     def test_stats_use_persisted_listening_duration_and_skip_events(self):
         now = main.now_iso()
+        prior_month = (datetime.datetime.now(datetime.timezone.utc).replace(day=1) - datetime.timedelta(days=1)).strftime("%Y-%m-%dT12:00:00+00:00")
         response = self.client.post("/api/listening-events", json={"events": [
             {"id": "a" * 32, "track_id": "track01", "event_type": "played", "listened_ms": 45000, "occurred_at": now},
             {"id": "b" * 32, "track_id": "track02", "event_type": "skipped", "listened_ms": 4000, "occurred_at": now},
+            {"id": "d" * 32, "track_id": "track01", "event_type": "played", "listened_ms": 45000, "occurred_at": prior_month},
         ]})
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(len(response.json()["accepted"]), 2)
+        self.assertEqual(len(response.json()["accepted"]), 3)
         stats = self.client.get("/api/stats").json()
-        self.assertEqual(stats["total_listening_ms"], 49000)
-        self.assertEqual(stats["meaningful_play_count"], 1)
+        self.assertEqual(stats["total_listening_ms"], 94000)
+        self.assertEqual(stats["meaningful_play_count"], 2)
         self.assertEqual(stats["skip_count"], 1)
-        self.assertEqual(stats["listening_sessions"], 2)
+        self.assertEqual(stats["listening_sessions"], 3)
         self.assertEqual(stats["daily_listening"][-1]["listened_ms"], 49000)
+        monthly = {row["month"]: row["listened_ms"] for row in stats["monthly_listening"]}
+        self.assertEqual(monthly[now[:7]], 49000)
+        self.assertEqual(monthly[prior_month[:7]], 45000)
         songs = self.client.get("/api/library").json()["songs"]
         self.assertEqual(songs["track01"]["skip_count"], 0)
         self.assertEqual(songs["track02"]["skip_count"], 1)
+        self.client.post("/api/users", json={"username": "history-guest", "password": "guest-password-123", "role": "user"})
+        self.client.post("/auth/logout")
+        guest = AuthenticatedTestClient(main.app)
+        self.assertEqual(guest.post("/auth/login", json={"username": "history-guest", "password": "guest-password-123"}).status_code, 200)
+        guest_stats = guest.get("/api/stats").json()
+        self.assertEqual(guest_stats["total_listening_ms"], 0)
+        self.assertEqual(guest_stats["monthly_listening"], [])
 
     def test_home_preferences_persist_and_are_account_private(self):
         sections = ["favorites", "smart_playlists"]

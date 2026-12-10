@@ -27,6 +27,8 @@ class BrowserTemplateTests(unittest.TestCase):
             'data-builder-move',
             'data-builder-remove',
             'addBuilderSelection()',
+            'builder_rule_field',
+            'state.builderRule = { field, operator, value }',
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, html)

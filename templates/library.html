@@ -201,6 +201,8 @@
                     </div>
                     <div class="stats-title" style="margin-top: 1.2rem;">Listening trend · last 30 days</div>
                     <div class="stats-list" id="stat_daily_listening"></div>
+                    <div class="stats-title" style="margin-top: 1.2rem;">Listening history · last 12 months</div>
+                    <div class="stats-list stats-monthly" id="stat_monthly_listening"></div>
                 </div>
             </section>
 
@@ -299,9 +301,26 @@
         </div>
         <div class="modal-body">
             <div class="playlist-builder-toolbar">
-                <input id="builder_search" class="input" type="search" placeholder="Filter by title, artist, album, or tag" aria-label="Filter available tracks">
+                <input id="builder_search" class="input" type="search" placeholder="Search title, artist, album, genre, or tag" aria-label="Search available tracks">
                 <button class="btn btn-primary" id="builder_add_selected" type="button">Add selected tracks</button>
             </div>
+            <details class="builder-rule-filter">
+                <summary>Filter by a library property <span id="builder_filter_status"></span></summary>
+                <div class="builder-rule-controls">
+                    <select class="select" id="builder_rule_field" aria-label="Filter property">
+                        <option value="title">Title</option><option value="artist">Artist</option><option value="album">Album</option>
+                        <option value="genre">Genre</option><option value="custom_tags">Personal tag</option>
+                        <option value="duration_seconds">Duration (seconds)</option><option value="added_at">Date added</option>
+                        <option value="play_count">Play count</option><option value="skip_count">Skip count</option>
+                        <option value="last_played_at">Last played</option><option value="favorite">Favorite</option>
+                        <option value="playlist_ids">Manual playlist membership</option>
+                    </select>
+                    <select class="select" id="builder_rule_operator" aria-label="Filter comparison"></select>
+                    <input class="input" id="builder_rule_value" aria-label="Filter value" placeholder="Value">
+                    <button class="btn btn-secondary btn-sm" id="builder_rule_apply" type="button">Apply filter</button>
+                    <button class="btn btn-secondary btn-sm" id="builder_rule_clear" type="button">Clear</button>
+                </div>
+            </details>
             <div class="playlist-builder-grid">
                 <section class="playlist-builder-pane">
                     <div class="playlist-builder-heading"><strong>Available music</strong><span id="builder_available_count"></span></div>
@@ -502,6 +521,7 @@
             builderPlaylistId: null,
             builderData: null,
             builderAvailableTracks: [],
+            builderRule: null,
             builderSearchTimer: null,
             builderSearchRequestId: 0,
             builderSelectedTracks: new Set(),
@@ -1107,6 +1127,15 @@
             $("#stat_daily_listening").innerHTML = (s.daily_listening || []).map(day => `
                 <div class="stat-row"><div class="stat-main"><div class="stat-name">${escapeHtml(day.date)}</div><div class="stat-sub">${fmtDuration((Number(day.listened_ms) || 0) / 1000)}</div></div></div>
             `).join("") || `<div class="empty">Listening trends appear after playback has been recorded.</div>`;
+            const months = s.monthly_listening || [];
+            const maxMonthlyMs = Math.max(1, ...months.map(row => Number(row.listened_ms) || 0));
+            $("#stat_monthly_listening").innerHTML = months.map(row => {
+                const monthDate = new Date(`${row.month}-01T00:00:00Z`);
+                const label = Number.isNaN(monthDate.getTime()) ? row.month : monthDate.toLocaleDateString(undefined, { month: "short", year: "numeric", timeZone: "UTC" });
+                const listenedMs = Math.max(0, Number(row.listened_ms) || 0);
+                const percent = Math.min(100, listenedMs / maxMonthlyMs * 100);
+                return `<div class="stat-row"><div class="stat-main"><div class="stat-month-heading"><span class="stat-name">${escapeHtml(label)}</span><span class="stat-sub">${fmtDuration(listenedMs / 1000)}</span></div><div class="stat-month-bar" role="img" aria-label="${escapeHtml(label)}: ${fmtDuration(listenedMs / 1000)} listened"><span style="width:${percent}%"></span></div></div></div>`;
+            }).join("") || `<div class="empty">Monthly listening history appears after playback has been recorded.</div>`;
 
             $("#stat_top_songs").innerHTML = (s.top_songs || []).map((x, i) => `
                 <div class="stat-row">
@@ -1481,6 +1510,10 @@
             if (!playlist || playlist.type !== "local") return;
             state.builderPlaylistId = playlist.id;
             state.builderSelectedTracks = new Set();
+            state.builderRule = null;
+            $("#builder_rule_field").value = "title";
+            updateBuilderRuleOperators();
+            $("#builder_rule_value").value = "";
             $("#playlist_builder_title").textContent = `Build playlist: ${playlist.name}`;
             $("#builder_search").value = "";
             await refreshPlaylistBuilder();
@@ -1499,20 +1532,69 @@
         async function updatePlaylistBuilderFilter() {
             const requestId = ++state.builderSearchRequestId;
             const query = $("#builder_search").value.trim();
-            if (!query) {
+            const filters = [];
+            if (query) {
+                filters.push({
+                    logic: "or",
+                    rules: ["title", "artist", "album", "genre", "custom_tags"]
+                        .map(field => ({ field, operator: "contains", value: query })),
+                });
+            }
+            if (state.builderRule) filters.push(state.builderRule);
+            const activeCount = (query ? 1 : 0) + (state.builderRule ? 1 : 0);
+            $("#builder_filter_status").textContent = activeCount ? `· ${activeCount} active` : "";
+            if (!filters.length) {
                 state.builderAvailableTracks = state.songs || [];
                 renderPlaylistBuilder();
                 return;
             }
-            const fields = ["title", "artist", "album", "genre", "custom_tags"];
             const rows = await apiSend("/api/library/query", "POST", {
-                logic: "or",
-                rules: fields.map(field => ({ field, operator: "contains", value: query })),
+                logic: "and",
+                rules: filters,
                 limit: 5000,
             });
             if (requestId !== state.builderSearchRequestId) return;
             state.builderAvailableTracks = rows;
             renderPlaylistBuilder();
+        }
+
+        function updateBuilderRuleOperators() {
+            const field = $("#builder_rule_field").value;
+            const operators = ["duration_seconds", "play_count", "skip_count"].includes(field)
+                ? [["eq", "is"], ["gt", "greater than"], ["gte", "at least"], ["lt", "less than"], ["lte", "at most"]]
+                : field === "favorite"
+                    ? [["eq", "is"], ["neq", "is not"]]
+                    : ["custom_tags", "playlist_ids"].includes(field)
+                        ? [["contains", "contains"], ["not_contains", "does not contain"]]
+                        : [["contains", "contains"], ["not_contains", "does not contain"], ["eq", "is"], ["neq", "is not"]];
+            $("#builder_rule_operator").innerHTML = operators.map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+            $("#builder_rule_operator").value = ["duration_seconds", "play_count", "skip_count"].includes(field) ? "gte" : field === "favorite" ? "eq" : "contains";
+            const input = $("#builder_rule_value");
+            input.type = ["duration_seconds", "play_count", "skip_count"].includes(field) ? "number" : ["added_at", "last_played_at"].includes(field) ? "date" : "text";
+            input.placeholder = field === "favorite" ? "true or false" : field === "playlist_ids" ? "Playlist ID" : "Value";
+        }
+
+        function applyBuilderRule() {
+            const field = $("#builder_rule_field").value;
+            const operator = $("#builder_rule_operator").value;
+            const rawValue = $("#builder_rule_value").value.trim();
+            if (!rawValue) return toast("Enter a filter value");
+            let value = rawValue;
+            if (["duration_seconds", "play_count", "skip_count"].includes(field)) {
+                value = Number(rawValue);
+                if (!Number.isFinite(value)) return toast("Enter a valid number");
+            } else if (field === "favorite") {
+                if (!/^(true|false)$/i.test(rawValue)) return toast("Favorite value must be true or false");
+                value = rawValue.toLowerCase() === "true";
+            }
+            state.builderRule = { field, operator, value };
+            updatePlaylistBuilderFilter().catch(err => toast(err.message || err));
+        }
+
+        function clearBuilderRule() {
+            state.builderRule = null;
+            $("#builder_rule_value").value = "";
+            updatePlaylistBuilderFilter().catch(err => toast(err.message || err));
         }
 
         function renderPlaylistBuilder() {
@@ -2498,6 +2580,9 @@
         $("#playlist_builder_close").addEventListener("click", closePlaylistBuilder);
         $("#playlist_builder_done").addEventListener("click", closePlaylistBuilder);
         $("#playlist_builder_backdrop").addEventListener("click", closePlaylistBuilder);
+        $("#builder_rule_field").addEventListener("change", updateBuilderRuleOperators);
+        $("#builder_rule_apply").addEventListener("click", applyBuilderRule);
+        $("#builder_rule_clear").addEventListener("click", clearBuilderRule);
         $("#builder_search").addEventListener("input", () => {
             clearTimeout(state.builderSearchTimer);
             state.builderSearchTimer = setTimeout(() => updatePlaylistBuilderFilter().catch(err => toast(err.message || err)), 180);

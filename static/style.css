@@ -683,6 +683,9 @@ input[type="search"]:focus, input[type="url"]:focus, input[type="text"]:focus {
 .confirm-text { color: var(--text-secondary); line-height: 1.4; }
 
 .playlist-builder-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .65rem; margin-bottom: .75rem; }
+.builder-rule-filter { margin: 0 0 .75rem; color: var(--text-secondary); font-size: .88rem; }
+.builder-rule-filter summary { width: fit-content; cursor: pointer; }
+.builder-rule-controls { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(120px, .8fr) minmax(130px, 1fr) auto auto; gap: .45rem; margin-top: .55rem; }
 .playlist-builder-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .8rem; }
 .playlist-builder-pane { min-width: 0; border: 1px solid var(--panel-border); border-radius: 12px; padding: .65rem; }
 .playlist-builder-heading { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; margin-bottom: .5rem; }
@@ -708,6 +711,9 @@ input[type="search"]:focus, input[type="url"]:focus, input[type="text"]:focus {
 .stats-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0.85rem; }
 .stats-title { font-weight: 900; margin-bottom: 0.55rem; }
 .stats-list { display: grid; gap: 0.5rem; }
+.stat-month-heading { display: flex; justify-content: space-between; gap: .75rem; align-items: baseline; }
+.stat-month-bar { height: 7px; overflow: hidden; border-radius: 999px; background: var(--panel-border-2); margin-top: .35rem; }
+.stat-month-bar span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .stat-row { display: grid; grid-template-columns: 22px 1fr; gap: 0.6rem; align-items: start; }
 .stat-rank { color: var(--text-secondary); font-weight: 900; text-align: right; }
 .stat-name { font-weight: 850; }
@@ -745,6 +751,7 @@ input[type="search"]:focus, input[type="url"]:focus, input[type="text"]:focus {
     .playlist-builder-grid { grid-template-columns: 1fr; }
     .playlist-builder-list { max-height: 35vh; }
     .playlist-builder-toolbar { grid-template-columns: 1fr; }
+    .builder-rule-controls { grid-template-columns: 1fr 1fr; }
 }
 /* Account and device management */
 .account-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; align-items: start; }
