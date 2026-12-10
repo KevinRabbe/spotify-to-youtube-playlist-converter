@@ -248,6 +248,45 @@
         for(let i=result.length-1;i>0;i--){const k=Math.floor(random()*(i+1));[result[i],result[k]]=[result[k],result[i]];}
         return result;
     }
+    function intelligentShuffle(tracks,options={},random=Math.random,now=Date.now()){
+        const remaining=tracks.slice(),result=[];
+        const enabled={avoidSameArtist:options.avoidSameArtist!==false,favorFavorites:!!options.favorFavorites,discoverLessPlayed:!!options.discoverLessPlayed,downRankSkipped:!!options.downRankSkipped};
+        const artistOf=track=>String(track.artist||"").trim().toLocaleLowerCase();
+        const weight=track=>{
+            let value=3;
+            if(enabled.favorFavorites&&track.favorite)value+=2;
+            if(enabled.discoverLessPlayed){
+                const plays=Math.max(0,Number(track.play_count)||0);
+                value+=plays<=0?3:plays<=2?2:plays<=10?1:0;
+                const last=Date.parse(track.last_played_at||"");
+                const age=Number.isFinite(last)?Math.max(0,Math.floor((now-last)/86400000)):-1;
+                value+=age>=90?2:age>=30?1:0;
+            }
+            if(enabled.downRankSkipped)value=Math.max(1,value-Math.max(0,Math.min(2,Number(track.skip_count)||0)));
+            return value;
+        };
+        while(remaining.length){
+            const previous=artistOf(result[result.length-1]||{});
+            let candidates=remaining.map((track,index)=>index);
+            if(enabled.avoidSameArtist&&previous){const spaced=candidates.filter(index=>artistOf(remaining[index])!==previous);if(spaced.length)candidates=spaced;}
+            if(enabled.avoidSameArtist){
+                const counts=new Map();for(const track of remaining){const artist=artistOf(track);if(artist)counts.set(artist,(counts.get(artist)||0)+1);}
+                const orderedCounts=[...counts.values()].sort((a,b)=>b-a),maximum=orderedCounts[0]||0,second=orderedCounts[1]||0,afterCount=remaining.length-1;
+                const viable=candidates.filter(index=>{
+                    const artist=artistOf(remaining[index]),count=artist?counts.get(artist)||0:0;
+                    const maxAfter=count===maximum?Math.max(maximum-1,second):maximum;
+                    const blockedAfter=artist?count-1:0;
+                    return maxAfter<=Math.ceil(afterCount/2)&&(!artist||blockedAfter<=Math.floor(afterCount/2));
+                });
+                if(viable.length)candidates=viable;
+            }
+            const weighted=[];
+            for(const index of candidates)for(let n=0;n<weight(remaining[index]);n++)weighted.push(index);
+            const selected=weighted[Math.min(weighted.length-1,Math.floor(random()*weighted.length))];
+            result.push(remaining.splice(selected,1)[0]);
+        }
+        return result;
+    }
     function moveItem(values,from,to){
         if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<0||from>=values.length||to>=values.length||from===to)return null;
         const result=values.slice(),[item]=result.splice(from,1);result.splice(to,0,item);return result;
@@ -394,5 +433,5 @@
         }
         return result;
     }
-    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,moveItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox,statDuration,statBuckets};
+    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,intelligentShuffle,moveItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox,statDuration,statBuckets};
 });

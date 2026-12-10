@@ -763,6 +763,9 @@ input[type="search"]:focus, input[type="url"]:focus, input[type="text"]:focus {
 .settings-panel { display: grid; gap: 0.8rem; }
 .settings-subpanel { display: grid; gap: 0.6rem; padding-top: 0.5rem; border-top: 1px solid var(--panel-border); }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.settings-smart-shuffle { display: grid; gap: 0.45rem; border: 1px solid var(--panel-border); border-radius: var(--radius-sm); padding: 0.75rem; }
+.settings-smart-shuffle label { display: flex; align-items: flex-start; gap: 0.5rem; color: var(--text-secondary); }
+.settings-smart-shuffle input { margin-top: 0.2rem; }
 .account-group { display: grid; gap: 0.45rem; padding: 0.8rem 0; border-top: 1px solid var(--panel-border); }
 .account-identity { color: var(--text-secondary); margin: 0.4rem 0 1rem; overflow-wrap: anywhere; }
 .account-list { display: grid; gap: 0.55rem; }

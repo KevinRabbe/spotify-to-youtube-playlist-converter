@@ -191,3 +191,12 @@ Run all application tests with isolated roots. Never point automated integration
 | Physical device | Not applicable | Browser-only change; no Android source or phone was touched. |
 
 One Python suite invocation without `MODE=local` inherited `MODE=remote` from the developer's local `.env`; test HTTP cookies then failed their local-client assumptions. The documented command now explicitly sets local mode. The successful suite result is from the isolated `MODE=local` rerun.
+
+## 2026-12-10 — M7 browser smart shuffle
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Ordering invariants and weighting | Pass | DOM/rule suite verifies every queue occurrence is retained, no adjacent same-artist pair when a feasible arrangement exists across 25 seeded runs, and favorite, discovery, and skip preferences affect ordering. |
+| Queue integration and preferences | Pass | The Queue action keeps current/played positions fixed, smart-shuffles only upcoming tracks, disables itself with fewer than two upcoming entries, and stores the four options under the signed-in account key. DOM test covers queue invariants and persistence. |
+| Rendered browser | Pass | Isolated Chrome smoke verifies four Playback controls, account-scoped preference save, smart shuffle artist spacing, and zero JavaScript exceptions/layout overflow. |
+| Remaining M7 audio processing | Pending implementation/verification | Crossfade, equalizer, normalization and actual gapless/output behavior remain unavailable and must be validated against generated audio before they can be claimed. Android Media3 behavior has not been changed. |

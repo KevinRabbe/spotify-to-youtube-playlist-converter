@@ -277,3 +277,11 @@ Updated: 2026-12-10
 - Background playlist-transfer or rejected listening-event failures are stored as a non-sensitive, account-scoped flag and surfaced in the app on the next reconnect or offline-library open; a later successful sync clears the flag. In-app syncs continue to show their direct per-track/listening errors.
 - `OfflineSyncProgress`, its notification-update tracker and account-key/failure policy are isolated pure Kotlin logic. JVM tests cover zero, partial, complete, overflow-scale, out-of-range and unknown-size progress, notification throttling, per-account key isolation and failure classification. `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` passed with 35 tests, 0 failures and 0 skips; the updated APK is ignored under `android/app/build/outputs/apk/debug/app-debug.apk`.
 - Android notification rendering and WorkManager callback behavior have not been exercised on an emulator or the Pixel. No physical device was accessed or updated.
+
+## M7 — Browser smart shuffle (2026-12-10)
+
+- The browser Queue now offers Smart shuffle, which leaves the active/played portion unchanged and orders only upcoming tracks. It preserves intentional duplicate queue entries, spaces artists when a feasible ordering exists, and can weight favorites, less-played/long-unheard tracks, and down-rank repeated skips.
+- The four options are saved per account in the browser profile. They default to artist spacing only and remain opt-in for preference-based weighting.
+- The shared browser algorithm uses feasibility look-ahead so a locally valid pick does not strand identical-artist tracks at the end when a full no-adjacent ordering exists.
+- Verification: 40/40 DOM and rule tests pass; the isolated rendered Chrome smoke validates option rendering/persistence and artist spacing. Browser syntax and `git diff --check` pass. Android source and the Pixel were not touched.
+- M7 remains partial: gapless transition behavior, configurable crossfade, equalizer, and volume normalization are not yet implemented and signal-verified.

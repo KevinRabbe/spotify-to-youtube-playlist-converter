@@ -169,7 +169,7 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     };
     const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
-    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto","XMLHttpRequest",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox,loadStatsActivity,openStatsFocus,renderStats,restoreServerBackup};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")},FakeXHR);
+    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto","XMLHttpRequest",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,smartShuffleUpcoming,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox,loadStatsActivity,openStatsFocus,renderStats,restoreServerBackup};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")},FakeXHR);
     return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;},listeningRequests,backupRequests,conversionRequests,smartPlaylists,xhrRequests};
 }
 async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}
@@ -346,6 +346,30 @@ test("playlist overview filters and sorts without changing input; shuffled snaps
     assert.deepEqual(ui.moveItem(["a","b","c"],0,2),["b","c","a"]);
     assert.equal(ui.moveItem(["a"],0,3),null);
 });
+test("intelligent shuffle spaces artists when possible and preserves every occurrence",()=>{
+    const tracks=[{id:"a1",artist:"Artist A"},{id:"a2",artist:" artist a "},{id:"b1",artist:"Artist B"},{id:"c1",artist:"Artist C"}];
+    const result=ui.intelligentShuffle(tracks,{avoidSameArtist:true},()=>0.5);
+    assert.deepEqual(result.map(track=>track.id).sort(),["a1","a2","b1","c1"]);
+    assert.equal(result.some((track,index)=>index>0&&track.artist.trim().toLowerCase()===result[index-1].artist.trim().toLowerCase()),false);
+    assert.deepEqual(ui.intelligentShuffle([{id:"d"},{id:"d"}],{},()=>0.2).map(track=>track.id),["d","d"]);
+    for(let seed=1;seed<=25;seed++){
+        let value=seed;const next=()=>((value=(value*48271)%2147483647)/2147483647);
+        const order=ui.intelligentShuffle(tracks,{avoidSameArtist:true},next).map(track=>track.artist.trim().toLowerCase());
+        assert.equal(order.some((artist,index)=>index>0&&artist===order[index-1]),false,`same artist adjacent at seed ${seed}`);
+    }
+    const weighted=[{id:"favorite",favorite:true},{id:"regular",favorite:false}];
+    let seed=9;const random=()=>{seed=(seed*48271)%2147483647;return seed/2147483647;};
+    const favored=Array.from({length:500},()=>ui.intelligentShuffle(weighted,{avoidSameArtist:false,favorFavorites:true},random)[0].favorite).filter(Boolean).length;
+    assert.ok(favored>290,`expected favorite preference to affect order, got ${favored}/500`);
+    const history=[{id:"unplayed",play_count:0},{id:"frequent",play_count:20,last_played_at:"2026-12-09T00:00:00Z"}];
+    seed=21;const discoveryRandom=()=>((seed=(seed*48271)%2147483647)/2147483647);
+    const discovered=Array.from({length:300},()=>ui.intelligentShuffle(history,{avoidSameArtist:false,discoverLessPlayed:true},discoveryRandom,Date.parse("2026-12-10T00:00:00Z"))[0].id==="unplayed").filter(Boolean).length;
+    assert.ok(discovered>180,`expected discovery preference to affect order, got ${discovered}/300`);
+    const skipped=[{id:"often",skip_count:8},{id:"regular",skip_count:0}];
+    seed=31;const skipRandom=()=>((seed=(seed*48271)%2147483647)/2147483647);
+    const skippedFirst=Array.from({length:300},()=>ui.intelligentShuffle(skipped,{avoidSameArtist:false,downRankSkipped:true},skipRandom)[0].id==="often").filter(Boolean).length;
+    assert.ok(skippedFirst<125,`expected skip down-ranking to affect order, got ${skippedFirst}/300`);
+});
 
 test("smart playlists can be pinned and converted with a chosen manual-copy name",async()=>{
     const a=createHarness(html,ui);await settle();
@@ -439,6 +463,18 @@ test("shuffle changes only upcoming positions and removing a duplicate leaves ac
     assert.equal(a.app.state.queueIndex,1);assert.equal(a.get("audio").currentTime,42);
     assert.equal(a.get("audio").src,"/library/song/track-1");
     a.app.clearUpcoming();assert.deepEqual(a.app.state.queue,["track-2","track-1"]);
+});
+test("smart shuffle changes only upcoming queue and stores account preferences",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.app.state.library={context:{user_id:"test-user"},songs:{"track-1":{artist:"Current"},"track-2":{artist:"A"},"track-3":{artist:"A"},"track-4":{artist:"B"},"track-5":{artist:"C"}}};
+    a.app.setQueue("Test",["track-1","track-2","track-3","track-4","track-5"],0);
+    a.get("settings_shuffle_favorites").checked=true;a.get("settings_shuffle_favorites").emit("change");
+    assert.match(a.storage.get("sp_smart_shuffle:test-user"),/"favorFavorites":true/);
+    a.get("btn_queue_smart_shuffle").emit("click");
+    assert.equal(a.app.state.queue[0],"track-1");
+    assert.deepEqual(a.app.state.queue.slice(1).sort(),["track-2","track-3","track-4","track-5"]);
+    const artists=a.app.state.queue.slice(1).map(id=>a.app.state.library.songs[id].artist.toLowerCase());
+    assert.equal(artists.some((artist,index)=>index>0&&artist===artists[index-1]),false);
 });
 
 test("seek jumps and paused time are excluded from listening accumulation",()=>{

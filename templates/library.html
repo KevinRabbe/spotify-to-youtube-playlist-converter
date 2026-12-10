@@ -211,6 +211,7 @@
                         <section class="panel settings-panel" id="settings_panel_playback" role="tabpanel" aria-labelledby="settings_tab_playback">
                             <div class="panel-header"><div class="panel-title">Playback</div></div>
                             <p class="stat-sub">Use the persistent player for play, pause, skip, shuffle, repeat, seek and volume. These controls apply immediately on this device.</p>
+                            <fieldset class="settings-smart-shuffle"><legend>Smart shuffle</legend><label><input id="settings_shuffle_artist" type="checkbox" checked> Avoid consecutive tracks by the same artist where possible</label><label><input id="settings_shuffle_favorites" type="checkbox"> Favor favorites</label><label><input id="settings_shuffle_discovery" type="checkbox"> Surface less-played and long-unheard tracks</label><label><input id="settings_shuffle_skips" type="checkbox"> Down-rank frequently skipped tracks</label></fieldset>
                             <p class="stat-sub">Crossfade, equalizer and volume normalization are not available in this client yet.</p>
                         </section>
                         <section class="panel settings-panel" id="settings_panel_appearance" role="tabpanel" aria-labelledby="settings_tab_appearance" hidden>
@@ -306,7 +307,7 @@
                     <div class="panel-title">Queue</div>
                     <div class="panel-tools">
                         <button class="btn btn-secondary btn-sm" id="btn_queue_save" type="button">Save</button>
-                        <button class="btn btn-secondary btn-sm" id="btn_queue_shuffle" type="button">Shuffle</button>
+                        <button class="btn btn-secondary btn-sm" id="btn_queue_shuffle" type="button">Shuffle</button><button class="btn btn-secondary btn-sm" id="btn_queue_smart_shuffle" type="button">Smart shuffle</button>
                         <button class="btn btn-secondary btn-sm" id="btn_queue_clear" type="button">Clear queue</button><button class="btn btn-secondary btn-sm" id="btn_queue_clear_upcoming" type="button">Clear upcoming</button>
                     </div>
                 </div>
@@ -565,6 +566,7 @@
             libraryRule: null, libraryRuleIds: null, libraryRuleRequest: 0,
             libraryScopeId: "", libraryColumns: ["album", "plays", "duration"],
             libraryDensity: "comfortable",
+            smartShuffleOptions:{avoidSameArtist:true,favorFavorites:false,discoverLessPlayed:false,downRankSkipped:false},
             importedTrackIds: [], importedFilterIds: null, importBusy: false, importDestinationId: "",
             songs: [],
             stats: null,
@@ -1285,6 +1287,12 @@
             try { state.libraryDensity = localStorage.getItem(densityKey) === "compact" ? "compact" : "comfortable"; } catch (_) { state.libraryDensity = "comfortable"; }
             if (document.body) document.body.dataset.density = state.libraryDensity;
             $("#settings_density").value = state.libraryDensity;
+            const smartShuffleKey=`sp_smart_shuffle:${userId}`;
+            try {
+                const saved=JSON.parse(localStorage.getItem(smartShuffleKey)||"null");
+                state.smartShuffleOptions={avoidSameArtist:saved?.avoidSameArtist!==false,favorFavorites:!!saved?.favorFavorites,discoverLessPlayed:!!saved?.discoverLessPlayed,downRankSkipped:!!saved?.downRankSkipped};
+            } catch (_) { state.smartShuffleOptions={avoidSameArtist:true,favorFavorites:false,discoverLessPlayed:false,downRankSkipped:false}; }
+            for(const [key,id] of [["avoidSameArtist","settings_shuffle_artist"],["favorFavorites","settings_shuffle_favorites"],["discoverLessPlayed","settings_shuffle_discovery"],["downRankSkipped","settings_shuffle_skips"]]) $("#"+id).checked=state.smartShuffleOptions[key];
             const ownedCollections = (library.collections || []).filter(collection => String(collection.owner_user_id) === userId);
             const destinationIds = new Set(ownedCollections.map(collection => String(collection.id)));
             const destinationKey = `sp_lite_import_destination:${userId}`;
@@ -1689,6 +1697,7 @@
             setText($("#np_panel_next"),state.queueIndex+1<state.queue.length?getSongTitle(state.queue[state.queueIndex+1]):"-");
             syncPlayerIcons();
             $("#btn_queue_clear_upcoming").disabled=state.queueIndex+1>=state.queue.length;
+            $("#btn_queue_smart_shuffle").disabled=state.queue.length-Math.max(0,state.queueIndex+1)<2;
             if (!state.queue.length) {
                 q.innerHTML = `<div class="empty">Play a song or add tracks from the menu.</div>`;
                 persistQueueState();
@@ -2659,6 +2668,14 @@
             if(changed&&state.shuffle)state.queue=MusicShell.shuffleUpcoming(state.queue,state.queueIndex);
             renderQueue();syncPlayerIcons();schedulePlaybackSync();
         }
+        function smartShuffleUpcoming(){
+            const start=Math.max(-1,state.queueIndex),upcoming=state.queue.slice(start+1);
+            if(upcoming.length<2)return toast("Add at least two upcoming tracks to smart shuffle.");
+            const tracks=upcoming.map(id=>({video_id:id,...(state.library?.songs?.[id]||{})}));
+            const reordered=MusicShell.intelligentShuffle(tracks,state.smartShuffleOptions).map(track=>track.video_id);
+            state.queue=[...state.queue.slice(0,start+1),...reordered];
+            renderQueue();schedulePlaybackSync();
+        }
 
         function cycleRepeat() {
             state.repeat = state.repeat === "off" ? "all" : (state.repeat === "all" ? "one" : "off");
@@ -3036,6 +3053,7 @@
             state.pendingCreateFromQueue = true;
         });
         $("#btn_queue_shuffle").addEventListener("click",()=>{state.queue=MusicShell.shuffleUpcoming(state.queue,state.queueIndex);renderQueue();});
+        $("#btn_queue_smart_shuffle").addEventListener("click",smartShuffleUpcoming);
 
         $("#library_advanced").addEventListener("click",()=>openSmartPlaylistEditor({rules:state.libraryRule||{logic:"and",rules:[],limit:5000}},null,"library"));
         $("#library_clear_filters").addEventListener("click",clearLibraryFilters);
@@ -3114,6 +3132,10 @@
             state.libraryDensity = $("#settings_density").value === "compact" ? "compact" : "comfortable";
             if (document.body) document.body.dataset.density = state.libraryDensity;
             try { localStorage.setItem(`sp_lite_density:${state.library?.context?.user_id || "anonymous"}`,state.libraryDensity); } catch (_) {}
+        });
+        for(const [key,id] of [["avoidSameArtist","settings_shuffle_artist"],["favorFavorites","settings_shuffle_favorites"],["discoverLessPlayed","settings_shuffle_discovery"],["downRankSkipped","settings_shuffle_skips"]]) $("#"+id).addEventListener("change",()=>{
+            state.smartShuffleOptions[key]=$("#"+id).checked;
+            try{localStorage.setItem(`sp_smart_shuffle:${state.library?.context?.user_id||"anonymous"}`,JSON.stringify(state.smartShuffleOptions));}catch(_){}
         });
         for (const name of ["album", "plays", "duration"]) $("#library_column_" + name).addEventListener("change", () => {
             state.libraryColumns = ["album", "plays", "duration"].filter(column => $("#library_column_" + column).checked);

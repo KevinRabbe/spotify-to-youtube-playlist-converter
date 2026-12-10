@@ -406,6 +406,13 @@ async function main() {
         assert.equal(appearance.density, "compact", "density selection should update the rendered interface");
         assert.ok(appearance.preference?.startsWith("sp_lite_density:"), "density should persist under the signed-in account key");
         assert.ok(appearance.overflow <= 1, `Appearance settings overflow: ${JSON.stringify(appearance)}`);
+        await cdp.evaluate("document.querySelector('#settings_tab_playback').click()");
+        await waitFor("smart shuffle settings", async () => await cdp.evaluate("!document.querySelector('#settings_panel_playback').hidden"));
+        const smartShuffle = await cdp.evaluate(`(() => {const options=[...document.querySelectorAll('#settings_panel_playback input[type=checkbox]')];options[1].checked=true;options[1].dispatchEvent(new Event('change',{bubbles:true}));let seed=17;const ordered=MusicShell.intelligentShuffle([{id:'a1',artist:'A'},{id:'a2',artist:'A'},{id:'b',artist:'B'},{id:'c',artist:'C'}],{avoidSameArtist:true},()=>((seed=seed*48271%2147483647)/2147483647));const key=Object.keys(localStorage).find(value=>value.startsWith('sp_smart_shuffle:'));return {controls:options.length,key,saved:localStorage.getItem(key),order:ordered.map(row=>row.artist)}})()`);
+        assert.equal(smartShuffle.controls, 4, "browser Playback settings should expose all smart-shuffle options");
+        assert.ok(smartShuffle.key?.startsWith("sp_smart_shuffle:"), "smart-shuffle settings should use an account-scoped key");
+        assert.match(smartShuffle.saved, /"favorFavorites":true/);
+        assert.equal(smartShuffle.order.some((artist,index)=>index>0&&artist.trim().toLowerCase()===smartShuffle.order[index-1].trim().toLowerCase()), false, "smart shuffle should space artists whenever a valid ordering exists");
 
         const readerCreated = await fetch(`${base}/api/users`, {
             method: "POST", headers: { cookie, "content-type": "application/json", accept: "application/json" },
