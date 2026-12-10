@@ -266,6 +266,38 @@ async function main() {
         await waitFor("playlist overview", async () => await cdp.evaluate("!document.querySelector('#view_playlists').hidden && document.querySelectorAll('#playlist_list .list-row').length >= 2"));
         const playlistRows = await cdp.evaluate(`Array.from(document.querySelectorAll('#playlist_list .list-row')).map(row=>row.dataset.playlistId)`);
         assert.ok(playlistRows.length >= 2, "manual and smart playlists should both render");
+
+        await cdp.evaluate("document.querySelector('#btn_new_smart_playlist').click()");
+        await waitFor("smart playlist rule editor", async () => await cdp.evaluate("!document.querySelector('#smart_modal').hidden && document.querySelector('#smart_rules .smart-rule-group')"));
+        await cdp.evaluate("(()=>{document.querySelector('#smart_name').value='Chrome nested';const root=document.querySelector('#smart_rules .smart-rule-group');root.querySelector('.smart-rule-condition button').click();[...root.querySelectorAll('.smart-rule-group-controls button')].find(button=>button.textContent.trim()==='Add group').click();const groups=document.querySelectorAll('#smart_rules .smart-rule-group');const nested=groups[1];nested.querySelector('.smart-rule-logic').value='or';nested.querySelector('.smart-rule-logic').dispatchEvent(new Event('change',{bubbles:true}));const add=[...nested.querySelectorAll('.smart-rule-group-controls button')].find(button=>button.textContent.trim()==='Add condition');add.click();add.click();const rows=nested.querySelectorAll('.smart-rule-condition');rows[0].querySelector('.smart-rule-field').value='title';rows[0].querySelector('.smart-rule-field').dispatchEvent(new Event('change',{bubbles:true}));rows[0].querySelector('.smart-rule-value').value='Browser Fixture 02';rows[1].querySelector('.smart-rule-field').value='album';rows[1].querySelector('.smart-rule-field').dispatchEvent(new Event('change',{bubbles:true}));rows[1].querySelector('.smart-rule-value').value='never-match-smoke'})()");
+        await cdp.evaluate("document.querySelector('#smart_preview').click()");
+        try {
+            await waitFor("smart playlist rule preview", async () => await cdp.evaluate("!document.querySelector('#smart_preview_result').hidden && document.querySelector('#smart_preview_result').textContent.includes('matching tracks')"));
+        } catch (error) {
+            const state = await cdp.evaluate("({visible:!document.querySelector('#smart_preview_result').hidden,result:document.querySelector('#smart_preview_result').textContent,groups:[...document.querySelectorAll('#smart_rules .smart-rule-group')].map(group=>({logic:group.querySelector('.smart-rule-logic').value,conditions:[...group.querySelectorAll('.smart-rule-condition')].map(row=>({field:row.querySelector('.smart-rule-field').value,operator:row.querySelector('.smart-rule-operator').value,value:row.querySelector('.smart-rule-value').value}))}))})");
+            throw new Error(`${error.message}; rule editor state: ${JSON.stringify(state)}`);
+        }
+        await cdp.evaluate("document.querySelector('#smart_modal_save').click()");
+        await waitFor("new nested smart playlist saved", async () => await cdp.evaluate("document.querySelector('#smart_modal').hidden && [...document.querySelectorAll('#playlist_list .list-row')].some(row=>row.innerText.includes('Chrome nested'))"));
+        let nestedSmartList = await (await fetch(`${base}/api/smart-playlists`, { headers: { cookie } })).json();
+        let nestedSmart = nestedSmartList.find(playlist => playlist.name === "Chrome nested");
+        assert.ok(nestedSmart, "the nested smart playlist should persist");
+        assert.equal(nestedSmart.rules.rules[0].logic, "or", "the saved child group should retain OR logic");
+        assert.equal(nestedSmart.rules.rules[0].rules.length, 2, "both nested conditions should persist");
+        await cdp.evaluate("(()=>{const row=[...document.querySelectorAll('#playlist_list .list-row')].find(item=>item.innerText.includes('Chrome nested'));row?.querySelector('.list-item')?.click()})()");
+        await waitFor("nested smart playlist selection", async () => await cdp.evaluate("document.querySelector('#playlist_title')?.textContent.trim()==='Chrome nested' && !document.querySelector('#btn_edit_smart_playlist').hidden"));
+        await cdp.evaluate("document.querySelector('#btn_edit_smart_playlist').click()");
+        await waitFor("nested smart playlist reopened", async () => await cdp.evaluate("!document.querySelector('#smart_modal').hidden && document.querySelectorAll('#smart_rules .smart-rule-group').length===2"));
+        const reopenedNestedRules = await cdp.evaluate("({logic:document.querySelectorAll('#smart_rules .smart-rule-logic')[1].value,conditions:document.querySelectorAll('#smart_rules .smart-rule-group')[1].querySelectorAll('.smart-rule-condition').length,firstValue:document.querySelectorAll('#smart_rules .smart-rule-group')[1].querySelector('.smart-rule-value').value})");
+        assert.equal(reopenedNestedRules.logic, "or");
+        assert.equal(reopenedNestedRules.conditions, 2);
+        assert.equal(reopenedNestedRules.firstValue, "Browser Fixture 02");
+        await cdp.evaluate("(()=>{const value=document.querySelectorAll('#smart_rules .smart-rule-group')[1].querySelectorAll('.smart-rule-condition')[1].querySelector('.smart-rule-value');value.value='changed-after-reopen';document.querySelector('#smart_modal_save').click()})()");
+        await waitFor("nested rule edit saved", async () => await cdp.evaluate("document.querySelector('#smart_modal').hidden"));
+        nestedSmartList = await (await fetch(`${base}/api/smart-playlists`, { headers: { cookie } })).json();
+        nestedSmart = nestedSmartList.find(playlist => playlist.name === "Chrome nested");
+        assert.equal(nestedSmart.rules.rules[0].rules[1].value, "changed-after-reopen", "editing a reopened nested rule should save without flattening its group");
+
         await cdp.evaluate(`document.querySelector('#playlist_list [data-playlist-id="${smartInfo.id}"] .pin-btn').click()`);
         await waitFor("pinned smart playlist shortcut", async () => await cdp.evaluate(`document.querySelector('#pinned_shortcuts')?.innerText.includes('Smoke smart')`));
         const shortcut = await cdp.evaluate(`document.querySelector('#pinned_shortcuts')?.innerText.includes('Smoke smart')`);
@@ -386,7 +418,7 @@ async function main() {
         assert.ok(mobile.width <= mobile.viewport + 1, `mobile page overflows horizontally: ${JSON.stringify(mobile)}`);
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, savedHomePreferences: savedHomePreferences.home_sections, library, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, savedHomePreferences: savedHomePreferences.home_sections, library, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}
