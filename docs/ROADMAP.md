@@ -341,6 +341,10 @@ Approved stack: Android-first native Kotlin app using AndroidX Media3. iOS and c
 - The mobile application does not interfere with PC playback.
 - Separate accounts retain separate personal data.
 
+### Approved Android UI redesign progress
+
+The approved native redesign in [`ANDROID_UI_UX_SPEC.md`](ANDROID_UI_UX_SPEC.md) is being implemented in Kotlin with the existing Media3 service and API. The first shell checkpoint provides Home, Library, Playlists, Downloads and Account destinations, a persistent playback dock, saved-session reconnect, and device-storage verification. This is a partial UI foundation, not completion of M5 or the full redesign. Home collections/customization, full Statistics access, library browsing modes and filters, playlist builders, expanded Now Playing, responsive layouts and complete accessibility/visual acceptance remain in scope. See `STATUS.md` and `VERIFICATION.md` for current evidence.
+
 ## M6 — Offline music and synchronization
 
 **Objective:** Allow mobile music playback without an active server or internet connection.

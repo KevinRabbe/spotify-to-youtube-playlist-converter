@@ -1,16 +1,20 @@
 package com.kevin.personalmusic
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
 import android.view.Gravity
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.text.Editable
@@ -18,6 +22,7 @@ import android.text.TextWatcher
 import androidx.activity.ComponentActivity
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -39,17 +44,45 @@ class MainActivity : ComponentActivity() {
     private lateinit var nowPlaying: TextView
     private lateinit var searchInput: EditText
     private lateinit var filters: LinearLayout
+    private lateinit var appRoot: LinearLayout
+    private lateinit var appPage: LinearLayout
+    private lateinit var appStatus: TextView
+    private lateinit var appPageTitle: TextView
+    private lateinit var navButtons: Map<String, TextView>
+    private lateinit var dockSeek: SeekBar
+    private lateinit var dockPlay: TextView
+    private lateinit var dockTrack: TextView
+    private lateinit var dockArtist: TextView
+    private lateinit var dockTime: TextView
     private lateinit var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>
     private var controller: MediaController? = null
     private var tracks: List<Track> = emptyList()
     private var playlists: List<MusicPlaylist> = emptyList()
     private var visibleTracks: List<Track> = emptyList()
     private var favoritesOnly = false
+    private var downloadedOnly = false
+    private var selectedPlaylistId: String? = null
     private var accountId = ""
     private var offlineMode = false
+    private var offlineAvailabilityReady = false
+    private var offlineAvailabilityLoading = false
+    private var offlineAvailabilityGeneration = 0
+    private var verifiedOfflineTrackIds = mutableSetOf<String>()
     private var latestSyncReport = PlaylistSyncReport(0, emptyList())
     private var latestListeningSyncIssue: String? = null
     private var latestBackgroundSyncIssue: String? = null
+    private var appShellVisible = false
+    private var activeDestination = "home"
+    private var appStatusMessage = "Connected"
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val playbackTicker = object : Runnable {
+        override fun run() {
+            if (appShellVisible) {
+                updatePlaybackDock()
+                uiHandler.postDelayed(this, 500L)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,117 +92,564 @@ class MainActivity : ComponentActivity() {
         buildScreen()
         connectController()
         requestNotificationPermission()
+        trySavedSession()
     }
 
     private fun buildScreen() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(20.dp, 24.dp, 20.dp, 12.dp)
-            setBackgroundColor(0xFF101722.toInt())
-        }
-        val title = TextView(this).apply { text = "Personal Music"; textSize = 25f; setTextColor(0xFFF3F6FB.toInt()) }
-        root.addView(title)
-        status = TextView(this).apply { text = "Connect to your music server"; setTextColor(0xFFB8C3D0.toInt()); setPadding(0, 8.dp, 0, 8.dp) }
-        root.addView(status)
-        serverInput = EditText(this).apply {
-            hint = "https://server.tailnet.ts.net"
-            setSingleLine()
-            setText(api.serverUrl())
-            setTextColor(0xFFF3F6FB.toInt())
-            setHintTextColor(0xFF8794A5.toInt())
-        }
-        root.addView(serverInput, matchWrap())
-        usernameInput = EditText(this).apply { hint = "Username"; setSingleLine(); setTextColor(0xFFF3F6FB.toInt()); setHintTextColor(0xFF8794A5.toInt()) }
-        root.addView(usernameInput, matchWrap())
-        passwordInput = EditText(this).apply { hint = "Password"; setSingleLine(); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD; setTextColor(0xFFF3F6FB.toInt()); setHintTextColor(0xFF8794A5.toInt()) }
-        root.addView(passwordInput, matchWrap())
-        val signIn = Button(this).apply { text = "Connect and sign in"; setOnClickListener { signIn() } }
-        root.addView(signIn, matchWrap())
-        root.addView(Button(this).apply {
-            text = "Sign out and revoke this device"
-            setOnClickListener { signOut() }
-        }, matchWrap())
-        root.addView(Button(this).apply {
-            text = "Reconnect using saved session"
-            setOnClickListener { reconnect() }
-        }, matchWrap())
-        root.addView(Button(this).apply {
-            text = "Open downloaded music offline"
-            setOnClickListener { openOfflineLibrary() }
-        }, matchWrap())
-
         searchInput = EditText(this).apply {
             hint = "Search songs, artists, albums"
             setSingleLine()
-            setTextColor(0xFFF3F6FB.toInt())
-            setHintTextColor(0xFF8794A5.toInt())
+            setTextColor(AndroidUi.PRIMARY_TEXT)
+            setHintTextColor(AndroidUi.SECONDARY_TEXT)
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = showTracks()
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = if (appShellVisible && activeDestination == "library") showTracks() else Unit
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
-        root.addView(searchInput, matchWrap())
-        filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        root.addView(filters, matchWrap())
-
-        nowPlaying = TextView(this).apply { text = "Nothing playing"; textSize = 18f; setTextColor(0xFFF3F6FB.toInt()); setPadding(0, 18.dp, 0, 8.dp) }
-        root.addView(nowPlaying)
-        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
-        controls.addView(Button(this).apply {
-            text = "Smart shuffle"
-            contentDescription = "Shuffle tracks while avoiding consecutive tracks by the same artist when possible"
-            setOnClickListener {
-                if (visibleTracks.isEmpty()) {
-                    status.text = "No tracks are available to shuffle."
-                    return@setOnClickListener
-                }
-                val shuffled = IntelligentShuffle.order(
-                    visibleTracks,
-                    avoidSameArtist = offlineStore.avoidSameArtistOnShuffle(),
-                    favorFavorites = offlineStore.favorFavoritesOnShuffle(),
-                    discoverLessPlayed = offlineStore.discoverLessPlayedOnShuffle(),
-                    downRankSkipped = offlineStore.downRankSkippedOnShuffle(),
-                )
-                val queue = PlaybackService.mediaItems(api, offlineStore, accountId, shuffled)
-                controller?.let { player ->
-                    player.setMediaItems(queue, 0, 0L)
-                    player.prepare()
-                    player.play()
-                } ?: run { status.text = "The playback service is still connecting. Try again." }
-            }
-        })
-        controls.addView(Button(this).apply { text = "Previous"; setOnClickListener { controller?.seekToPreviousMediaItem() } })
-        controls.addView(Button(this).apply { text = "Play / pause"; setOnClickListener { controller?.let { if (it.isPlaying) it.pause() else it.play() } } })
-        controls.addView(Button(this).apply { text = "Next"; setOnClickListener { controller?.seekToNextMediaItem() } })
-        root.addView(controls, matchWrap())
-        val shuffleSettings = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        val artistFavoriteSettings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        artistFavoriteSettings.addView(CheckBox(this).apply {
-            text = "Avoid same artist"; setTextColor(0xFFB8C3D0.toInt()); isChecked = offlineStore.avoidSameArtistOnShuffle()
-            setOnCheckedChangeListener { _, checked -> offlineStore.setAvoidSameArtistOnShuffle(checked) }
-        })
-        artistFavoriteSettings.addView(CheckBox(this).apply {
-            text = "Favor favorites"; setTextColor(0xFFB8C3D0.toInt()); isChecked = offlineStore.favorFavoritesOnShuffle()
-            setOnCheckedChangeListener { _, checked -> offlineStore.setFavorFavoritesOnShuffle(checked) }
-        })
-        val discoverySettings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        discoverySettings.addView(CheckBox(this).apply {
-            text = "Discover less played"; setTextColor(0xFFB8C3D0.toInt()); isChecked = offlineStore.discoverLessPlayedOnShuffle()
-            setOnCheckedChangeListener { _, checked -> offlineStore.setDiscoverLessPlayedOnShuffle(checked) }
-        })
-        discoverySettings.addView(CheckBox(this).apply {
-            text = "Down-rank skips"; setTextColor(0xFFB8C3D0.toInt()); isChecked = offlineStore.downRankSkippedOnShuffle()
-            setOnCheckedChangeListener { _, checked -> offlineStore.setDownRankSkippedOnShuffle(checked) }
-        })
-        shuffleSettings.addView(artistFavoriteSettings)
-        shuffleSettings.addView(discoverySettings)
-        root.addView(shuffleSettings, matchWrap())
-
+        filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         songs = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(this).apply { addView(songs) }
+        showLoginScreen()
+    }
+
+    private fun showLoginScreen(message: String = "") {
+        appShellVisible = false
+        uiHandler.removeCallbacks(playbackTicker)
+        window.statusBarColor = AndroidUi.CANVAS
+        window.navigationBarColor = AndroidUi.CANVAS
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(AndroidUi.CANVAS)
+        }
+        val scroll = ScrollView(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24.dp, 30.dp, 24.dp, 24.dp)
+        }
+        content.addView(AndroidUi.label(this, "Personal Music", 30f, bold = true))
+        content.addView(AndroidUi.label(this, "Your library, wherever you listen.", 15f, AndroidUi.SECONDARY_TEXT).apply {
+            setPadding(0, 4.dp, 0, 22.dp)
+        })
+        val card = AndroidUi.card(this)
+        card.addView(AndroidUi.label(this, "Connect to your music server", 19f, bold = true))
+        card.addView(AndroidUi.label(this, "Use the private HTTPS address provided by your VPN.", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 5.dp, 0, 14.dp) })
+        status = AndroidUi.label(this, message.ifBlank { "Sign in to continue." }, 14f, AndroidUi.ACCENT).apply {
+            minHeight = 38.dp
+            setPadding(0, 0, 0, 8.dp)
+        }
+        card.addView(status)
+        serverInput = loginField("https://server.tailnet.ts.net").apply { setText(api.serverUrl()) }
+        card.addView(serverInput, matchWrap())
+        usernameInput = loginField("Username")
+        card.addView(usernameInput, matchWrap())
+        passwordInput = loginField("Password").apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setAutofillHints("password")
+        }
+        card.addView(passwordInput, matchWrap())
+        card.addView(AndroidUi.action(this, "Connect and sign in", primary = true) { signIn() }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 12.dp }
+        })
+        if (api.savedAccountId().isNotBlank()) {
+            card.addView(AndroidUi.action(this, "Reconnect with saved session") { reconnect() }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
+            })
+        }
+        card.addView(AndroidUi.action(this, "Open downloaded music offline") { openOfflineLibrary() }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
+        })
+        content.addView(card)
+        scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
+    }
+
+    private fun loginField(hintText: String) = EditText(this).apply {
+        hint = hintText
+        setSingleLine()
+        textSize = 16f
+        setTextColor(AndroidUi.PRIMARY_TEXT)
+        setHintTextColor(AndroidUi.SECONDARY_TEXT)
+        setPadding(12.dp, 10.dp, 12.dp, 10.dp)
+        background = AndroidUi.rounded(AndroidUi.CONTROL, 9.dp.toFloat())
+    }
+
+    private fun buildAppShell() {
+        window.statusBarColor = AndroidUi.CANVAS
+        window.navigationBarColor = AndroidUi.NAV_PANEL
+        appRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(AndroidUi.CANVAS)
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(18.dp, 10.dp, 12.dp, 6.dp)
+        }
+        top.addView(AndroidUi.label(this, "Personal Music", 20f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(AndroidUi.action(this, "Search") { showDestination("library"); searchInput.requestFocus() })
+        top.addView(AndroidUi.action(this, "Account") { showDestination("account") }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 8.dp }
+        })
+        appRoot.addView(top)
+        appStatus = AndroidUi.label(this, appStatusMessage, 12f, AndroidUi.SECONDARY_TEXT).apply {
+            setPadding(18.dp, 1.dp, 18.dp, 7.dp)
+            setOnClickListener { appStatusMessage = "Connected to ${api.serverUrl()}"; text = appStatusMessage }
+        }
+        status = appStatus
+        appRoot.addView(appStatus)
+        appPageTitle = AndroidUi.label(this, "Home", 25f, bold = true).apply { setPadding(18.dp, 8.dp, 18.dp, 12.dp) }
+        appRoot.addView(appPageTitle)
+        appPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        appRoot.addView(appPage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        appRoot.addView(buildPlayerDock())
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(6.dp, 5.dp, 6.dp, 5.dp)
+            setBackgroundColor(AndroidUi.NAV_PANEL)
+        }
+        navButtons = listOf("home" to "Home", "library" to "Library", "playlists" to "Playlists", "downloads" to "Downloads").associate { (id, label) ->
+            val button = AndroidUi.label(this, label, 12f, AndroidUi.SECONDARY_TEXT, bold = true).apply {
+                gravity = Gravity.CENTER
+                minHeight = 48.dp
+                isClickable = true
+                isFocusable = true
+                contentDescription = label
+                setOnClickListener { showDestination(id) }
+            }
+            nav.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            id to button
+        }
+        appRoot.addView(nav)
+        appShellVisible = true
+        setContentView(appRoot)
+        renderDestination(activeDestination)
+        updatePlaybackDock()
+        uiHandler.removeCallbacks(playbackTicker)
+        uiHandler.post(playbackTicker)
+    }
+
+    private fun buildPlayerDock(): View {
+        val dock = AndroidUi.card(this, AndroidUi.NAV_PANEL, 0f).apply {
+            setPadding(14.dp, 8.dp, 14.dp, 7.dp)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(AndroidUi.NAV_PANEL)
+                cornerRadii = floatArrayOf(12.dp.toFloat(), 12.dp.toFloat(), 12.dp.toFloat(), 12.dp.toFloat(), 0f, 0f, 0f, 0f)
+            }
+        }
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        dockTrack = AndroidUi.label(this, "Nothing playing", 14f, bold = true)
+        nowPlaying = dockTrack
+        dockArtist = AndroidUi.label(this, "Choose a track to start listening", 12f, AndroidUi.SECONDARY_TEXT)
+        info.addView(dockTrack)
+        info.addView(dockArtist)
+        dock.addView(info)
+        dockSeek = SeekBar(this).apply {
+            max = 1000
+            progressTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+            thumbTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+            setPadding(0, 0, 0, 0)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) { if (fromUser) dockTime.text = currentTimeLabel(progress) }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    controller?.let { player -> if (player.duration > 0) player.seekTo(player.duration * (seekBar?.progress ?: 0) / 1000L) }
+                }
+            })
+        }
+        dock.addView(dockSeek)
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        dockTime = AndroidUi.label(this, "0:00 / 0:00", 11f, AndroidUi.SECONDARY_TEXT)
+        controls.addView(dockTime, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        controls.addView(playerAction("Previous", "‹") { controller?.seekToPreviousMediaItem() })
+        dockPlay = AndroidUi.label(this, "▶", 17f, AndroidUi.ACCENT, bold = true).apply { gravity = Gravity.CENTER; minWidth = 48.dp; minHeight = 42.dp; isClickable = true; isFocusable = true; contentDescription = "Play or pause"; setOnClickListener { controller?.let { if (it.isPlaying) it.pause() else it.play() } } }
+        controls.addView(dockPlay)
+        controls.addView(playerAction("Next", "›") { controller?.seekToNextMediaItem() })
+        controls.addView(playerAction("Queue", "Queue") { showQueue() })
+        dock.addView(controls)
+        return dock
+    }
+
+    private fun playerAction(description: String, symbol: String, action: () -> Unit) = AndroidUi.label(this, symbol, 15f, AndroidUi.PRIMARY_TEXT, bold = true).apply {
+        gravity = Gravity.CENTER
+        minWidth = 40.dp
+        minHeight = 42.dp
+        contentDescription = description
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { action() }
+    }
+
+    private fun showDestination(destination: String) {
+        activeDestination = destination
+        if (!appShellVisible) buildAppShell()
+        appPageTitle.text = when (destination) {
+            "library" -> "Library"
+            "playlists" -> "Playlists"
+            "downloads" -> "Downloads"
+            "account" -> "Settings & account"
+            else -> "Home"
+        }
+        navButtons.forEach { (id, button) ->
+            val selected = id == destination
+            button.setTextColor(if (selected) AndroidUi.ACCENT else AndroidUi.SECONDARY_TEXT)
+            button.background = if (selected) AndroidUi.rounded(AndroidUi.ACTIVE, 8.dp.toFloat()) else null
+        }
+        renderDestination(destination)
+    }
+
+    private fun renderDestination(destination: String) {
+        if (!appShellVisible) return
+        appPage.removeAllViews()
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16.dp, 2.dp, 16.dp, 18.dp)
+        }
+        scroll.addView(body)
+        appPage.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        when (destination) {
+            "library" -> renderLibrary(body)
+            "playlists" -> renderPlaylists(body)
+            "downloads" -> renderDownloads(body)
+            "account" -> renderAccount(body)
+            else -> renderHome(body)
+        }
+    }
+
+    private fun renderHome(body: LinearLayout) {
+        val favoriteCount = tracks.count { it.favorite }
+        val favorites = AndroidUi.card(this)
+        favorites.addView(AndroidUi.label(this, "Your music, ready to play", 18f, bold = true))
+        favorites.addView(AndroidUi.label(this, "${tracks.size} tracks · $favoriteCount favorites · ${playlists.size} playlists", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 4.dp, 0, 12.dp) })
+        val quick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        quick.addView(AndroidUi.action(this, "Favorites · $favoriteCount") {
+            favoritesOnly = true; downloadedOnly = false; showDestination("library")
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        quick.addView(AndroidUi.action(this, "Playlists · ${playlists.size}") { showDestination("playlists") }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8.dp }
+        })
+        favorites.addView(quick)
+        body.addView(favorites)
+
+        val recent = tracks.filter { it.lastPlayedAt.isNotBlank() }.sortedByDescending { it.lastPlayedAt }.take(8)
+        addSectionTitle(body, "Recently played", "Actual listening history")
+        if (recent.isEmpty()) {
+            body.addView(emptyState("No listening activity yet", "Tracks will appear here after you listen to them."))
+        } else recent.forEach { track -> body.addView(trackRow(track, showDownload = false) { playTracks(tracks, track.id, "Recently played") }) }
+
+        val added = tracks.take(6)
+        addSectionTitle(body, "Your library", "${tracks.size} tracks available to browse")
+        if (added.isNotEmpty()) added.forEach { track -> body.addView(trackRow(track, showDownload = false) { playTracks(tracks, track.id, "Library") }) }
+        body.addView(AndroidUi.action(this, "Browse your library") { showDestination("library") }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10.dp }
+        })
+    }
+
+    private fun renderLibrary(body: LinearLayout) {
+        val summary = AndroidUi.label(this, "${visibleLibraryTracks().size} tracks", 13f, AndroidUi.SECONDARY_TEXT)
+        body.addView(summary.apply { setPadding(2.dp, 0, 0, 8.dp) })
+        detach(searchInput); detach(filters); detach(songs)
+        body.addView(searchInput, matchWrap())
+        filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 8.dp, 0, 8.dp) }
+        body.addView(filters, matchWrap())
+        body.addView(songs, matchWrap())
+        showFilters()
+        showTracks()
+    }
+
+    private fun renderPlaylists(body: LinearLayout) {
+        body.addView(AndroidUi.label(this, "${playlists.size} collections", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 0, 0, 8.dp) })
+        if (playlists.isEmpty()) {
+            body.addView(emptyState("No playlists yet", "Playlists from your library will appear here."))
+            return
+        }
+        playlists.sortedBy { it.name.lowercase() }.forEach { playlist ->
+            val ordered = playlist.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+            val selected = selectedPlaylistId == playlist.id
+            val card = AndroidUi.card(this, if (selected) AndroidUi.CURRENT else AndroidUi.CONTENT)
+            val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val name = AndroidUi.label(this, playlist.name, 16f, bold = true).apply {
+                isClickable = true; isFocusable = true; contentDescription = "Open ${playlist.name}"
+                setOnClickListener { selectedPlaylistId = if (selected) null else playlist.id; renderDestination("playlists") }
+            }
+            heading.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            heading.addView(AndroidUi.label(this, "${ordered.size} tracks · ${formatDuration(ordered.sumOf { it.durationSeconds })}", 12f, AndroidUi.SECONDARY_TEXT))
+            card.addView(heading)
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 10.dp, 0, 0) }
+            actions.addView(AndroidUi.action(this, "Play") { playTracks(ordered, null, playlist.name) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (!offlineMode) actions.addView(AndroidUi.action(this, if (offlineStore.isPlaylistSyncEnabled(accountId, playlist.id)) "Offline · on" else "Keep offline") {
+                togglePlaylistSync(playlist)
+            }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8.dp } })
+            card.addView(actions)
+            if (selected) {
+                card.addView(AndroidUi.divider(this))
+                if (ordered.isEmpty()) card.addView(emptyState("This playlist is empty", "Add tracks from the browser playlist builder."))
+                else ordered.forEach { track -> card.addView(trackRow(track, showDownload = false) { playTracks(ordered, track.id, playlist.name) }) }
+            }
+            body.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10.dp })
+        }
+    }
+
+    private fun renderDownloads(body: LinearLayout) {
+        val card = AndroidUi.card(this)
+        card.addView(AndroidUi.label(this, "Device storage", 17f, bold = true))
+        if (!offlineAvailabilityReady) {
+            card.addView(AndroidUi.label(this, "Checking verified offline files…", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 5.dp, 0, 0) })
+            refreshOfflineAvailability()
+        } else {
+            val downloaded = tracks.filter { it.id in verifiedOfflineTrackIds }
+            val uniqueBytes = downloaded.distinctBy { it.contentSha256 }.sumOf { it.byteSize }
+            card.addView(AndroidUi.label(this, "${downloaded.size} tracks · ${AndroidUi.bytes(uniqueBytes)} · ${downloaded.distinctBy { it.contentSha256 }.size} unique audio files", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 5.dp, 0, 10.dp) })
+            card.addView(AndroidUi.action(this, "Refresh offline library") { refreshLibraryInBackground() })
+        }
+        body.addView(card)
+
+        val wifi = CheckBox(this).apply {
+            text = "Wi-Fi only for downloads and sync"
+            setTextColor(AndroidUi.PRIMARY_TEXT)
+            isChecked = offlineStore.wifiOnly()
+            isEnabled = !offlineMode
+            setOnCheckedChangeListener { _, checked ->
+                offlineStore.setWifiOnly(checked)
+                PlaylistSyncScheduler.refresh(applicationContext)
+                status.text = if (checked) "Downloads and playlist sync now wait for Wi-Fi." else "Downloads and playlist sync may use mobile data."
+                renderDestination("downloads")
+            }
+        }
+        body.addView(wifi)
+        if (!latestBackgroundSyncIssue.isNullOrBlank() || offlineStore.backgroundSyncFailureMessage(accountId) != null) {
+            body.addView(emptyState("Sync needs attention", latestBackgroundSyncIssue ?: offlineStore.backgroundSyncFailureMessage(accountId).orEmpty()))
+        }
+        if (!offlineMode) {
+            val selected = playlists.filter { offlineStore.isPlaylistSyncEnabled(accountId, it.id) }
+            if (selected.isNotEmpty()) {
+                addSectionTitle(body, "Offline collections", "${selected.size} selected")
+                selected.forEach { playlist ->
+                    val synced = playlist.trackIds.count { it in verifiedOfflineTrackIds }
+                    body.addView(AndroidUi.card(this).apply {
+                        addView(AndroidUi.label(this@MainActivity, playlist.name, 15f, bold = true))
+                        addView(AndroidUi.label(this@MainActivity, "$synced / ${playlist.trackIds.distinct().size} verified tracks", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
+                        addView(AndroidUi.action(this@MainActivity, "Sync now") { lifecycleScope.launch { syncSelectedPlaylists() } })
+                    }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8.dp } })
+                }
+            }
+        }
+        addSectionTitle(body, "Downloaded tracks", if (offlineAvailabilityReady) "Only verified files are shown" else "Verifying files")
+        if (!offlineAvailabilityReady) return
+        val downloaded = tracks.filter { it.id in verifiedOfflineTrackIds }
+        if (downloaded.isEmpty()) body.addView(emptyState("No music downloaded yet", "Download a track or keep a playlist offline to listen without a connection."))
+        else downloaded.forEach { track ->
+            val row = trackRow(track, showDownload = false) { playTracks(downloaded, track.id, "Downloaded music") }
+            if (!offlineMode && offlineStore.isManuallyDownloaded(accountId, track.id)) {
+                row.addView(AndroidUi.action(this, "Remove") {
+                    offlineStore.removeManualDownload(accountId, track.id)
+                        offlineAvailabilityReady = false
+                        refreshOfflineAvailability(force = true)
+                        if (appShellVisible) renderDestination("downloads")
+                })
+            }
+            body.addView(row)
+        }
+    }
+
+    private fun renderAccount(body: LinearLayout) {
+        body.addView(AndroidUi.card(this).apply {
+            addView(AndroidUi.label(this@MainActivity, "Account & connection", 17f, bold = true))
+            addView(AndroidUi.label(this@MainActivity, "Account ${accountId.ifBlank { "not signed in" }}", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 4.dp, 0, 4.dp) })
+            addView(AndroidUi.label(this@MainActivity, api.serverUrl(), 12f, AndroidUi.SECONDARY_TEXT))
+            addView(AndroidUi.action(this@MainActivity, "Reconnect") { reconnect() }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10.dp }
+            })
+            addView(AndroidUi.action(this@MainActivity, "Sign out and revoke this device") { signOut() }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
+            })
+        })
+        addSectionTitle(body, "Intelligent shuffle", "Saved on this device")
+        val settings = AndroidUi.card(this)
+        listOf(
+            "Avoid consecutive artists when possible" to Pair(offlineStore::avoidSameArtistOnShuffle, offlineStore::setAvoidSameArtistOnShuffle),
+            "Favor favorite tracks" to Pair(offlineStore::favorFavoritesOnShuffle, offlineStore::setFavorFavoritesOnShuffle),
+            "Discover less-played tracks" to Pair(offlineStore::discoverLessPlayedOnShuffle, offlineStore::setDiscoverLessPlayedOnShuffle),
+            "Down-rank frequently skipped tracks" to Pair(offlineStore::downRankSkippedOnShuffle, offlineStore::setDownRankSkippedOnShuffle),
+        ).forEach { (label, preference) ->
+            settings.addView(CheckBox(this).apply {
+                text = label; setTextColor(AndroidUi.PRIMARY_TEXT); isChecked = preference.first()
+                setOnCheckedChangeListener { _, checked -> preference.second(checked) }
+            })
+        }
+        settings.addView(AndroidUi.action(this, "Smart shuffle visible library") { showSmartShuffle() }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 6.dp }
+        })
+        body.addView(settings)
+    }
+
+    private fun sectionTitle(title: String, subtitle: String = "") = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(2.dp, 16.dp, 2.dp, 8.dp)
+        addView(AndroidUi.label(this@MainActivity, title, 18f, bold = true))
+        if (subtitle.isNotBlank()) addView(AndroidUi.label(this@MainActivity, subtitle, 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 2.dp, 0, 0) })
+    }
+
+    private fun addSectionTitle(parent: LinearLayout, title: String, subtitle: String = "") {
+        parent.addView(sectionTitle(title, subtitle))
+    }
+
+    private fun emptyState(title: String, detail: String) = AndroidUi.card(this).apply {
+        addView(AndroidUi.label(this@MainActivity, title, 15f, bold = true))
+        addView(AndroidUi.label(this@MainActivity, detail, 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 4.dp, 0, 0) })
+    }
+
+    private fun trackRow(track: Track, showDownload: Boolean = true, onPlay: () -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(10.dp, 7.dp, 6.dp, 7.dp)
+            background = AndroidUi.rounded(if (controller?.currentMediaItem?.mediaId == track.id) AndroidUi.CURRENT else AndroidUi.CONTENT, 10.dp.toFloat())
+        }
+        val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true; isFocusable = true; contentDescription = "Play ${track.title} by ${track.artist}"; setOnClickListener { onPlay() } }
+        titleBlock.addView(AndroidUi.label(this, track.title.ifBlank { "Untitled track" }, 14f, bold = true))
+        titleBlock.addView(AndroidUi.label(this, track.artist.ifBlank { "Unknown artist" }, 12f, AndroidUi.SECONDARY_TEXT))
+        row.addView(titleBlock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(AndroidUi.label(this, AndroidUi.duration(track.durationSeconds), 11f, AndroidUi.SECONDARY_TEXT).apply { setPadding(4.dp, 0, 7.dp, 0) })
+        row.addView(AndroidUi.action(this, "Play", primary = true, onClick = onPlay).apply { minHeight = 38.dp; setPadding(10.dp, 4.dp, 10.dp, 4.dp) })
+        if (showDownload) row.addView(AndroidUi.action(this, if (offlineStore.isManuallyDownloaded(accountId, track.id)) "Saved" else "Download") {
+            downloadTrack(track)
+        }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 6.dp }; minHeight = 38.dp; setPadding(9.dp, 4.dp, 9.dp, 4.dp) })
+        row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 5.dp }
+        return row
+    }
+
+    private fun playTracks(rows: List<Track>, startId: String?, queueTitle: String) {
+        val available = rows.filter { !offlineMode || it.id in verifiedOfflineTrackIds }
+        if (available.isEmpty()) { status.text = "No playable tracks are available in this collection."; return }
+        val start = startId?.let { id -> available.indexOfFirst { it.id == id }.coerceAtLeast(0) } ?: 0
+        controller?.let { player ->
+            player.setMediaItems(PlaybackService.mediaItems(api, offlineStore, accountId, available), start, 0L)
+            player.prepare(); player.play(); status.text = "Playing from $queueTitle"
+        } ?: run { status.text = "The playback service is still connecting. Try again." }
+    }
+
+    private fun smartShuffleVisible() {
+        val candidates = visibleLibraryTracks().filter { !offlineMode || it.id in verifiedOfflineTrackIds }
+        if (candidates.isEmpty()) { status.text = "No playable tracks are available to shuffle."; return }
+        val shuffled = IntelligentShuffle.order(
+            candidates,
+            avoidSameArtist = offlineStore.avoidSameArtistOnShuffle(),
+            favorFavorites = offlineStore.favorFavoritesOnShuffle(),
+            discoverLessPlayed = offlineStore.discoverLessPlayedOnShuffle(),
+            downRankSkipped = offlineStore.downRankSkippedOnShuffle(),
+        )
+        playTracks(shuffled, null, "Smart shuffle")
+    }
+
+    private fun togglePlaylistSync(playlist: MusicPlaylist) {
+        val enable = !offlineStore.isPlaylistSyncEnabled(accountId, playlist.id)
+        offlineStore.setPlaylistSync(accountId, playlist, enable)
+        PlaylistSyncScheduler.refresh(applicationContext)
+        if (enable) lifecycleScope.launch { syncSelectedPlaylists() }
+        else {
+            status.text = "Playlist removed from offline sync. Tracks still needed by other playlists stay on this device."
+            renderDestination(activeDestination)
+        }
+    }
+
+    private suspend fun syncSelectedPlaylists() {
+        if (accountId.isBlank()) return
+        status.text = "Syncing offline playlists…"
+        try {
+            val report = withContext(Dispatchers.IO) {
+                offlineStore.syncSelectedPlaylists(api, accountId, LibrarySnapshot(accountId, tracks, playlists)) { title, done, total ->
+                    runOnUiThread { status.text = if (total > 0) "Syncing $title · ${done * 100 / total}%" else "Syncing $title…" }
+                }
+            }
+            latestBackgroundSyncIssue = report.failures.firstOrNull()
+            offlineStore.setBackgroundSyncFailed(accountId, report.failures.isNotEmpty())
+            status.text = syncStatus("Offline sync finished", report)
+            offlineAvailabilityReady = false
+            renderDestination("downloads")
+            refreshOfflineAvailability(force = true)
+        } catch (error: Exception) { status.text = error.message ?: "Offline sync failed." }
+    }
+
+    private fun downloadTrack(track: Track) {
+        if (offlineStore.isManuallyDownloaded(accountId, track.id)) {
+            offlineStore.removeManualDownload(accountId, track.id)
+            verifiedOfflineTrackIds.remove(track.id)
+            status.text = "Removed ${track.title} from individual downloads. Playlist copies are kept when still needed."
+            if (activeDestination == "library") showTracks() else renderDestination(activeDestination)
+            return
+        }
+        if (offlineStore.wifiOnly() && !offlineStore.isOnWifi()) { status.text = "Downloads are set to Wi-Fi only. Connect to Wi-Fi or change the setting in Downloads."; return }
+        status.text = "Downloading ${track.title}…"
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    offlineStore.download(api, accountId, track) { done, total ->
+                        runOnUiThread { status.text = if (total > 0) "Downloading ${track.title} · ${done * 100 / total}%" else "Downloading ${track.title}…" }
+                    }
+                    runCatching { offlineStore.cacheArtwork(api, accountId, track) }
+                }
+                status.text = "Saved ${track.title} for offline playback."
+                offlineAvailabilityReady = false
+                refreshOfflineAvailability(force = true)
+            } catch (error: Exception) { status.text = error.message ?: "Offline download failed." }
+        }
+    }
+
+    private fun refreshOfflineAvailability(force: Boolean = false) {
+        if (accountId.isBlank() || !::offlineStore.isInitialized) return
+        if (force) {
+            offlineAvailabilityGeneration++
+            offlineAvailabilityLoading = false
+        }
+        if (offlineAvailabilityLoading) return
+        offlineAvailabilityLoading = true
+        val generation = ++offlineAvailabilityGeneration
+        val owner = accountId
+        val snapshot = tracks
+        lifecycleScope.launch {
+            try {
+                val ids = withContext(Dispatchers.IO) {
+                    snapshot.filter { offlineStore.localFile(owner, it.id, it.contentSha256, it.byteSize) != null }.mapTo(mutableSetOf()) { it.id }
+                }
+                if (generation != offlineAvailabilityGeneration || owner != accountId) return@launch
+                verifiedOfflineTrackIds = ids
+                offlineAvailabilityReady = true
+                if (appShellVisible && (activeDestination == "downloads" || activeDestination == "library")) renderDestination(activeDestination)
+            } catch (error: Exception) {
+                if (generation == offlineAvailabilityGeneration && owner == accountId) {
+                    status.text = error.message ?: "Could not verify downloaded files."
+                    offlineAvailabilityReady = true
+                    verifiedOfflineTrackIds.clear()
+                    if (appShellVisible && activeDestination == "downloads") renderDestination(activeDestination)
+                }
+            } finally {
+                if (generation == offlineAvailabilityGeneration) offlineAvailabilityLoading = false
+            }
+        }
+    }
+
+    private fun refreshLibraryInBackground() {
+        lifecycleScope.launch {
+            try {
+                val snapshot = withContext(Dispatchers.IO) { refreshLibraryAndSync() }
+                showLibrary(snapshot, offline = false)
+                status.text = syncStatus("Library refreshed · ${snapshot.tracks.size} tracks", latestSyncReport)
+            } catch (error: Exception) { status.text = error.message ?: "Could not refresh the library." }
+        }
+    }
+
+    private fun showQueue() {
+        val player = controller ?: run { status.text = "The playback service is still connecting."; return }
+        if (player.mediaItemCount == 0) { status.text = "The queue is empty."; return }
+        val labels = (0 until player.mediaItemCount).map { index ->
+            val item = player.getMediaItemAt(index)
+            val title = item.mediaMetadata.title?.toString().orEmpty().ifBlank { "Untitled track" }
+            val artist = item.mediaMetadata.artist?.toString().orEmpty()
+            "${if (index == player.currentMediaItemIndex) "▶ " else ""}$title${if (artist.isBlank()) "" else " · $artist"}"
+        }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Queue · ${player.mediaItemCount}").setItems(labels) { _, index -> player.seekToDefaultPosition(index); player.play() }.setNegativeButton("Close", null).show()
     }
 
     private fun signIn() {
@@ -209,9 +689,14 @@ class MainActivity : ComponentActivity() {
             accountId = ""
             playlists = emptyList()
             offlineMode = false
+            offlineAvailabilityReady = false
+            offlineAvailabilityLoading = false
+            offlineAvailabilityGeneration++
+            verifiedOfflineTrackIds.clear()
+            appShellVisible = false
             songs.removeAllViews()
             filters.removeAllViews()
-            status.text = "Signed out. The Android device session was revoked."
+            showLoginScreen("Signed out. The Android device session was revoked.")
         }
     }
 
@@ -233,123 +718,22 @@ class MainActivity : ComponentActivity() {
 
     private fun showTracks() {
         songs.removeAllViews()
-        val query = searchInput.text.toString().trim().lowercase()
-        visibleTracks = tracks.filter { track ->
-            (!favoritesOnly || track.favorite) && (query.isBlank() || listOf(track.title, track.artist, track.album).any { it.lowercase().contains(query) })
+        visibleTracks = visibleLibraryTracks()
+        if (visibleTracks.isEmpty()) {
+            songs.addView(emptyState(if (tracks.isEmpty()) "Your library is empty" else "No tracks match these filters", if (tracks.isEmpty()) "Connect to the server and import music from the browser." else "Clear a filter or search for a different title or artist."))
+            return
         }
-        visibleTracks.forEach { track ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val play = Button(this).apply {
-                text = if (track.artist.isBlank()) track.title else "${track.title}\n${track.artist}"
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                setOnClickListener {
-                    controller?.let { player ->
-                        val queue = PlaybackService.mediaItems(api, offlineStore, accountId, visibleTracks)
-                        val start = visibleTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                        player.setMediaItems(queue, start, 0L)
-                        player.prepare()
-                        player.play()
-                    } ?: run { status.text = "The playback service is still connecting. Try again." }
-                }
-            }
-            row.addView(play, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val download = Button(this).apply {
-                val downloaded = offlineStore.localFile(accountId, track.id, track.contentSha256, track.byteSize) != null
-                text = if (offlineStore.isManuallyDownloaded(accountId, track.id)) "Remove download" else if (downloaded) "Pin offline" else "Download"
-                isEnabled = !offlineMode && track.contentSha256.isNotBlank() && track.byteSize > 0 && accountId.isNotBlank()
-                setOnClickListener {
-                    if (offlineStore.isManuallyDownloaded(accountId, track.id)) {
-                        offlineStore.removeManualDownload(accountId, track.id)
-                        text = if (offlineStore.localFile(accountId, track.id, track.contentSha256, track.byteSize) != null) "Pin offline" else "Download"
-                        status.text = if (text == "Pin offline") "Removed the personal download; a selected playlist still keeps this track offline." else "Removed ${track.title} from this device."
-                    } else {
-                        if (offlineStore.wifiOnly() && !offlineStore.isOnWifi()) {
-                            status.text = "Downloads are set to Wi-Fi only. Change the Wi-Fi-only option or connect to Wi-Fi."
-                            return@setOnClickListener
-                        }
-                        isEnabled = false
-                        text = "Downloading…"
-                        lifecycleScope.launch {
-                            try {
-                                withContext(Dispatchers.IO) {
-                                    offlineStore.download(api, accountId, track) { done, total ->
-                                        runOnUiThread { status.text = if (total > 0) "Downloading ${track.title} · ${done * 100 / total}%" else "Downloading ${track.title}…" }
-                                    }
-                                    runCatching { offlineStore.cacheArtwork(api, accountId, track) }
-                                }
-                                text = "Remove download"
-                                status.text = "Saved ${track.title} for offline playback."
-                            } catch (error: Exception) {
-                                text = "Download"
-                                status.text = error.message ?: "Offline download failed."
-                            } finally { isEnabled = true }
-                        }
-                    }
-                }
-            }
-            row.addView(download, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            songs.addView(row, matchWrap())
-        }
+        visibleTracks.forEach { track -> songs.addView(trackRow(track) { playTracks(visibleTracks, track.id, "Library") }) }
     }
 
     private fun showFilters() {
         filters.removeAllViews()
-        filters.addView(Button(this).apply { text = "All songs"; setOnClickListener { favoritesOnly = false; showTracks() } })
-        filters.addView(Button(this).apply { text = "Favorites"; setOnClickListener { favoritesOnly = true; showTracks() } })
-        filters.addView(Button(this).apply {
-            text = if (offlineStore.wifiOnly()) "Wi-Fi only: on" else "Wi-Fi only: off"
-            isEnabled = !offlineMode
-            setOnClickListener {
-                offlineStore.setWifiOnly(!offlineStore.wifiOnly())
-                PlaylistSyncScheduler.refresh(applicationContext)
-                showFilters()
-                status.text = if (offlineStore.wifiOnly()) "Playlist sync and downloads now require Wi-Fi." else "Playlist sync and downloads may use mobile data."
-            }
-        })
-        playlists.forEach { playlist ->
-            val group = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            group.addView(Button(this).apply {
-                text = playlist.name
-                setOnClickListener {
-                    val ordered = playlist.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
-                    if (ordered.isEmpty()) { status.text = "This playlist is empty."; return@setOnClickListener }
-                    controller?.let { player ->
-                        val items = PlaybackService.mediaItems(api, offlineStore, accountId, ordered)
-                        player.setMediaItems(items, 0, 0L)
-                        player.prepare()
-                        player.play()
-                    }
-                }
-            })
-            if (!offlineMode) {
-                group.addView(Button(this).apply {
-                    text = if (offlineStore.isPlaylistSyncEnabled(accountId, playlist.id)) "Stop offline sync" else "Keep playlist offline"
-                    setOnClickListener {
-                        val enable = !offlineStore.isPlaylistSyncEnabled(accountId, playlist.id)
-                        offlineStore.setPlaylistSync(accountId, playlist, enable)
-                        PlaylistSyncScheduler.refresh(applicationContext)
-                        text = if (enable) "Stop offline sync" else "Keep playlist offline"
-                        if (!enable) {
-                            status.text = "Playlist removed from offline sync. Tracks still needed by other playlists stay on this device."
-                        } else {
-                            status.text = "Syncing ${playlist.name}…"
-                            lifecycleScope.launch {
-                                try {
-                                    val report = withContext(Dispatchers.IO) {
-                                        val result = offlineStore.syncSelectedPlaylists(api, accountId, LibrarySnapshot(accountId, tracks, playlists)) { title, done, total ->
-                                            runOnUiThread { status.text = if (total > 0) "Syncing $title · ${done * 100 / total}%" else "Syncing $title…" }
-                                        }
-                                        playlist.trackIds.distinct().mapNotNull { id -> tracks.firstOrNull { it.id == id } }.forEach { runCatching { offlineStore.cacheArtwork(api, accountId, it) } }
-                                        result
-                                    }
-                                    status.text = syncStatus("${playlist.name} is set to stay offline", report)
-                                } catch (error: Exception) { status.text = error.message ?: "Playlist sync failed." }
-                            }
-                        }
-                    }
-                })
-            }
-            filters.addView(group)
+        listOf("All" to (!favoritesOnly && !downloadedOnly), "Favorites" to favoritesOnly, "Offline" to downloadedOnly).forEach { (name, selected) ->
+            filters.addView(AndroidUi.action(this, name, primary = selected) {
+                favoritesOnly = name == "Favorites"
+                downloadedOnly = name == "Offline"
+                showFilters(); showTracks()
+            }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 5.dp }; minHeight = 38.dp })
         }
     }
 
@@ -359,15 +743,24 @@ class MainActivity : ComponentActivity() {
         playlists = library.playlists
         offlineMode = offline
         favoritesOnly = false
+        downloadedOnly = false
+        selectedPlaylistId = null
+        verifiedOfflineTrackIds.clear()
+        offlineAvailabilityReady = false
+        offlineAvailabilityLoading = false
+        offlineAvailabilityGeneration++
+        detach(searchInput)
         searchInput.setText("")
-        showFilters()
-        showTracks()
+        if (offline) activeDestination = "downloads" else if (!appShellVisible) activeDestination = "home"
+        if (!appShellVisible) buildAppShell() else showDestination(activeDestination)
+        refreshOfflineAvailability()
     }
 
     private fun openOfflineLibrary() {
         val savedAccount = api.savedAccountId()
         val snapshot = offlineStore.cachedSnapshot(savedAccount, onlyOfflineTracks = true)
         if (snapshot == null || snapshot.tracks.isEmpty()) {
+            if (api.savedAccountId().isBlank()) { showLoginScreen("No saved account is available for offline music."); return }
             status.text = "No downloaded tracks are available offline yet. Connect once and download music first."
             return
         }
@@ -416,6 +809,78 @@ class MainActivity : ComponentActivity() {
         latestListeningSyncIssue
     ).joinToString(" · ")
 
+    private fun trySavedSession() {
+        if (api.savedAccountId().isBlank() || api.serverUrl().isBlank()) return
+        status.text = "Reconnecting to your library…"
+        lifecycleScope.launch {
+            try {
+                val library = withContext(Dispatchers.IO) { refreshLibraryAndSync() }
+                showLibrary(library, offline = false)
+                status.text = syncStatus("Connected · ${library.tracks.size} tracks", latestSyncReport)
+                connectController()
+            } catch (error: Exception) {
+                showLoginScreen(error.message ?: "Reconnect failed. Sign in when the server is available.")
+            }
+        }
+    }
+
+    private fun visibleLibraryTracks(): List<Track> {
+        val query = if (::searchInput.isInitialized) searchInput.text.toString().trim().lowercase() else ""
+        return tracks.filter { track ->
+            (!favoritesOnly || track.favorite) &&
+                (!downloadedOnly || track.id in verifiedOfflineTrackIds) &&
+                (!offlineMode || track.id in verifiedOfflineTrackIds) &&
+                (query.isBlank() || listOf(track.title, track.artist, track.album).any { it.lowercase().contains(query) })
+        }
+    }
+
+    private fun detach(view: View) { (view.parent as? ViewGroup)?.removeView(view) }
+
+    private fun formatDuration(seconds: Long): String {
+        val safe = seconds.coerceAtLeast(0L)
+        val minutes = safe / 60
+        val hours = minutes / 60
+        return if (hours > 0) "${hours}h ${minutes % 60}m" else AndroidUi.duration(safe)
+    }
+
+    private fun updatePlaybackDock() {
+        if (!::dockTrack.isInitialized) return
+        val player = controller
+        val item = player?.currentMediaItem
+        val title = item?.mediaMetadata?.title?.toString().orEmpty()
+        val artist = item?.mediaMetadata?.artist?.toString().orEmpty()
+        dockTrack.text = title.ifBlank { "Nothing playing" }
+        dockArtist.text = if (item == null) "Choose a track to start listening" else listOfNotNull(
+            artist.takeIf { it.isNotBlank() },
+            if (item.localConfiguration?.uri?.scheme == "file") "Offline" else "Streaming"
+        ).joinToString(" · ").ifBlank { "Playing from your library" }
+        dockPlay.text = if (player?.isPlaying == true) "Ⅱ" else "▶"
+        dockPlay.contentDescription = if (player?.isPlaying == true) "Pause" else "Play"
+        val duration = player?.duration?.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L
+        val position = player?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        dockSeek.isEnabled = duration > 0
+        dockSeek.progress = if (duration > 0) ((position * 1000L) / duration).toInt().coerceIn(0, 1000) else 0
+        dockTime.text = "${AndroidUi.duration(position / 1000L)} / ${AndroidUi.duration(duration / 1000L)}"
+    }
+
+    private fun currentTimeLabel(progress: Int): String {
+        val duration = controller?.duration?.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L
+        val position = duration * progress.coerceIn(0, 1000) / 1000L
+        return "${AndroidUi.duration(position / 1000L)} / ${AndroidUi.duration(duration / 1000L)}"
+    }
+
+    private fun showSmartShuffle() {
+        if (visibleTracks.isEmpty()) { status.text = "No playable tracks are available to shuffle."; return }
+        val shuffled = IntelligentShuffle.order(
+            visibleTracks,
+            avoidSameArtist = offlineStore.avoidSameArtistOnShuffle(),
+            favorFavorites = offlineStore.favorFavoritesOnShuffle(),
+            discoverLessPlayed = offlineStore.discoverLessPlayedOnShuffle(),
+            downRankSkipped = offlineStore.downRankSkippedOnShuffle(),
+        )
+        playTracks(shuffled, null, "Smart shuffle")
+    }
+
     private fun connectController() {
         controller?.release()
         controller = null
@@ -426,13 +891,18 @@ class MainActivity : ComponentActivity() {
                 controller = controllerFuture.get().also { player ->
                     player.addListener(object : Player.Listener {
                         override fun onMediaMetadataChanged(metadata: androidx.media3.common.MediaMetadata) {
-                            nowPlaying.text = listOfNotNull(metadata.title?.toString(), metadata.artist?.toString()?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                            updatePlaybackDock()
                         }
+
+                        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) = updatePlaybackDock()
+                        override fun onIsPlayingChanged(isPlaying: Boolean) = updatePlaybackDock()
+                        override fun onPlaybackStateChanged(playbackState: Int) = updatePlaybackDock()
 
                         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                             status.text = "Playback failed (${error.errorCodeName}). Check the connection and try the song again."
                         }
                     })
+                    updatePlaybackDock()
                 }
             } catch (_: Exception) { status.text = "Could not start the audio service." }
         }, Executor { command -> runOnUiThread(command) })
@@ -448,7 +918,21 @@ class MainActivity : ComponentActivity() {
     private val Int.dp: Int get() = (this * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
+        uiHandler.removeCallbacks(playbackTicker)
         controller?.release()
         super.onDestroy()
+    }
+
+    override fun onPause() {
+        uiHandler.removeCallbacks(playbackTicker)
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (appShellVisible) {
+            uiHandler.removeCallbacks(playbackTicker)
+            uiHandler.post(playbackTicker)
+        }
     }
 }

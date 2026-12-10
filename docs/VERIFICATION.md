@@ -100,6 +100,7 @@ Use host JVM tests for pure Android decisions and instrumentation for SQLite/Key
 | V13 | M8 organization | Rule-engine tests for AND/OR groups, inclusion/exclusion, ordering/limits, circular dependencies, smart-playlist refresh and playlist edits. Browser checks should cover tag assignment/filtering and create/edit/play/convert flows. |
 | V14 | M9 statistics/Home | Synthetic listening histories for play/skip thresholds and trends; per-user isolation; configurable Home section/rule persistence and browser regression. |
 | V15 | Metadata/artwork regression | Generated tagged audio fixtures, artwork authorization and unreadable-input rejection. Install declared Mutagen only where package access is available; preserve the current DNS limitation otherwise. |
+| V16 | Android redesigned shell | JVM tests for shared display helpers; compile and inspect generated layouts; when an emulator image is available, automate destination navigation, sign-in/error/loading/empty states, text scaling, insets, TalkBack labels, persistent playback dock, and offline verification. Physical-device visual/audio acceptance remains a consolidated owner check. |
 
 ## Reproducible commands
 
@@ -203,3 +204,14 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Rendered browser | Pass | Isolated Chrome smoke verifies four Playback controls, account-scoped preference save, smart shuffle artist spacing, and zero JavaScript exceptions/layout overflow. |
 | Actual browser streaming and track transitions | Pass | The same Chrome run uses generated three-second PCM WAV fixtures, streams through the isolated authenticated FastAPI server, checks explicit Next and natural end-of-track advance, and confirms the following item is ready and playing. This does not verify Android background or lock-screen controls. |
 | Remaining M7 audio processing | Pending implementation/verification | Crossfade, equalizer, normalization and actual gapless/output behavior remain unavailable and must be validated against generated audio before they can be claimed. Android Media3 behavior has not been changed. |
+
+## 2026-12-10 — Android UI redesign initial shell
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Native shell build | Pass | `JAVA_HOME=F:\android_studio\jbr; .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful. |
+| Shared display helpers | Pass | 38 JVM tests, 0 failures/errors/skips; new cases cover durations and locale-stable byte labels. |
+| Download verification concurrency | Implemented, JVM UI-state integration pending | Main-thread generation ownership prevents duplicate scans and stale account/library scan results. No instrumentation target is installed to exercise Activity rendering. |
+| APK | Built | `android/app/build/outputs/apk/debug/app-debug.apk` (ignored build output; do not commit). |
+| Emulator / physical UI | Pending | No AVD/system image is installed. No physical phone was accessed or updated. Tomorrow's visual and playback-control acceptance remains pending. |
+| Scope | Partial | Home, Library, Playlists, Downloads, Account and persistent playback dock form the first shell. Home customization, Statistics, richer library/playlist workflows, expanded Now Playing, responsive and accessibility refinements remain open. |

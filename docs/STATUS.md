@@ -287,3 +287,12 @@ Updated: 2026-12-10
 - The rendered Chrome smoke now also streams synthetic three-second PCM WAV tracks through the real FastAPI route, checks both explicit Next and natural track completion to the next playing item. This adds browser online-transition coverage; it does not establish Android background/lock-screen behavior.
 - Android's seeded look-ahead regression passes as part of 36 JVM tests (0 failures/skips); `:app:assembleDebug` succeeded. Latest APK: `android/app/build/outputs/apk/debug/app-debug.apk` (ignored).
 - M7 remains partial: gapless transition behavior, configurable crossfade, equalizer, and volume normalization are not yet implemented and signal-verified.
+
+## Android UI redesign — initial shell checkpoint (2026-12-10)
+
+- Began the approved design in `docs/ANDROID_UI_UX_SPEC.md` as a native Kotlin shell, preserving the existing Media3 service, authentication, API, offline store and playback behavior.
+- Added Home, Library, Playlists, Downloads and Account destinations; a persistent track/progress/transport/queue dock; visible connection status; a dedicated sign-in screen; and app-private offline-file verification before listing playable downloads.
+- Added shared palette/view helpers and JVM checks for compact durations and locale-stable storage-size labels. Download verification now has a generation guard to prevent duplicate scans and stale account/library results; the dock ticker pauses with the Activity and resumes when foregrounded.
+- Automated verification: `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` passed; 38 JVM tests, 0 failures, 0 errors, 0 skipped. The APK is ignored at `android/app/build/outputs/apk/debug/app-debug.apk`.
+- This is an initial implementation checkpoint, not completion of the redesign or M5. Home collection customization, Statistics, richer Library modes/search/filter/sort/selection, reusable track actions, playlist editing/building, expanded Now Playing, responsive layouts and full accessibility refinement are still pending.
+- Emulator and physical acceptance remain pending. No AVD is installed; the Pixel was not accessed or updated. Tomorrow's consolidated phone checklist remains the only physical-device acceptance session.
