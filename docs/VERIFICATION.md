@@ -6,7 +6,7 @@
 
 - Backend: 43 unittests pass with `MODE=local` and temporary data, media, backup and temp roots; includes v5 migration, normalized smart-playlist persistence, per-user tags, smart rules and listening aggregates.
 - Static checks: Python `py_compile`, `node --check` on the extracted actual inline browser script and `git diff --check` pass.
-- Android: Gradle wrapper `:app:assembleDebug` and `:app:testDebugUnitTest` pass; 9 JVM tests cover HTTPS endpoint/same-origin artwork policy, intelligent-shuffle behavior and played/skipped event payloads. No emulator image is installed. No physical device was targeted.
+- Android: Gradle wrapper `:app:assembleDebug` and `:app:testDebugUnitTest` pass; 11 JVM tests cover HTTPS endpoint/same-origin artwork policy, intelligent-shuffle behavior, played/skipped event payloads, and offline blob integrity. No emulator image is installed. No physical device was targeted.
 - Browser interaction: not run. Playwright/Selenium are not installed in the available Python environment, and browser-based authentication is unavailable during unattended work. Do not treat syntax checks or API tests as UI acceptance.
 - M8 UI offers a flat AND/OR rule editor with conditions, exclusions, sort, limit, saved smart playlists, playback and conversion to a manual playlist. Nested-group editing and the dedicated playlist builder still need implementation/verification.
 - M7 has an Android intelligent-shuffle action with JVM coverage. Crossfade, configurable shuffle, equalizer, normalization and audio-output behavior remain unimplemented/unverified. M9 statistics and Home collection sections are partial; Home customization remains open.
@@ -19,6 +19,7 @@
 - Logcat recorded app-controller Next transitions to Media3 READY, not SystemUI commands. Lock-screen media controls remain absent; do not assume an OS defect or treat app-controller traces as lock-screen validation.
 - Offline listening-event replay was observed. Retry/reconciliation and integrity coverage remain to be automated.
 - Android now queues both streamed and downloaded listening events through a stable-ID outbox. Payload mapping is JVM-tested; local SQLite migration, server-offline replay and real streaming-event aggregation remain pending instrumentation/integration checks.
+- Offline blob verification now checks expected SHA-256 and size on local-file resolution, with a small cache keyed by file timestamp/size/hash. JVM tests detect same-size corruption and reject wrong hashes/sizes; transfer interruption/resume and account-reference behavior still need integration coverage.
 - The signed-in server account has an empty playlist, so physical playlist synchronization cannot currently be accepted against a real playlist.
 - Mutagen installation was blocked by DNS in an earlier environment; embedded artwork/tag verification remains open.
 

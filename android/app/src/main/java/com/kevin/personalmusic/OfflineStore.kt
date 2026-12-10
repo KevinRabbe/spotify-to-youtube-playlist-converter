@@ -61,7 +61,7 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
             "account_id=? AND track_id=? AND sha256=? AND byte_size=?",
             arrayOf(accountId, trackId, expectedHash, expectedSize.toString()), null, null, null
         ).use { cursor -> if (!cursor.moveToFirst()) return null }
-        return blobFile(expectedHash).takeIf { it.isFile && it.length() == expectedSize }
+        return blobFile(expectedHash).takeIf { ContentHashFiles.matches(it, expectedSize, expectedHash) }
     }
 
     fun download(
@@ -95,15 +95,13 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
         }
         val destination = blobFile(track.contentSha256)
         val part = File(blobDirectory, "${track.contentSha256}.part")
-        if (!destination.isFile || destination.length() != track.byteSize) {
+        if (!ContentHashFiles.matches(destination, track.byteSize, track.contentSha256)) {
+            if (destination.exists() && !destination.delete()) throw IOException("Could not remove a corrupt offline file before retrying its download.")
             api.downloadTrack(track, part, onProgress)
-            if (part.length() != track.byteSize || sha256(part) != track.contentSha256) {
+            if (!ContentHashFiles.matches(part, track.byteSize, track.contentSha256)) {
                 throw IOException("Downloaded audio did not match the server's SHA-256 and size. The partial file was kept for resume.")
             }
             if (!part.renameTo(destination)) throw IOException("Could not finalize the verified offline file.")
-        } else if (sha256(destination) != track.contentSha256) {
-            destination.delete()
-            throw IOException("The existing offline file failed integrity verification.")
         }
         val values = ContentValues().apply {
             put("account_id", accountId); put("track_id", track.id); put("sha256", track.contentSha256)
@@ -357,15 +355,6 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
     private fun validHash(value: String) = value.matches(Regex("[a-fA-F0-9]{64}"))
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-
-    private fun sha256(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        FileInputStream(file).use { input ->
-            val buffer = ByteArray(128 * 1024)
-            while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
 
     companion object {
         private val downloadLocks = ConcurrentHashMap<String, Any>()
