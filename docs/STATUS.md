@@ -303,3 +303,9 @@ Updated: 2026-12-10
 - Home now reads account-scoped `/api/preferences`, `/api/stats`, and smart-playlist routes. It renders configured sections in the saved order, allows accessible Up/Down reordering and section toggles, saves changes to the server, and opens playable collection details. Smart-playlist cards resolve their current membership through the server before playback.
 - Added pure JVM coverage for section normalization, toggling, order preservation and move boundaries. Android build and JVM suite pass with 40 tests, 0 failures/errors/skips. Backend regression remains 68 passed and one Windows symlink-fixture skip from the same API checkpoint.
 - This remains emulator-unverified; Android UI automation is pending an installed emulator image. The full rules editor and advanced Library/playlist workflows are still pending.
+
+### Android Library browsing follow-up
+
+- Added Tracks, Artists, Albums and personal Tags modes; matching groups open detail lists and have explicit play actions. Tracks can be searched across title, artist, album and personal tags, filtered by favorites/offline availability, sorted by title/artist/album/duration/play count, and played or shuffled as the current visible set.
+- The Android library parser now reads account-scoped `track_tags` from the authorized library response. Pure JVM tests cover search/filter/sort/group behavior, case-insensitive tag grouping and Home preference selection.
+- Build and JVM suite pass with 41 tests, 0 failures/errors/skips. Android UI remains emulator/phone-unverified; multi-select, tag editing, advanced filters, selection actions, collection scope and the playlist builder remain pending.

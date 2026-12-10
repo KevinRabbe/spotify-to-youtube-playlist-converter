@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var nowPlaying: TextView
     private lateinit var searchInput: EditText
     private lateinit var filters: LinearLayout
+    private lateinit var librarySummary: TextView
     private lateinit var appRoot: LinearLayout
     private lateinit var appPage: LinearLayout
     private lateinit var appStatus: TextView
@@ -63,6 +64,11 @@ class MainActivity : ComponentActivity() {
     private var visibleTracks: List<Track> = emptyList()
     private var favoritesOnly = false
     private var downloadedOnly = false
+    private var libraryMode = "tracks"
+    private var librarySortField = "Title"
+    private var librarySortAscending = true
+    private var selectedTag: String? = null
+    private var selectedLibraryGroup: LibraryEntityGroup? = null
     private var selectedPlaylistId: String? = null
     private var accountId = ""
     private var offlineMode = false
@@ -617,12 +623,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderLibrary(body: LinearLayout) {
-        val summary = AndroidUi.label(this, "${visibleLibraryTracks().size} tracks", 13f, AndroidUi.SECONDARY_TEXT)
-        body.addView(summary.apply { setPadding(2.dp, 0, 0, 8.dp) })
+        librarySummary = AndroidUi.label(this, "", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 0, 0, 8.dp) }
+        body.addView(librarySummary)
+        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("tracks" to "Tracks", "artists" to "Artists", "albums" to "Albums", "tags" to "Tags").forEach { (id, label) ->
+            modes.addView(AndroidUi.action(this, label, primary = libraryMode == id) {
+                libraryMode = id
+                selectedLibraryGroup = null
+                selectedTag = null
+                renderDestination("library")
+            }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 4.dp }; minHeight = 38.dp; setPadding(5.dp, 5.dp, 5.dp, 5.dp) })
+        }
+        body.addView(modes)
         detach(searchInput); detach(filters); detach(songs)
         body.addView(searchInput, matchWrap())
         filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 8.dp, 0, 8.dp) }
         body.addView(filters, matchWrap())
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(AndroidUi.action(this, "Play all") { playTracks(visibleTracks, null, "Library") }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(AndroidUi.action(this, "Shuffle") { showSmartShuffle() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp }
+        })
+        actions.addView(AndroidUi.action(this, "Sort") { showLibrarySortOptions() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp }
+        })
+        body.addView(actions)
         body.addView(songs, matchWrap())
         showFilters()
         showTracks()
@@ -1108,11 +1133,68 @@ class MainActivity : ComponentActivity() {
     private fun showTracks() {
         songs.removeAllViews()
         visibleTracks = visibleLibraryTracks()
+        if (::librarySummary.isInitialized) {
+            val seconds = visibleTracks.sumOf { it.durationSeconds }
+            librarySummary.text = "${visibleTracks.size} tracks · ${formatDuration(seconds)} · sorted by $librarySortField ${if (librarySortAscending) "↑" else "↓"}"
+        }
         if (visibleTracks.isEmpty()) {
             songs.addView(emptyState(if (tracks.isEmpty()) "Your library is empty" else "No tracks match these filters", if (tracks.isEmpty()) "Connect to the server and import music from the browser." else "Clear a filter or search for a different title or artist."))
             return
         }
-        visibleTracks.forEach { track -> songs.addView(trackRow(track) { playTracks(visibleTracks, track.id, "Library") }) }
+        val selected = selectedLibraryGroup
+        if (selected != null) {
+            songs.addView(AndroidUi.action(this, "Back to ${libraryMode.replaceFirstChar { it.uppercase() }}") {
+                selectedLibraryGroup = null
+                selectedTag = null
+                renderDestination("library")
+            })
+            songs.addView(AndroidUi.label(this, selected.name, 18f, bold = true).apply { setPadding(3.dp, 10.dp, 3.dp, 8.dp) })
+            visibleTracks.forEach { track -> songs.addView(trackRow(track) { playTracks(visibleTracks, track.id, selected.name) }) }
+            return
+        }
+        when (libraryMode) {
+            "artists" -> LibraryBrowserModel.artists(visibleTracks).forEach { group -> addLibraryGroup(group) }
+            "albums" -> LibraryBrowserModel.albums(visibleTracks).forEach { group -> addLibraryGroup(group) }
+            "tags" -> {
+                val groups = LibraryBrowserModel.tags(visibleTracks)
+                if (groups.isEmpty()) songs.addView(emptyState("No personal tags yet", "Tags assigned in the browser will be available here."))
+                groups.forEach { group -> addLibraryGroup(group) }
+            }
+            else -> visibleTracks.forEach { track -> songs.addView(trackRow(track) { playTracks(visibleTracks, track.id, "Library") }) }
+        }
+    }
+
+    private fun addLibraryGroup(group: LibraryEntityGroup) {
+        val card = AndroidUi.card(this)
+        card.addView(AndroidUi.label(this, group.name, 15f, bold = true).apply {
+            isClickable = true; isFocusable = true; contentDescription = "Browse ${group.name}"
+            setOnClickListener { selectLibraryGroup(group) }
+        })
+        card.addView(AndroidUi.label(this, "${group.tracks.size} tracks · ${formatDuration(group.tracks.sumOf { it.durationSeconds })}", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(AndroidUi.action(this, "View tracks") { selectLibraryGroup(group) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(AndroidUi.action(this, "Play", primary = true) { playTracks(group.tracks, null, group.name) }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 7.dp }
+        })
+        card.addView(actions)
+        songs.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 7.dp })
+    }
+
+    private fun selectLibraryGroup(group: LibraryEntityGroup) {
+        selectedLibraryGroup = group
+        if (libraryMode == "tags") selectedTag = group.name
+        showTracks()
+    }
+
+    private fun showLibrarySortOptions() {
+        val choices = listOf("Title (A–Z)", "Title (Z–A)", "Artist (A–Z)", "Artist (Z–A)", "Album (A–Z)", "Album (Z–A)", "Duration (shortest)", "Duration (longest)", "Play count (low to high)", "Play count (high to low)")
+        val selected = (listOf("Title", "Artist", "Album", "Duration", "Play count").indexOf(librarySortField).coerceAtLeast(0) * 2) + if (librarySortAscending) 0 else 1
+        AlertDialog.Builder(this).setTitle("Sort library").setSingleChoiceItems(choices.toTypedArray(), selected) { dialog, index ->
+            librarySortField = when (index / 2) { 0 -> "Title"; 1 -> "Artist"; 2 -> "Album"; 3 -> "Duration"; else -> "Play count" }
+            librarySortAscending = index % 2 == 0
+            showTracks()
+            dialog.dismiss()
+        }.setNegativeButton("Close", null).show()
     }
 
     private fun showFilters() {
@@ -1153,6 +1235,8 @@ class MainActivity : ComponentActivity() {
         favoritesOnly = false
         downloadedOnly = false
         selectedPlaylistId = null
+        selectedLibraryGroup = null
+        selectedTag = null
         verifiedOfflineTrackIds.clear()
         offlineAvailabilityReady = false
         offlineAvailabilityLoading = false
@@ -1233,13 +1317,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun visibleLibraryTracks(): List<Track> {
-        val query = if (::searchInput.isInitialized) searchInput.text.toString().trim().lowercase() else ""
-        return tracks.filter { track ->
-            (!favoritesOnly || track.favorite) &&
-                (!downloadedOnly || track.id in verifiedOfflineTrackIds) &&
-                (!offlineMode || track.id in verifiedOfflineTrackIds) &&
-                (query.isBlank() || listOf(track.title, track.artist, track.album).any { it.lowercase().contains(query) })
-        }
+        val query = if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
+        val source = selectedLibraryGroup?.tracks ?: tracks
+        return LibraryBrowserModel.visible(source, query, favoritesOnly, downloadedOnly, offlineMode, verifiedOfflineTrackIds, selectedTag, librarySortField, librarySortAscending)
     }
 
     private fun detach(view: View) { (view.parent as? ViewGroup)?.removeView(view) }

@@ -36,4 +36,19 @@ class AndroidUiTest {
         assertEquals(sections, HomeSectionSelection.move(sections, "favorites", -1))
         assertEquals(sections, HomeSectionSelection.move(sections, "missing", 1))
     }
+
+    @Test
+    fun librarySearchFiltersAndSortsTracksAndPersonalTags() {
+        val first = Track("a", "Night Drive", "North", "Signals", 210, "", "", 100, true, playCount = 4, tags = listOf("road trip"))
+        val second = Track("b", "Quiet Rain", "South", "Weather", 180, "", "", 90, false, playCount = 1, tags = listOf("calm", "Road Trip"))
+        val all = listOf(first, second)
+        assertEquals(listOf(first), LibraryBrowserModel.visible(all, "NIGHT", false, false, false, emptySet()))
+        assertEquals(listOf(second), LibraryBrowserModel.visible(all, "calm", false, false, false, emptySet()))
+        assertEquals(listOf(first), LibraryBrowserModel.visible(all, "", true, false, false, emptySet()))
+        assertEquals(listOf(second), LibraryBrowserModel.visible(all, "", false, true, false, setOf("b")))
+        assertEquals(listOf(first, second), LibraryBrowserModel.visible(all, "", false, false, false, emptySet(), sortField = "Title", ascending = true))
+        assertEquals(listOf("North", "South"), LibraryBrowserModel.artists(all).map { it.name })
+        assertEquals(listOf("calm", "road trip"), LibraryBrowserModel.tags(all).map { it.name })
+        assertEquals(2, LibraryBrowserModel.tags(all).last().tracks.size)
+    }
 }

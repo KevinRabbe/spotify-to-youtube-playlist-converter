@@ -33,6 +33,7 @@ data class Track(
     val playCount: Int = 0,
     val skipCount: Int = 0,
     val lastPlayedAt: String = "",
+    val tags: List<String> = emptyList(),
 )
 
 data class MusicPlaylist(val id: String, val name: String, val trackIds: List<String>, val kind: String)
@@ -166,6 +167,7 @@ class ServerApi(context: Context) {
             val payload = JSONObject(it.body?.string().orEmpty())
             val userId = payload.optJSONObject("context")?.nonNullString("user_id").orEmpty()
             val catalog = payload.optJSONObject("songs") ?: JSONObject()
+            val tagsByTrack = payload.optJSONObject("track_tags") ?: JSONObject()
             val tracks = mutableListOf<Track>()
             val keys = catalog.keys()
             while (keys.hasNext()) {
@@ -184,6 +186,7 @@ class ServerApi(context: Context) {
                     playCount = item.optInt("play_count"),
                     skipCount = item.optInt("skip_count"),
                     lastPlayedAt = item.nonNullString("last_played_at").orEmpty(),
+                    tags = tagsByTrack.optJSONArray(id)?.let { tags -> List(tags.length()) { tags.optString(it) } }.orEmpty(),
                 )
             }
             val playlists = mutableListOf<MusicPlaylist>()
