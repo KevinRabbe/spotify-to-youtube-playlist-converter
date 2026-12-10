@@ -6,7 +6,7 @@
 
 - Android: `JAVA_HOME=F:\android_studio\jbr; .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` passed; all 41 Gradle tasks executed, 30 JVM tests passed, with 0 failures and 0 skips. The latest debug APK is `android/app/build/outputs/apk/debug/app-debug.apk` (ignored build output; do not commit). This is a host JVM/build result, not a phone install or instrumentation run.
 - Backend: `.venv\Scripts\python.exe -m unittest discover -s tests -v` passed 66 tests with one skip because this Windows environment cannot create the symlink fixture. All test data roots were isolated under a fresh temporary directory.
-- Browser: `node --test tests/test_ui_shell.js` passed 36/36; `node tests/browser_smoke.cjs` passed in Chrome using 12 generated tracks and an isolated account/profile. Desktop and compact viewport had no horizontal overflow; zero browser exceptions.
+- Browser: `node --test tests/test_ui_shell.js` passed 36/36; `node tests/browser_smoke.cjs` passed in Chrome using 12 generated tracks and separate temporary administrator and regular-user sessions. It exercised Home, Library, smart pin/conversion, Statistics period/metric changes and empty-history handling, administrator and regular-user Settings visibility, and Appearance controls. Desktop and compact viewport had no horizontal overflow; zero browser exceptions.
 - `python -m py_compile main.py database.py config.py security.py` and `git diff --check` passed. No physical device was connected or modified.
 
 ## Latest verification — smart playlist follow-up (2026-12-10)

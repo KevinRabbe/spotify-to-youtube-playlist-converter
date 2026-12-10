@@ -217,13 +217,62 @@ async function main() {
         assert.equal(builder.tracks, 12);
         await cdp.evaluate("document.querySelector('#playlist_builder_close').click()");
 
+        await cdp.evaluate("document.querySelector('#nav_stats').click()");
+        await waitFor("Statistics activity", async () => await cdp.evaluate("!document.querySelector('#view_stats').hidden && document.querySelector('#stat_activity_status')?.textContent.includes('No recorded listening events')"));
+        const stats30d = await cdp.evaluate(`(() => ({title:document.querySelector('#view_title')?.textContent.trim(),period:document.querySelector('#stat_period').value,status:document.querySelector('#stat_activity_status').textContent.trim(),tracks:document.querySelectorAll('#stat_top_songs .stat-row').length,overflow:document.body.scrollWidth-innerWidth}))()`);
+        assert.equal(stats30d.title, "Statistics");
+        assert.equal(stats30d.period, "30d");
+        assert.equal(stats30d.tracks, 0, "an empty history should show no fabricated rankings");
+        assert.ok(stats30d.overflow <= 1, `Statistics page overflows horizontally: ${JSON.stringify(stats30d)}`);
+        await cdp.evaluate("(() => {const period=document.querySelector('#stat_period');period.value='12m';period.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        await waitFor("monthly statistics refresh", async () => await cdp.evaluate("document.querySelector('#stat_period').value==='12m' && document.querySelector('#stat_trend_title').textContent.includes('last 12 months') && document.querySelector('#stat_activity_status')?.textContent.includes('No recorded listening events')"));
+        await cdp.evaluate("(() => {const metric=document.querySelector('#stat_metric');metric.value='plays';metric.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        const stats12m = await cdp.evaluate(`(() => ({period:document.querySelector('#stat_period').value,title:document.querySelector('#stat_trend_title').textContent.trim(),metric:document.querySelector('#stat_metric').value,overflow:document.body.scrollWidth-innerWidth}))()`);
+        assert.equal(stats12m.period, "12m");
+        assert.equal(stats12m.metric, "plays");
+        assert.ok(stats12m.overflow <= 1, `monthly Statistics page overflows horizontally: ${JSON.stringify(stats12m)}`);
+
+        await cdp.evaluate("document.querySelector('#nav_account').click()");
+        await waitFor("administrator Settings", async () => await cdp.evaluate("!document.querySelector('#view_account').hidden && document.querySelector('#account_identity')?.textContent.includes('browser-test') && document.querySelector('#account_devices')?.children.length>0 && !document.querySelector('#settings_tab_server').hidden"));
+        const adminSettings = await cdp.evaluate(`(() => ({title:document.querySelector('#view_title')?.textContent.trim(),serverHidden:document.querySelector('#settings_tab_server').hidden,adminPanelHidden:document.querySelector('#admin_accounts_panel').hidden}))()`);
+        assert.equal(adminSettings.title, "Settings");
+        assert.equal(adminSettings.serverHidden, false, "administrators should see server settings");
+        assert.equal(adminSettings.adminPanelHidden, false, "administrators should see account administration");
+        await cdp.evaluate("document.querySelector('#settings_tab_appearance').click()");
+        await waitFor("Appearance settings tab", async () => await cdp.evaluate("!document.querySelector('#settings_panel_appearance').hidden"));
+        const appearance = await cdp.evaluate(`(() => ({selected:document.querySelector('#settings_tab_appearance').getAttribute('aria-selected'),controls:document.querySelectorAll('#settings_panel_appearance button').length,overflow:document.body.scrollWidth-innerWidth}))()`);
+        assert.equal(appearance.selected, "true");
+        assert.equal(appearance.controls, 2);
+        assert.ok(appearance.overflow <= 1, `Appearance settings overflow: ${JSON.stringify(appearance)}`);
+
+        const readerCreated = await fetch(`${base}/api/users`, {
+            method: "POST", headers: { cookie, "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ username: "browser-reader", password: "browser-reader-password", role: "user" }),
+        });
+        await requireStatus(readerCreated, 201, "regular test-account creation");
+        const readerLogin = await fetch(`${base}/auth/login`, {
+            method: "POST", headers: { "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ username: "browser-reader", password: "browser-reader-password" }),
+        });
+        await requireStatus(readerLogin, 200, "regular test-account login");
+        const readerCookie = (readerLogin.headers.getSetCookie?.() || []).find(value => value.startsWith("session="))?.split(";", 1)[0];
+        assert.ok(readerCookie, "regular login should create a separate authenticated session");
+        await cdp.send("Network.setCookie", { name: "session", value: readerCookie.slice("session=".length), url: base, httpOnly: true, sameSite: "Lax" });
+        await cdp.send("Page.navigate", { url: base });
+        await waitFor("regular account session", async () => await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelector('#nav_account')"));
+        await cdp.evaluate("document.querySelector('#nav_account').click()");
+        await waitFor("regular-user access settings", async () => await cdp.evaluate("!document.querySelector('#view_account').hidden && document.querySelector('#account_identity')?.textContent.includes('browser-reader') && document.querySelector('#account_devices')?.children.length>0 && document.querySelector('#settings_tab_server').hidden"));
+        const regularSettings = await cdp.evaluate(`(() => ({username:document.querySelector('#account_identity').textContent.trim(),serverHidden:document.querySelector('#settings_tab_server').hidden,adminPanelHidden:document.querySelector('#admin_accounts_panel').hidden}))()`);
+        assert.equal(regularSettings.serverHidden, true, "regular users must not see admin server settings");
+        assert.equal(regularSettings.adminPanelHidden, true, "regular users must not see account administration");
+
         await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
         await sleep(250);
         const mobile = await cdp.evaluate(`({width:document.body.scrollWidth,viewport:innerWidth,rail:document.querySelector('#navigation_rail')?.getBoundingClientRect().width,player:document.querySelector('#playback_bar')?.getBoundingClientRect().width})`);
         assert.ok(mobile.width <= mobile.viewport + 1, `mobile page overflows horizontally: ${JSON.stringify(mobile)}`);
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, library, playlistRows, builder, mobile, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, library, playlistRows, builder, statistics: { last30Days: stats30d, last12Months: stats12m }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}
