@@ -660,7 +660,7 @@
                 let payload={};try{payload=await response.json();}catch(_){}
                 if(!response.ok||payload.ok!==true)throw Error(payload.message||payload.detail?.message||"Import was not confirmed by the server.");
                 state.importedTrackIds=(payload.imported||[]).map(row=>row.track_id).filter(Boolean);
-                const summary=(Number(payload.imported_count)||0)+" tracks imported · "+(Number(payload.skipped_duplicates)||0)+" identical duplicates skipped.";
+                const summary=(Number(payload.imported_count)||0)+" tracks imported · "+(Number(payload.skipped_duplicates)||0)+" identical duplicates skipped · "+(Number(payload.skipped_filename_conflicts)||0)+" same-name conflicts skipped.";
                 try{await refresh();showImportStatus(summary,"done");}
                 catch(_){showImportStatus(summary+" Library refresh failed; retry the connection to see imported tracks.","done");}
             }catch(error){
@@ -674,9 +674,21 @@
         async function uploadMusicFiles(fileList) {
             if(!fileList||!fileList.length)return;
             const files=Array.from(fileList);
+            const filenameKey=value=>String(value||"").split(/[\\/]/).pop().normalize("NFC").toLowerCase();
+            const knownNames=new Set(state.songs.map(song=>filenameKey(song.original_filename||song.filename)).filter(Boolean));
+            const seenNames=new Set();
+            let conflictCount=0;
+            for(const file of files){
+                const key=filenameKey(file.name);
+                if(knownNames.has(key)||seenNames.has(key))conflictCount++;
+                seenNames.add(key);
+            }
+            const skipFilenameConflicts=conflictCount>0&&!window.confirm(
+                `${conflictCount} selected file${conflictCount===1?" has":"s have"} the same filename as music already in your library or another selected file. Choose OK to keep every distinct recording, or Cancel to skip the conflicting filenames.`
+            );
             const form=new FormData();
             for(const file of files)form.append("files",file,file.name);
-            await runMusicImport("/api/library/import",{method:"POST",body:form,headers:{"Accept":"application/json"}},"Importing "+files.length+" files");
+            await runMusicImport("/api/library/import?skip_filename_conflicts="+skipFilenameConflicts,{method:"POST",body:form,headers:{"Accept":"application/json"}},"Importing "+files.length+" files");
         }
 
         async function loadConfiguredImportRoots() {
@@ -698,7 +710,8 @@
         async function scanConfiguredImportRoot() {
             const rootId=$("#import_server_root").value;
             if(!rootId)return;
-            await runMusicImport("/api/library/import-folders/"+encodeURIComponent(rootId),{method:"POST",headers:{"Accept":"application/json"}},"Scanning configured music folder");
+            const keepAll=window.confirm("Keep every distinct recording when filenames conflict? Choose Cancel to skip tracks whose filename already exists in your library or this folder scan.");
+            await runMusicImport("/api/library/import-folders/"+encodeURIComponent(rootId)+"?skip_filename_conflicts="+!keepAll,{method:"POST",headers:{"Accept":"application/json"}},"Scanning configured music folder");
         }
 
         let toastTimer = null;
@@ -1243,6 +1256,7 @@
                 duration_seconds: Number(s.duration_seconds) || 0,
                 play_count: Number(s.play_count) || 0,
                 filename: s.filename || "",
+                original_filename: s.original_filename || "",
                 tags: Array.isArray(state.library.track_tags?.[video_id]) ? state.library.track_tags[video_id] : [],
                 favorite: !!s.favorite,
                 health_status: s.health_status || "ok",

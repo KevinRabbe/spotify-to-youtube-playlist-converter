@@ -225,6 +225,17 @@ class AccountAndAccessTests(unittest.TestCase):
         self.assertEqual(result.json()["imported_count"], 1)
         library = self.client.get("/api/library").json()
         self.assertEqual(sum(row.get("title") == "imported" for row in library["songs"].values()), 1)
+        duplicate_name_directory = os.path.join(source, "another album")
+        os.makedirs(duplicate_name_directory)
+        with wave.open(os.path.join(duplicate_name_directory, "imported.wav"), "wb") as audio:
+            audio.setnchannels(1)
+            audio.setsampwidth(2)
+            audio.setframerate(8000)
+            audio.writeframes(b"\x05\x00" * 800)
+        skipped_conflicts = self.client.post(f"/api/library/import-folders/{root_id}?skip_filename_conflicts=true")
+        self.assertEqual(skipped_conflicts.status_code, 200, skipped_conflicts.text)
+        self.assertEqual(skipped_conflicts.json()["skipped_duplicates"], 1)
+        self.assertEqual(skipped_conflicts.json()["skipped_filename_conflicts"], 1)
 
     def test_browser_import_stores_audio_once_and_skips_duplicate_uploads(self):
         buffer = io.BytesIO()
@@ -268,6 +279,30 @@ class AccountAndAccessTests(unittest.TestCase):
             with open(os.path.join(main.SONGS_DIR, name), "rb") as stored:
                 stored_bytes.append(stored.read())
         self.assertCountEqual(stored_bytes, conflicts)
+
+        saved = self.client.get("/api/library").json()
+        same_name_tracks = [track for track in saved["songs"].values() if track.get("original_filename") == "same filename.wav"]
+        self.assertEqual(len(same_name_tracks), 2)
+        skipped_conflict = self.client.post(
+            "/api/library/import?skip_filename_conflicts=true",
+            files={"files": ("SAME FILENAME.wav", conflicts[0][:-2] + b"\x02\x00", "audio/wav")},
+        )
+        self.assertEqual(skipped_conflict.status_code, 200, skipped_conflict.text)
+        self.assertEqual(skipped_conflict.json()["imported_count"], 0)
+        self.assertEqual(skipped_conflict.json()["skipped_filename_conflicts"], 1)
+        after_skip = self.client.get("/api/library").json()
+        self.assertEqual(sum(track.get("original_filename", "").casefold() == "same filename.wav" for track in after_skip["songs"].values()), 2)
+
+        created = self.client.post("/api/users", json={"username": "name-reader", "password": "reader-password-123", "role": "user"})
+        self.assertEqual(created.status_code, 201, created.text)
+        reader = TestClient(main.app)
+        login = reader.post("/auth/login", json={"username": "name-reader", "password": "reader-password-123"})
+        self.assertEqual(login.status_code, 200, login.text)
+        reader_import = reader.post("/api/library/import", files={"files": ("reader's copy.wav", conflicts[0], "audio/wav")})
+        self.assertEqual(reader_import.status_code, 200, reader_import.text)
+        reader_track = next(iter(reader.get("/api/library").json()["songs"].values()))
+        self.assertEqual(reader_track["original_filename"], "reader's copy.wav")
+        self.assertIn(reader_track["filename"], safe_names, "identical audio should reuse shared bytes but keep per-account names")
 
         invalid = self.client.post("/api/library/import", files={"files": ("broken.mp3", b"not audio", "audio/mpeg")})
         self.assertEqual(invalid.status_code, 415)

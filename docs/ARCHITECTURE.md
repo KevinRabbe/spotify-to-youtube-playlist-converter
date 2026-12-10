@@ -9,12 +9,12 @@
 
 ## Persistent data and media
 
-- `downloads/music.sqlite3` is the active source of truth. SQLite migrations are versioned through `PRAGMA user_version` (currently version 7) and enable foreign keys and WAL.
+- `downloads/music.sqlite3` is the active source of truth. SQLite migrations are versioned through `PRAGMA user_version` (currently version 8) and enable foreign keys and WAL.
 - Optional server-side folder import is limited to directories explicitly listed in `MUSIC_IMPORT_ROOTS` in `.env`, separated by semicolons. Browser-selected imports remain available independently.
 - `downloads/library.json` is imported once when the database is empty. The importer leaves it unchanged as a rollback source.
 - `downloads/songs/` retains managed audio. Tracks use stable local UUIDs and a legacy source-id mapping; media records use SHA-256 identities. Exact duplicates are normalized to one managed storage key after the database transaction commits.
 - The browser can import audio files or scan a user-selected local folder. Uploads are staged on the media volume, capped at 250 MB per file and 1 GB per batch, hashed before storage, and added to the authenticated user’s private library. Mutagen extracts common title, artist, album and duration tags when installed from `requirements.txt`.
-- User library membership and per-user favorites, title overrides, play counts, playlists and listening events are stored separately from shared track/media metadata.
+- User library membership and per-user favorites, title overrides, original imported filenames, play counts, playlists and listening events are stored separately from shared track/media metadata. Filename conflict choices are account-specific and never change shared media identity.
 - Private collections are the default. Owners can grant another active user read access. Streaming checks membership through the authenticated user’s library view.
 - Backups contain the shared database state and therefore require administrator permissions. Permanent media deletion is administrator-only and checks references after removing the administrator’s library entry. Removing a playlist leaves the physical file intact.
 - `downloads/backups/` contains the M0 recovery checkpoint and later source/data checkpoints.

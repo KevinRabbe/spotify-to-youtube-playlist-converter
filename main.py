@@ -169,11 +169,14 @@ def _canonical_to_legacy_view(canonical: dict, user_id: str = DEFAULT_USER_ID) -
     visible = set(database.accessible_track_sources(_database_path(), user_id))
     if user_id != DEFAULT_USER_ID or visible:
         songs = {key: value for key, value in songs.items() if key in visible}
+    original_filenames = database.user_track_original_filenames(_database_path(), user_id)
     skip_counts = database.track_skip_counts(_database_path(), user_id)
     for source_id, song in list(songs.items()):
         if isinstance(song, dict):
             enriched = dict(song)
             enriched["skip_count"] = skip_counts.get(str(source_id), 0)
+            if source_id in original_filenames:
+                enriched["original_filename"] = original_filenames[source_id]
             songs[source_id] = enriched
     states = canonical.get("user_track_states") if isinstance(canonical.get("user_track_states"), dict) else {}
     personal = states.get(user_id) if isinstance(states.get(user_id), dict) else {}
@@ -233,10 +236,10 @@ def _legacy_view_to_canonical(lib_view: dict, user_id: str = DEFAULT_USER_ID) ->
     visible = set(str(source_id) for source_id in (libraries.get(user_id) or []) if str(source_id) in view_ids)
     for source_id, raw_song in (lib_view.get("songs") or {}).items():
         song = dict(raw_song) if isinstance(raw_song, dict) else {}
-        user_state[str(source_id)] = {key: song.get(key) for key in ("favorite", "title_override", "play_count", "last_played_at")}
+        user_state[str(source_id)] = {key: song.get(key) for key in ("favorite", "title_override", "play_count", "last_played_at", "original_filename")}
         # Keep shared catalog metadata separate from per-user title overrides and stats.
         prior = dict(catalog_songs.get(str(source_id)) or {})
-        prior.update({key: value for key, value in song.items() if key not in {"favorite", "title_override", "play_count", "last_played_at"}})
+        prior.update({key: value for key, value in song.items() if key not in {"favorite", "title_override", "play_count", "last_played_at", "original_filename"}})
         catalog_songs[str(source_id)] = prior
     states[user_id] = user_state
     libraries[user_id] = sorted(visible)
@@ -952,8 +955,12 @@ async def api_sync_listening_events(request: Request):
     return JSONResponse({"ok": True, "accepted": accepted, "rejected": rejected})
 
 
+def _import_filename_key(value: str) -> str:
+    return os.path.normcase(os.path.basename(value.strip())).casefold()
+
+
 @app.post("/api/library/import")
-async def api_library_import(request: Request, files: list[UploadFile] = File(...)):
+async def api_library_import(request: Request, files: list[UploadFile] = File(...), skip_filename_conflicts: bool = False):
     user_id = _effective_user_id(request)
     if not files:
         raise HTTPException(status_code=400, detail={"code": "import_files_required", "message": "Choose one or more audio files."})
@@ -970,7 +977,14 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
     user_states = state.setdefault("user_track_states", {}).setdefault(user_id, {})
     imported = []
     skipped_duplicates = 0
+    skipped_filename_conflicts = 0
     imported_hashes: set[str] = set()
+    original_names = database.user_track_original_filenames(_database_path(), user_id)
+    imported_filename_keys = {
+        _import_filename_key(original_names.get(track_id) or str(catalog.get(track_id, {}).get("filename") or ""))
+        for track_id in membership
+        if isinstance(catalog.get(track_id), dict)
+    }
     total_bytes = 0
     temp_paths = []
     uncommitted_media_paths: set[str] = set()
@@ -1002,6 +1016,12 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
                 os.remove(temp_path)
                 temp_paths.remove(temp_path)
                 skipped_duplicates += 1
+                continue
+            filename_key = _import_filename_key(original_name)
+            if skip_filename_conflicts and filename_key in imported_filename_keys:
+                os.remove(temp_path)
+                temp_paths.remove(temp_path)
+                skipped_filename_conflicts += 1
                 continue
             if existing_media:
                 filename = str(existing_media["storage_key"])
@@ -1067,9 +1087,10 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
                 "artwork_filename": artwork_filename, "artwork_mime": artwork_mime,
             }
             membership.add(track_id)
-            user_states[track_id] = {"favorite": False, "title_override": None, "play_count": 0, "last_played_at": ""}
+            user_states[track_id] = {"favorite": False, "title_override": None, "play_count": 0, "last_played_at": "", "original_filename": original_name}
             imported.append({"track_id": track_id, "title": title, "artist": artist, "filename": filename, "sha256": digest_hex, "bytes": size})
             imported_hashes.add(digest_hex)
+            imported_filename_keys.add(filename_key)
         libraries[user_id] = sorted(membership)
         state["version"] = LIBRARY_SCHEMA_VERSION
         database.save_state(_database_path(), state, SONGS_DIR, DEFAULT_USER_ID, changed_by=user_id)
@@ -1087,7 +1108,8 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
                 pass
         for upload in files:
             await upload.close()
-    return JSONResponse({"ok": True, "imported_count": len(imported), "skipped_duplicates": skipped_duplicates, "imported": imported})
+    return JSONResponse({"ok": True, "imported_count": len(imported), "skipped_duplicates": skipped_duplicates,
+                         "skipped_filename_conflicts": skipped_filename_conflicts, "imported": imported})
 
 
 @app.get("/api/library/import-roots")
@@ -1104,7 +1126,7 @@ def api_library_import_roots(request: Request):
 
 
 @app.post("/api/library/import-folders/{root_id}")
-async def api_library_import_folder(root_id: str, request: Request):
+async def api_library_import_folder(root_id: str, request: Request, skip_filename_conflicts: bool = False):
     _effective_user_id(request)
     roots = []
     for configured in getattr(config, "MUSIC_IMPORT_ROOTS", []):
@@ -1133,8 +1155,8 @@ async def api_library_import_folder(root_id: str, request: Request):
                 if len(uploads) > 5000:
                     raise HTTPException(status_code=413, detail={"code": "import_folder_too_many_files", "message": "A folder scan is limited to 5,000 files."})
         if not uploads:
-            return JSONResponse({"ok": True, "imported_count": 0, "skipped_duplicates": 0, "imported": []})
-        return await api_library_import(request, uploads)
+            return JSONResponse({"ok": True, "imported_count": 0, "skipped_duplicates": 0, "skipped_filename_conflicts": 0, "imported": []})
+        return await api_library_import(request, uploads, skip_filename_conflicts)
     except Exception:
         for upload in uploads:
             if not upload.file.closed:

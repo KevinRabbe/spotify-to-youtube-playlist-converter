@@ -2,6 +2,13 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — M8 filename conflict choice (2026-12-10)
+
+- Backend: the full suite passed 68 tests with one Windows symlink fixture skipped. Tests use isolated temporary data and synthetic WAV files; they cover schema v7-to-v8 migration, per-user original filenames, retaining or skipping different-content name conflicts, exact duplicate deduplication, and configured-folder imports.
+- Browser: `node --test tests/test_ui_shell.js` passed 36/36. `node tests/browser_smoke.cjs` passed in Chrome; canceling the conflict prompt left the library unchanged, choosing keep imported the additional distinct track, and the existing tag, Statistics and Settings flows remained successful. Desktop and compact viewport checks found no horizontal overflow and no JavaScript exceptions.
+- `python -m py_compile main.py database.py config.py security.py` and `git diff --check` passed. Android source was unchanged; no phone was accessed or updated.
+- This checkpoint does not complete M8. Remaining work includes the other approved organization workflows and pending human visual/physical acceptance recorded below.
+
 ## Latest verification — Android M6 transfer integration (2026-12-10)
 
 - Android: `JAVA_HOME=F:\android_studio\jbr; .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` passed; all 41 Gradle tasks executed, 30 JVM tests passed, with 0 failures and 0 skips. The latest debug APK is `android/app/build/outputs/apk/debug/app-debug.apk` (ignored build output; do not commit). This is a host JVM/build result, not a phone install or instrumentation run.

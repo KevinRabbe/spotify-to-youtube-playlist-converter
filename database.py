@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 MIGRATIONS = {
@@ -205,6 +205,9 @@ MIGRATIONS = {
     7: (
         "ALTER TABLE smart_playlists ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;",
     ),
+    8: (
+        "ALTER TABLE user_track_state ADD COLUMN original_filename TEXT NOT NULL DEFAULT '';",
+    ),
 }
 
 
@@ -274,6 +277,19 @@ def get_media_by_sha256(path: str | os.PathLike[str], digest: str) -> dict[str, 
     return dict(row) if row else None
 
 
+def user_track_original_filenames(path: str | os.PathLike[str], user_id: str) -> dict[str, str]:
+    """Return original import names for one user's library, keyed by legacy track ID."""
+    initialize(path)
+    with connection(path) as conn:
+        rows = conn.execute(
+            "SELECT source_ids.source_id, user_track_state.original_filename "
+            "FROM user_track_state JOIN track_source_ids AS source_ids ON source_ids.track_id=user_track_state.track_id "
+            "WHERE user_track_state.user_id=? AND source_ids.source='legacy' AND user_track_state.original_filename<>''",
+            (user_id,),
+        ).fetchall()
+    return {str(row["source_id"]): str(row["original_filename"]) for row in rows}
+
+
 def user_has_media_sha256(path: str | os.PathLike[str], user_id: str, digest: str) -> bool:
     initialize(path)
     with connection(path) as conn:
@@ -316,6 +332,7 @@ def save_state(
                 "title_override": (song or {}).get("title_override"),
                 "play_count": int((song or {}).get("play_count") or 0),
                 "last_played_at": str((song or {}).get("last_played_at") or ""),
+                "original_filename": str((song or {}).get("original_filename") or ""),
             }
             for source_id, song in songs.items() if isinstance(song, dict)
         }
@@ -447,9 +464,9 @@ def save_state(
                     )
                 if source_id in (user_states.get(uid) or {}):
                     conn.execute(
-                        "INSERT INTO user_track_state(user_id, track_id, favorite, title_override, play_count, last_played_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?)",
-                        (uid, track_id, int(bool(prefs.get("favorite"))), prefs.get("title_override"), int(prefs.get("play_count") or 0), str(prefs.get("last_played_at") or "")),
+                        "INSERT INTO user_track_state(user_id, track_id, favorite, title_override, play_count, last_played_at, original_filename) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (uid, track_id, int(bool(prefs.get("favorite"))), prefs.get("title_override"), int(prefs.get("play_count") or 0), str(prefs.get("last_played_at") or ""), str(prefs.get("original_filename") or "")),
                     )
 
             playlist_groups = (

@@ -37,11 +37,31 @@ class DatabaseMigrationTests(unittest.TestCase):
             conn.execute("INSERT INTO smart_playlists(user_id, id, name, rules_json) VALUES ('u1', 'sp1', 'Saved', ?)", (rules,))
             conn.commit()
 
-        self.assertEqual(database.initialize(self.db_path), 7)
-        self.assertEqual(database.initialize(self.db_path), 7)
+        self.assertEqual(database.initialize(self.db_path), 8)
+        self.assertEqual(database.initialize(self.db_path), 8)
         with closing(sqlite3.connect(self.db_path)) as conn:
             row = conn.execute("SELECT name, rules_json, pinned FROM smart_playlists WHERE user_id='u1' AND id='sp1'").fetchone()
             self.assertEqual(row, ("Saved", rules, 0))
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(user_track_state)")}
+            self.assertIn("original_filename", columns)
+
+    def test_v7_original_filename_migration_preserves_existing_track_state(self):
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            conn.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+            for version in range(1, 8):
+                for statement in database.MIGRATIONS[version]:
+                    conn.executescript(statement)
+                conn.execute("INSERT INTO schema_migrations(version, applied_at) VALUES (?, 'test')", (version,))
+                conn.execute(f"PRAGMA user_version = {version}")
+            conn.execute("INSERT INTO users(id, username, role, created_at) VALUES ('u1', 'owner', 'admin', 'test')")
+            conn.execute("INSERT INTO tracks(id, title, modified_at) VALUES ('t1', 'Track', 'test')")
+            conn.execute("INSERT INTO track_source_ids(source, source_id, track_id) VALUES ('legacy', 'source-1', 't1')")
+            conn.execute("INSERT INTO user_track_state(user_id, track_id, favorite, play_count) VALUES ('u1', 't1', 1, 4)")
+            conn.commit()
+
+        self.assertEqual(database.initialize(self.db_path), 8)
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            self.assertEqual(conn.execute("SELECT favorite, play_count, original_filename FROM user_track_state WHERE user_id='u1' AND track_id='t1'").fetchone(), (1, 4, ""))
 
     def test_legacy_import_preserves_stats_and_shares_identical_media(self):
         for name in ("one.m4a", "two.m4a"):
