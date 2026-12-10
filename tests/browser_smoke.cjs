@@ -197,6 +197,22 @@ async function main() {
         assert.equal(library.rows, 12, "Library table should render all imported tracks");
         assert.ok(library.overflow <= 1, `Library page overflows horizontally: ${JSON.stringify(library)}`);
 
+        await cdp.evaluate("document.querySelector('#library_content tbody tr button[data-action=more]').click()");
+        await waitFor("track action menu", async () => await cdp.evaluate("!document.querySelector('#row_menu').hidden && document.querySelector('#row_menu [data-act=tags]')"));
+        await cdp.evaluate("document.querySelector('#row_menu [data-act=tags]').click()");
+        await waitFor("personal tag editor", async () => await cdp.evaluate("!document.querySelector('#tags_modal').hidden"));
+        await cdp.evaluate("(() => {document.querySelector('#tags_modal_input').value='Road trip, mellow, ROAD TRIP';document.querySelector('#tags_modal_save').click()})()");
+        await waitFor("saved personal tags", async () => await cdp.evaluate("document.querySelector('#library_content tbody tr .t-sub')?.textContent.includes('Road trip, mellow')"));
+        const taggedTrackId = await cdp.evaluate("document.querySelector('#library_content tbody tr button[data-action=more]').dataset.video");
+        const taggedLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
+        const savedTags = taggedLibrary.track_tags?.[taggedTrackId] || [];
+        assert.deepEqual(savedTags, ["Road trip", "mellow"], "tag editor should normalize and deduplicate personal tags");
+        await cdp.evaluate("(() => {const search=document.querySelector('#search');search.value='mellow';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        await waitFor("tag-aware Library search", async () => await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length===1 && document.querySelector('#library_content tbody tr .t-sub')?.textContent.includes('mellow')"));
+        const tagSearchRows = await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length");
+        assert.equal(tagSearchRows, 1, "search should find a track through its personal tag");
+        await cdp.evaluate("(() => {const search=document.querySelector('#search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+
         await cdp.evaluate("document.querySelector('#nav_playlists').click()");
         await waitFor("playlist overview", async () => await cdp.evaluate("!document.querySelector('#view_playlists').hidden && document.querySelectorAll('#playlist_list .list-row').length >= 2"));
         const playlistRows = await cdp.evaluate(`Array.from(document.querySelectorAll('#playlist_list .list-row')).map(row=>row.dataset.playlistId)`);
@@ -257,6 +273,8 @@ async function main() {
         await requireStatus(readerLogin, 200, "regular test-account login");
         const readerCookie = (readerLogin.headers.getSetCookie?.() || []).find(value => value.startsWith("session="))?.split(";", 1)[0];
         assert.ok(readerCookie, "regular login should create a separate authenticated session");
+        const readerTags = await (await fetch(`${base}/api/tags`, { headers: { cookie: readerCookie } })).json();
+        assert.deepEqual(readerTags, [], "personal tags must not appear in another user's library");
         await cdp.send("Network.setCookie", { name: "session", value: readerCookie.slice("session=".length), url: base, httpOnly: true, sameSite: "Lax" });
         await cdp.send("Page.navigate", { url: base });
         await waitFor("regular account session", async () => await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelector('#nav_account')"));
@@ -272,7 +290,7 @@ async function main() {
         assert.ok(mobile.width <= mobile.viewport + 1, `mobile page overflows horizontally: ${JSON.stringify(mobile)}`);
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, library, playlistRows, builder, statistics: { last30Days: stats30d, last12Months: stats12m }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, library, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, builder, statistics: { last30Days: stats30d, last12Months: stats12m }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}
