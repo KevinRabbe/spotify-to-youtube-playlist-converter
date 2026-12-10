@@ -120,6 +120,12 @@ class MainActivity : ComponentActivity() {
     private var statisticsActivityAccountId = ""
     private var statisticsActivityServerUrl = ""
     private var statisticsActivityLoadingFor: String? = null
+    private var storageUsage: StorageUsageSnapshot? = null
+    private var storageUsageAccountId = ""
+    private var storageUsageServerUrl = ""
+    private var storageUsageError: String? = null
+    private var storageUsageLoadingFor: String? = null
+    private var storageUsageGeneration = 0
     private var statisticsActivityError: String? = null
     private var statisticsActivityGeneration = 0
     private var statisticsPeriod = "30d"
@@ -1473,6 +1479,23 @@ class MainActivity : ComponentActivity() {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
             })
         })
+        addSectionTitle(body, "Server storage", "Unique audio contributed by your imports")
+        val storage = storageUsage?.takeIf { storageUsageAccountId == accountId && storageUsageServerUrl == api.serverUrl() }
+        when {
+            offlineMode -> body.addView(emptyState("Storage usage unavailable offline", "Reconnect to view your account's server storage."))
+            storage != null -> body.addView(AndroidUi.card(this).apply {
+                addView(AndroidUi.label(this@MainActivity, StorageUsagePresentation.summary(storage), 14f, bold = true))
+                addView(AndroidUi.label(this@MainActivity, "Existing shared or identical audio does not use additional quota.", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 4.dp, 0, 0) })
+            })
+            storageUsageError != null -> {
+                body.addView(emptyState("Storage usage unavailable", storageUsageError.orEmpty()))
+                body.addView(AndroidUi.action(this, "Retry storage usage") { loadStorageUsage(force = true) })
+            }
+            else -> {
+                body.addView(emptyState("Account storage", if (storageUsageLoadingFor == accountId) "Loading your storage usage…" else "Storage usage is available while connected to your server."))
+                if (storageUsageLoadingFor != accountId) loadStorageUsage()
+            }
+        }
         addSectionTitle(body, "Intelligent shuffle", "Saved on this device")
         val settings = AndroidUi.card(this)
         listOf(
@@ -1496,6 +1519,33 @@ class MainActivity : ComponentActivity() {
         body.addView(AndroidUi.action(this, "Equalizer & audio") { openAudioSettings() }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
         })
+    }
+
+    private fun loadStorageUsage(force: Boolean = false) {
+        if (offlineMode || accountId.isBlank()) return
+        if (!force && storageUsage != null && storageUsageAccountId == accountId && storageUsageServerUrl == api.serverUrl()) return
+        if (storageUsageLoadingFor == accountId) return
+        val owner = accountId
+        val server = api.serverUrl()
+        val generation = ++storageUsageGeneration
+        storageUsageLoadingFor = owner
+        storageUsageError = null
+        if (appShellVisible && activeDestination == "account") renderDestination("account")
+        lifecycleScope.launch {
+            try {
+                val data = withContext(Dispatchers.IO) { api.loadStorageUsage() }
+                if (generation != storageUsageGeneration || owner != accountId || server != api.serverUrl()) return@launch
+                storageUsage = data
+                storageUsageAccountId = owner
+                storageUsageServerUrl = server
+                storageUsageError = null
+            } catch (error: Exception) {
+                if (generation == storageUsageGeneration && owner == accountId && server == api.serverUrl()) storageUsageError = error.message ?: "Could not load storage usage."
+            } finally {
+                if (generation == storageUsageGeneration) storageUsageLoadingFor = null
+                if (generation == storageUsageGeneration && appShellVisible && activeDestination == "account" && owner == accountId) renderDestination("account")
+            }
+        }
     }
 
     private fun renderStatistics(body: LinearLayout) {
@@ -1893,6 +1943,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun invalidateAccountDerivedData() {
+        storageUsageGeneration++
+        storageUsage = null
+        storageUsageAccountId = ""
+        storageUsageServerUrl = ""
+        storageUsageLoadingFor = null
+        storageUsageError = null
         statisticsRequestGeneration++
         statisticsLoadingFor = null
         statistics = null
@@ -2597,6 +2653,12 @@ class MainActivity : ComponentActivity() {
         val serverChanged = statisticsServerUrl.isNotBlank() && statisticsServerUrl != api.serverUrl()
         val reconnectingFromOffline = offlineMode && !offline
         if (accountChanged || serverChanged || reconnectingFromOffline) {
+            storageUsageGeneration++
+            storageUsage = null
+            storageUsageAccountId = ""
+            storageUsageServerUrl = ""
+            storageUsageLoadingFor = null
+            storageUsageError = null
             statisticsRequestGeneration++
             statisticsLoadingFor = null
             statistics = null

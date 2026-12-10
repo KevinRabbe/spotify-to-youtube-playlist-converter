@@ -125,6 +125,33 @@ class ServerApiIntegrationTest {
     }
 
     @Test
+    fun storageSummaryUsesAuthenticatedAccountFieldsAndDoesNotExposeAdminBreakdown() {
+        server.enqueue(
+            MockResponse()
+                .setHeader("Set-Cookie", "session=storage-session; Path=/; Secure; HttpOnly")
+                .setBody("{\"user_id\":\"storage-account\"}")
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """{"account":{"user_id":"storage-account","attributed_bytes":2097152,"limit_bytes":5242880,"remaining_bytes":3145728,"unlimited":false},"server":{"managed_music_bytes":999999},"accounts":[{"username":"other-user"}]}"""
+            )
+        )
+
+        assertEquals("storage-account", api.login("storage-user", "synthetic-password"))
+        val usage = api.loadStorageUsage()
+        assertEquals(2L * 1024 * 1024, usage.attributedBytes)
+        assertEquals(5L * 1024 * 1024, usage.limitBytes)
+        assertEquals(3L * 1024 * 1024, usage.remainingBytes)
+        assertEquals(false, usage.unlimited)
+
+        assertEquals("POST", server.takeRequest().method)
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/api/storage", request.path)
+        assertEquals("session=storage-session", request.getHeader("Cookie"))
+    }
+
+    @Test
     fun androidResumesATruncatedHttpsTransferAndReassemblesExactContent() {
         val audio = ByteArray(64 * 1024) { index -> (index % 251).toByte() }
         val hash = MessageDigest.getInstance("SHA-256").digest(audio).joinToString("") { "%02x".format(it) }

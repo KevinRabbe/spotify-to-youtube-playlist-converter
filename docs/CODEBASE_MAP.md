@@ -18,7 +18,7 @@ Navigation aid based on the `ui/website-shell` implementation (2026-12-10), inco
 | Android Library filtering and browse policy | `LibraryBrowserModel.kt` in the Android package | `AndroidUiTest.kt`; backend library-rule contract tests |
 | Android Global Search matching | `GlobalSearchModel.kt` in the Android package | `AndroidUiTest.kt` |
 | Android Statistics presentation policy | `StatisticsPresentationModel.kt` in the Android package | `AndroidUiTest.kt`; backend stats period contract tests |
-| Android Statistics presentation policy | `StatisticsPresentationModel.kt` in the Android package | `AndroidUiTest.kt`; backend stats period contract tests |
+| Android own-account storage summary | `StorageUsagePresentation.kt`, `MainActivity.kt`, `/api/storage` via `ServerApi.kt` | `StorageUsagePresentationTest.kt`, authenticated HTTPS test in `ServerApiIntegrationTest.kt` |
 | Android playback and session equalizer | `PlaybackService.kt`, `EqualizerPolicy.kt`, `AudioSettingsStore.kt` in the same package | `AndroidUiTest.kt`; Media3/session instrumentation; physical audio acceptance |
 | Android API, parsing and transfer requests | `ServerApi.kt`, `ResumableDownload.kt` | parser, HTTP contract and OkHttp range-resume integration tests |
 | Android credentials | `SecureStore.kt` | Keystore/device tests |

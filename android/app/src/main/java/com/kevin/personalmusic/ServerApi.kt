@@ -237,6 +237,18 @@ class ServerApi private constructor(context: Context, clientBuilder: OkHttpClien
         }
     }
 
+    fun loadStorageUsage(): StorageUsageSnapshot {
+        val response = client.newCall(Request.Builder().url(url("api/storage")).header("Accept", "application/json").build()).execute()
+        response.use {
+            if (!it.isSuccessful) throw IOException("Could not load storage usage (${it.code}).")
+            val account = JSONObject(it.body?.string().orEmpty()).optJSONObject("account")
+                ?: throw IOException("The server returned no account storage summary.")
+            val limit = if (account.isNull("limit_bytes")) null else account.optLong("limit_bytes")
+            val remaining = if (account.isNull("remaining_bytes")) null else account.optLong("remaining_bytes")
+            return StorageUsageSnapshot(account.optLong("attributed_bytes"), limit, remaining)
+        }
+    }
+
     fun loadStatisticsActivity(period: String): JSONObject {
         require(period in StatisticsPresentationModel.periods) { "Choose a supported listening period." }
         val response = client.newCall(Request.Builder().url(url("api/stats/activity?period=${Uri.encode(period)}")).header("Accept", "application/json").build()).execute()

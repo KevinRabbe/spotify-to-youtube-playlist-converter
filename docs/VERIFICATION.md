@@ -132,7 +132,7 @@ Use host JVM tests for pure Android decisions and instrumentation for SQLite/Key
 | V13 | M8 organization | Rule-engine tests for AND/OR groups, inclusion/exclusion, ordering/limits, circular dependencies, smart-playlist refresh and playlist edits. Browser checks should cover tag assignment/filtering and create/edit/play/convert flows. |
 | V14 | M9 statistics/Home | Synthetic listening histories for play/skip thresholds and trends; per-user isolation; configurable Home section/rule persistence and browser regression. |
 | V15 | Metadata/artwork regression | Generated tagged audio fixtures, artwork authorization and unreadable-input rejection. Install declared Mutagen only where package access is available; preserve the current DNS limitation otherwise. |
-| V16 | Android redesigned shell | JVM tests for shared display helpers; compile and inspect generated layouts; when an emulator image is available, automate destination navigation, sign-in/error/loading/empty states, text scaling, insets, TalkBack labels, persistent playback dock, and offline verification. Physical-device visual/audio acceptance remains a consolidated owner check. |
+| V16 | Android redesigned shell | JVM tests for shared display helpers; compile and inspect generated layouts; use the installed `Pixel_9_Pro_XL` AVD to automate destination navigation, sign-in/error/loading/empty states, text scaling, insets, TalkBack labels, persistent playback dock, and offline verification. Physical-device visual/audio acceptance remains a consolidated owner check. |
 
 ## Reproducible commands
 
@@ -421,3 +421,11 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Rendered administrator workflow | Pass | `node tests/browser_smoke.cjs` passed against a disposable server, account and generated WAV fixtures. Chrome saved a global 128 GiB limit and a 64 GiB account limit in the existing Server Settings panel, rendered managed/logical/dedup/free-space metrics, and confirmed a regular account sees its own allowance with no administrator account rows. There were 0 JavaScript exceptions and 0 horizontal overflow at desktop/mobile sizes.
 | Browser regressions | Pass | `node --test tests/test_ui_shell.js` — 41/41; `node --check tests/browser_smoke.cjs` and Python `py_compile main.py database.py` pass.
 | Accounting limits | Pass | Contributor attribution is written only on first insertion of a new exact SHA-256 blob. Existing v8 files remain unattributed unless historical evidence proves their first contributor; their bytes still count globally. Logical library bytes count distinct managed content per account; deduplication savings are logical bytes minus unique managed audio bytes, clamped to zero. Filesystem capacity/free is independently measured from the volume containing the managed music root. No live database or music directory was used.
+
+## 2026-12-11 — Android account storage summary
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Storage display policy | Pass | Two Android JVM tests verify limited and unlimited presentation using only the signed-in account's attributed bytes, quota and remaining allowance. |
+| Authenticated API integration | Pass | A TLS MockWebServer test logs in, fetches `/api/storage` with the session cookie and parses account fields while ignoring administrator-wide fields. |
+| Android build and regression | Pass | `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug` — build/APK successful, 68 JVM tests pass, and Android 17 `Pixel_9_Pro_XL` AVD instrumentation reports 17 pass, 0 failures, 3 intentional harness/process-death skips. Physical Pixel is untouched; visual acceptance remains pending. |
