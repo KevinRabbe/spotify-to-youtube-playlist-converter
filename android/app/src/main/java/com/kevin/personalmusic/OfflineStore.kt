@@ -13,7 +13,6 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.time.Instant
-import java.util.concurrent.ConcurrentHashMap
 
 data class PlaylistSyncReport(val downloaded: Int, val failures: List<String>, val deferredByWifiOnly: Boolean = false)
 
@@ -72,10 +71,11 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
         sourceId: String = track.id,
         onProgress: (Long, Long) -> Unit = { _, _ -> }
     ): File {
-        val lock = downloadLocks.computeIfAbsent(track.contentSha256.lowercase()) { Any() }
-        return synchronized(lock) {
+        val (file, obsoleteHash) = OfflineBlobLocks.withHash(track.contentSha256) {
             downloadLocked(api, accountId, track, sourceType, sourceId, onProgress)
         }
+        obsoleteHash?.let(::deleteBlobIfUnreferenced)
+        return file
     }
 
     private fun downloadLocked(
@@ -85,13 +85,13 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
         sourceType: String,
         sourceId: String,
         onProgress: (Long, Long) -> Unit
-    ): File {
+    ): Pair<File, String?> {
         if (accountId.isBlank() || !validHash(track.contentSha256) || track.byteSize <= 0) {
             throw IOException("This track does not have a verified server content manifest.")
         }
         if (sourceType !in setOf("manual", "playlist")) throw IOException("Invalid offline reference type.")
         if (sourceType == "manual" && isManuallyDownloaded(accountId, track.id)) {
-            localFile(accountId, track.id, track.contentSha256, track.byteSize)?.let { return it }
+            localFile(accountId, track.id, track.contentSha256, track.byteSize)?.let { return it to null }
         }
         val destination = blobFile(track.contentSha256)
         val part = File(blobDirectory, "${track.contentSha256}.part")
@@ -114,8 +114,8 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
             arrayOf(accountId, track.id, sourceType, sourceId), null, null, null
         ).use { if (it.moveToFirst()) it.getString(0) else null }
         val inserted = db.insertWithOnConflict("offline_track_refs", null, values, SQLiteDatabase.CONFLICT_REPLACE)
-        if (inserted != -1L && oldHash != null && oldHash != track.contentSha256) deleteBlobIfUnreferenced(db, oldHash)
-        return destination
+        val obsoleteHash = oldHash?.takeIf { inserted != -1L && it != track.contentSha256 }
+        return destination to obsoleteHash
     }
 
     fun downloadSerialized(
@@ -242,7 +242,7 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
         }
         val activeSelected = selected intersect currentPlaylistIds
         val byId = snapshot.tracks.associateBy { it.id }
-        pruneUnavailableTracks(accountId, byId.keys)
+        pruneStaleReferences(accountId, byId)
         if (activeSelected.isNotEmpty() && wifiOnly() && !isOnWifi()) return PlaylistSyncReport(0, emptyList(), deferredByWifiOnly = true)
         var downloaded = 0
         val failures = mutableListOf<String>()
@@ -324,39 +324,48 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
         try {
             remove.forEach { (trackId, hash) ->
                 db.delete("offline_track_refs", "account_id=? AND track_id=? AND source_type='playlist' AND source_id=?", arrayOf(accountId, trackId, playlistId))
-                deleteBlobIfUnreferenced(db, hash)
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        remove.map { it.second }.distinct().forEach(::deleteBlobIfUnreferenced)
     }
 
-    private fun pruneUnavailableTracks(accountId: String, availableTrackIds: Set<String>) {
+    private fun pruneStaleReferences(accountId: String, currentTracks: Map<String, Track>) {
         val db = writableDatabase
         val stale = mutableListOf<Pair<String, String>>()
-        db.query("offline_track_refs", arrayOf("track_id", "sha256"), "account_id=?", arrayOf(accountId), null, null, null).use { cursor ->
-            while (cursor.moveToNext()) if (cursor.getString(0) !in availableTrackIds) stale += cursor.getString(0) to cursor.getString(1)
+        db.query("offline_track_refs", arrayOf("track_id", "sha256", "byte_size"), "account_id=?", arrayOf(accountId), null, null, null).use { cursor ->
+            while (cursor.moveToNext()) {
+                val trackId = cursor.getString(0)
+                val current = currentTracks[trackId]?.let { OfflineContentIdentity(it.contentSha256, it.byteSize) }
+                if (!OfflineReferencePolicy.matchesCurrentContent(cursor.getString(1), cursor.getLong(2), current)) {
+                    stale += trackId to cursor.getString(1)
+                }
+            }
         }
         if (stale.isEmpty()) return
         db.beginTransaction()
         try {
             stale.forEach { (trackId, hash) ->
                 db.delete("offline_track_refs", "account_id=? AND track_id=?", arrayOf(accountId, trackId))
-                deleteBlobIfUnreferenced(db, hash)
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        stale.map { it.second }.distinct().forEach(::deleteBlobIfUnreferenced)
     }
 
     private fun removeReference(accountId: String, trackId: String, sourceType: String, sourceId: String) {
         val db = writableDatabase
         val hash = db.query("offline_track_refs", arrayOf("sha256"), "account_id=? AND track_id=? AND source_type=? AND source_id=?", arrayOf(accountId, trackId, sourceType, sourceId), null, null, null).use { if (it.moveToFirst()) it.getString(0) else null } ?: return
         db.delete("offline_track_refs", "account_id=? AND track_id=? AND source_type=? AND source_id=?", arrayOf(accountId, trackId, sourceType, sourceId))
-        deleteBlobIfUnreferenced(db, hash)
+        deleteBlobIfUnreferenced(hash)
     }
 
-    private fun deleteBlobIfUnreferenced(db: SQLiteDatabase, hash: String) {
-        val count = db.rawQuery("SELECT COUNT(*) FROM offline_track_refs WHERE sha256=?", arrayOf(hash)).use { if (it.moveToFirst()) it.getInt(0) else 0 }
-        if (count == 0) blobFile(hash).delete()
+    private fun deleteBlobIfUnreferenced(hash: String) {
+        OfflineBlobLocks.withHash(hash) {
+            val db = writableDatabase
+            val count = db.rawQuery("SELECT COUNT(*) FROM offline_track_refs WHERE sha256=?", arrayOf(hash)).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+            if (count == 0) blobFile(hash).delete()
+        }
     }
 
     private fun blobFile(hash: String) = File(blobDirectory, hash)
@@ -364,7 +373,4 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    companion object {
-        private val downloadLocks = ConcurrentHashMap<String, Any>()
-    }
 }
