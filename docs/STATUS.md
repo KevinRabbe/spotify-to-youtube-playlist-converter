@@ -284,4 +284,5 @@ Updated: 2026-12-10
 - The four options are saved per account in the browser profile. They default to artist spacing only and remain opt-in for preference-based weighting.
 - The shared browser algorithm uses feasibility look-ahead so a locally valid pick does not strand identical-artist tracks at the end when a full no-adjacent ordering exists.
 - Verification: 40/40 DOM and rule tests pass; the isolated rendered Chrome smoke validates option rendering/persistence and artist spacing. Browser syntax and `git diff --check` pass. Android source and the Pixel were not touched.
+- The rendered Chrome smoke now also streams synthetic PCM WAV tracks through the real FastAPI route, presses Next and verifies the second stream is ready and playing. This adds browser online-transition coverage; it does not establish Android background/lock-screen behavior.
 - M7 remains partial: gapless transition behavior, configurable crossfade, equalizer, and volume normalization are not yet implemented and signal-verified.

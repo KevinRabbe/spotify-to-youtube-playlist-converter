@@ -57,7 +57,7 @@ async function requireStatus(response, expected, description) {
 }
 
 function wavFixture(seed) {
-    const samples = 4096;
+    const samples = 24000;
     const data = Buffer.alloc(samples * 2);
     for (let index = 0; index < samples; index++) data.writeInt16LE(((index * 37 + seed * 101) % 12000) - 6000, index * 2);
     const header = Buffer.alloc(44);
@@ -162,7 +162,7 @@ async function main() {
         await requireStatus(smart, 201, "smart playlist setup");
         const smartInfo = await smart.json();
 
-        browser = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-extensions", "--no-first-run", "--no-default-browser-check",
+        browser = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-extensions", "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check",
             "--remote-allow-origins=*", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "about:blank"], { stdio: "ignore" });
         browser.once("error", error => { throw error; });
         const activeFile = path.join(chromeProfile, "DevToolsActivePort");
@@ -221,6 +221,13 @@ async function main() {
         assert.equal(library.title, "Library");
         assert.equal(library.rows, 12, "Library table should render all imported tracks");
         assert.ok(library.overflow <= 1, `Library page overflows horizontally: ${JSON.stringify(library)}`);
+        await cdp.evaluate("document.querySelector('#library_play_all').click()");
+        await waitFor("real streamed playback", async () => await cdp.evaluate("!document.querySelector('#audio').paused && document.querySelector('#audio').readyState>=2 && document.querySelector('#audio').currentTime>0.1"));
+        const firstPlayingTitle = await cdp.evaluate("document.querySelector('#np_title').textContent.trim()");
+        await cdp.evaluate("document.querySelector('#btn_next').click()");
+        await waitFor("online Next playback transition", async () => await cdp.evaluate(`!document.querySelector('#audio').paused && document.querySelector('#np_title').textContent.trim()!==${JSON.stringify(firstPlayingTitle)} && document.querySelector('#audio').readyState>=2`));
+        const playbackTransition = await cdp.evaluate("({title:document.querySelector('#np_title').textContent.trim(),paused:document.querySelector('#audio').paused,readyState:document.querySelector('#audio').readyState})");
+        await cdp.evaluate("document.querySelector('#btn_stop').click()");
         await cdp.evaluate("(()=>{window.prompt=()=> 'Smoke destination';document.querySelector('#btn_new_collection').click()})()");
         await waitFor("new collection destination", async () => await cdp.evaluate("document.querySelectorAll('#import_destination option').length===2 && [...document.querySelectorAll('#import_destination option')].some(option=>option.textContent==='Smoke destination')"));
         const destinationCollectionId = await cdp.evaluate("document.querySelector('#import_destination').value");
@@ -448,7 +455,7 @@ async function main() {
         assert.ok(mobile.width <= mobile.viewport + 1, `mobile page overflows horizontally: ${JSON.stringify(mobile)}`);
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, playbackTransition, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}
