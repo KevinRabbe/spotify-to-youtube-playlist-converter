@@ -30,6 +30,9 @@ class BrowserTemplateTests(unittest.TestCase):
             'builder_rule_field',
             'builder_playlist_value',
             'state.builderRule = { field, operator, value }',
+            'data-home-rule',
+            'home_collections',
+            'state.editingHomeSectionId = homeSectionId',
         ):
             with self.subTest(expected=expected):
                 self.assertIn(expected, html)

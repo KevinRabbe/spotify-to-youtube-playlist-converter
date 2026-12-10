@@ -29,7 +29,43 @@ HOME_SECTION_IDS = (
     "recently_played", "favorites", "recently_added", "frequently_played",
     "forgotten_favorites", "unplayed_tracks", "manual_playlists", "smart_playlists",
 )
+HOME_RULE_SECTION_IDS = (
+    "recently_played", "favorites", "recently_added", "frequently_played",
+    "forgotten_favorites", "unplayed_tracks",
+)
 API_CONTRACT_VERSION = "2026-12-09.v1"
+
+
+def _default_home_rules() -> dict[str, dict]:
+    forgotten_cutoff = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 90 * 86400))
+    return {
+        "recently_played": {"logic": "and", "rules": [{"field": "last_played_at", "operator": "neq", "value": ""}], "sort": {"field": "last_played_at", "direction": "desc"}, "limit": 8},
+        "favorites": {"logic": "and", "rules": [{"field": "favorite", "operator": "eq", "value": True}], "sort": {"field": "added_at", "direction": "desc"}, "limit": 8},
+        "recently_added": {"logic": "and", "rules": [{"field": "added_at", "operator": "neq", "value": ""}], "sort": {"field": "added_at", "direction": "desc"}, "limit": 8},
+        "frequently_played": {"logic": "and", "rules": [{"field": "play_count", "operator": "gt", "value": 0}], "sort": {"field": "play_count", "direction": "desc"}, "limit": 8},
+        "forgotten_favorites": {"logic": "and", "rules": [
+            {"field": "favorite", "operator": "eq", "value": True},
+            {"logic": "or", "rules": [
+                {"field": "last_played_at", "operator": "eq", "value": ""},
+                {"field": "last_played_at", "operator": "lt", "value": forgotten_cutoff},
+            ]},
+        ], "sort": {"field": "last_played_at", "direction": "asc"}, "limit": 8},
+        "unplayed_tracks": {"logic": "and", "rules": [{"field": "play_count", "operator": "eq", "value": 0}], "sort": {"field": "added_at", "direction": "desc"}, "limit": 8},
+    }
+
+
+def _effective_home_rules(preferences: dict) -> dict[str, dict]:
+    rules = _default_home_rules()
+    saved = preferences.get("home_rules") if isinstance(preferences, dict) else None
+    if isinstance(saved, dict):
+        for section_id, rule_set in saved.items():
+            if section_id not in HOME_RULE_SECTION_IDS or not isinstance(rule_set, dict):
+                continue
+            try:
+                rules[section_id] = validate_rules(rule_set)
+            except RuleValidationError:
+                continue
+    return rules
 
 
 def _build_app() -> _FastAPI:
@@ -1465,7 +1501,7 @@ def api_get_preferences(request: Request):
     if not isinstance(sections, list):
         sections = list(HOME_SECTION_IDS)
     sections = [section for section in sections if section in HOME_SECTION_IDS]
-    return JSONResponse({"home_sections": sections})
+    return JSONResponse({"home_sections": sections, "home_rules": _effective_home_rules(preferences)})
 
 
 @app.put("/api/preferences")
@@ -1481,9 +1517,22 @@ def api_set_preferences(request: Request, payload: dict = Body(...)):
     lib = CatalogService.load_user_library(user_id)
     preferences = lib.get("preferences") if isinstance(lib.get("preferences"), dict) else {}
     preferences["home_sections"] = sections
+    requested_rules = (payload or {}).get("home_rules")
+    if requested_rules is not None:
+        if not isinstance(requested_rules, dict) or len(requested_rules) > len(HOME_RULE_SECTION_IDS):
+            _raise_bad_request(request, "invalid_home_rules", "Home collection rules must be an object with supported section IDs.")
+        merged_rules = _effective_home_rules(preferences)
+        for section_id, rule_set in requested_rules.items():
+            if section_id not in HOME_RULE_SECTION_IDS:
+                _raise_bad_request(request, "invalid_home_rules", "One or more Home collection IDs are unsupported.")
+            try:
+                merged_rules[section_id] = validate_rules(rule_set)
+            except RuleValidationError as exc:
+                _raise_bad_request(request, "invalid_home_rules", str(exc))
+        preferences["home_rules"] = merged_rules
     lib["preferences"] = preferences
     CatalogService.save_user_library(lib, user_id)
-    return JSONResponse({"home_sections": sections})
+    return JSONResponse({"home_sections": sections, "home_rules": _effective_home_rules(preferences)})
 
 
 @app.post("/api/library/query")
@@ -1961,6 +2010,12 @@ def api_stats(request: Request):
     forgotten_favorites = sorted((row for row in track_rows if row["favorite"] and (not row["last_played_at"] or row["last_played_at"] < time.strftime("%Y-%m-%d", time.gmtime(time.time() - 90 * 86400)))), key=lambda row: row["last_played_at"])[:20]
     unplayed = [row for row in track_rows if row["play_count"] == 0][:20]
     listening = database.listening_summary(_database_path(), user_id)
+    home_rules = _effective_home_rules(lib.get("preferences") if isinstance(lib.get("preferences"), dict) else {})
+    home_rows = _library_rule_rows(lib)
+    home_collections = {
+        section_id: evaluate_library_rules(home_rows, home_rules[section_id])
+        for section_id in HOME_RULE_SECTION_IDS
+    }
 
     return JSONResponse({
         "total_songs": total_songs,
@@ -1970,6 +2025,7 @@ def api_stats(request: Request):
         "top_songs": top_songs,
         "top_artists": top_artists,
         **listening,
+        "home_collections": home_collections,
         "recently_played": recent,
         "frequently_played": frequent,
         "rarely_played": rarely_played,

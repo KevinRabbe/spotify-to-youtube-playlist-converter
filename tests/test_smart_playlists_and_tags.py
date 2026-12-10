@@ -209,27 +209,42 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
 
     def test_home_preferences_persist_and_are_account_private(self):
         sections = ["favorites", "smart_playlists"]
-        saved = self.client.put("/api/preferences", json={"home_sections": sections})
+        preset = {"logic": "and", "rules": [{"field": "artist", "operator": "eq", "value": "Birch"}], "sort": {"field": "title", "direction": "asc"}, "limit": 4}
+        defaults = self.client.get("/api/preferences").json()["home_rules"]
+        self.assertIn("forgotten_favorites", defaults)
+        saved = self.client.put("/api/preferences", json={"home_sections": sections, "home_rules": {"favorites": preset}})
         self.assertEqual(saved.status_code, 200, saved.text)
         self.assertEqual(self.client.get("/api/preferences").json()["home_sections"], sections)
+        self.assertEqual(self.client.get("/api/preferences").json()["home_rules"]["favorites"], preset)
+        self.assertEqual([row["video_id"] for row in self.client.get("/api/stats").json()["home_collections"]["favorites"]], ["track02"])
         state = database.load_state(main._database_path())
         self.assertEqual(state["users"][main.DEFAULT_USER_ID]["preferences"]["home_sections"], sections)
+        self.assertEqual(state["users"][main.DEFAULT_USER_ID]["preferences"]["home_rules"]["favorites"], preset)
         with database.connection(main._database_path()) as conn:
             projection = conn.execute("SELECT preferences_json FROM user_preferences WHERE user_id=?", (main.DEFAULT_USER_ID,)).fetchone()
-        self.assertEqual(json.loads(projection["preferences_json"])["home_sections"], sections)
+        projected = json.loads(projection["preferences_json"])
+        self.assertEqual(projected["home_sections"], sections)
+        self.assertEqual(projected["home_rules"]["favorites"], preset)
 
         created = self.client.post("/api/users", json={"username": "guest", "password": "guest-password-123", "role": "user"})
         self.assertEqual(created.status_code, 201, created.text)
         self.client.post("/auth/logout")
         guest = AuthenticatedTestClient(main.app)
         self.assertEqual(guest.post("/auth/login", json={"username": "guest", "password": "guest-password-123"}).status_code, 200)
-        self.assertEqual(guest.get("/api/preferences").json()["home_sections"], list(main.HOME_SECTION_IDS))
+        guest_preferences = guest.get("/api/preferences").json()
+        self.assertEqual(guest_preferences["home_sections"], list(main.HOME_SECTION_IDS))
+        self.assertNotEqual(guest_preferences["home_rules"]["favorites"], preset)
+        self.assertEqual(guest.get("/api/stats").json()["home_collections"]["favorites"], [])
 
     def test_home_preferences_reject_unknown_and_duplicate_sections(self):
         unknown = self.client.put("/api/preferences", json={"home_sections": ["not-a-section"]})
         self.assertEqual(unknown.status_code, 400)
         duplicate = self.client.put("/api/preferences", json={"home_sections": ["favorites", "favorites"]})
         self.assertEqual(duplicate.status_code, 400)
+        unknown_rule = self.client.put("/api/preferences", json={"home_sections": ["favorites"], "home_rules": {"unknown": {"logic": "and", "rules": []}}})
+        self.assertEqual(unknown_rule.status_code, 400)
+        invalid_rule = self.client.put("/api/preferences", json={"home_sections": ["favorites"], "home_rules": {"favorites": {"logic": "and", "rules": [{"field": "unknown", "operator": "eq", "value": "x"}]}}})
+        self.assertEqual(invalid_rule.status_code, 400)
 
 
 if __name__ == "__main__":

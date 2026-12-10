@@ -515,6 +515,8 @@
             playlists: [],
             smartPlaylists: [],
             homeSections: HOME_SECTIONS.map(([id]) => id),
+            homeRules: {},
+            editingHomeSectionId: null,
             songs: [],
             stats: null,
             selectedPlaylist: null, // { type, id }
@@ -1069,7 +1071,9 @@
             state.library = await apiGet("/api/library");
             state.playlists = await apiGet("/api/playlists");
             state.smartPlaylists = await apiGet("/api/smart-playlists");
-            state.homeSections = (await apiGet("/api/preferences")).home_sections || HOME_SECTIONS.map(([id]) => id);
+            const preferences = await apiGet("/api/preferences");
+            state.homeSections = preferences.home_sections || HOME_SECTIONS.map(([id]) => id);
+            state.homeRules = preferences.home_rules || {};
             state.stats = await apiGet("/api/stats");
             // Songs list comes from library so we can show title overrides consistently.
             state.songs = Object.entries(state.library.songs || {}).map(([video_id, s]) => ({
@@ -1163,22 +1167,19 @@
             const context = state.library?.context || {};
             setText($("#home_greeting"), `Welcome, ${context.username || "music fan"}`);
             $$("[data-home-section]").forEach(section => { section.hidden = !state.homeSections.includes(section.dataset.homeSection); });
-            const entries = Object.entries(state.library?.songs || {}).map(([id, song]) => ({ id, song: song || {} }));
-            const recent = entries.filter(row => row.song.last_played_at).sort((a, b) => String(b.song.last_played_at).localeCompare(String(a.song.last_played_at))).slice(0, 8);
-            const favorites = entries.filter(row => row.song.favorite).sort((a, b) => String(b.song.added_at || "").localeCompare(String(a.song.added_at || ""))).slice(0, 8);
-            const added = entries.filter(row => row.song.added_at).sort((a, b) => String(b.song.added_at).localeCompare(String(a.song.added_at))).slice(0, 8);
-            const fromStats = rows => (rows || []).map(row => ({ id: row.video_id, song: state.library.songs[row.video_id] || {} }));
+            const collections = state.stats?.home_collections || {};
+            const fromRules = rows => (rows || []).map(row => ({ id: row.video_id, song: state.library.songs[row.video_id] || {} }));
             const renderRows = (rows, emptyText) => rows.map(({id, song}) => `
                 <button class="home-track" type="button" data-home-track="${escapeHtml(id)}">
                     <span><strong>${escapeHtml(song.title_override || song.title || id)}</strong><small>${escapeHtml(song.artist || "")}</small></span><span class="home-play">Play</span>
                 </button>
             `).join("") || `<div class="empty">${emptyText}</div>`;
-            $("#home_recent").innerHTML = renderRows(recent, "Your recently played tracks will appear here.");
-            $("#home_favorites").innerHTML = renderRows(favorites, "Favorite a track to keep it close.");
-            $("#home_added").innerHTML = renderRows(added, "Newly imported music will show up here.");
-            $("#home_frequent").innerHTML = renderRows(fromStats(state.stats?.frequently_played), "Play tracks to build your frequent list.");
-            $("#home_forgotten").innerHTML = renderRows(fromStats(state.stats?.forgotten_favorites), "Favorites return here after some time away.");
-            $("#home_unplayed").innerHTML = renderRows(fromStats(state.stats?.unplayed_tracks), "Every track has been played.");
+            $("#home_recent").innerHTML = renderRows(fromRules(collections.recently_played), "Your recently played tracks will appear here.");
+            $("#home_favorites").innerHTML = renderRows(fromRules(collections.favorites), "Favorite a track to keep it close.");
+            $("#home_added").innerHTML = renderRows(fromRules(collections.recently_added), "Newly imported music will show up here.");
+            $("#home_frequent").innerHTML = renderRows(fromRules(collections.frequently_played), "Play tracks to build your frequent list.");
+            $("#home_forgotten").innerHTML = renderRows(fromRules(collections.forgotten_favorites), "Favorites return here after some time away.");
+            $("#home_unplayed").innerHTML = renderRows(fromRules(collections.unplayed_tracks), "Every track has been played.");
             const playlists = state.playlists || [];
             $("#home_playlists").innerHTML = playlists.slice(0, 8).map(playlist => `
                 <button class="home-track" type="button" data-home-playlist="${escapeHtml(playlist.id)}" data-home-playlist-type="${escapeHtml(playlist.type)}">
@@ -1196,7 +1197,7 @@
         function openHomePreferences() {
             const selected = new Set(state.homeSections);
             $("#home_section_options").innerHTML = HOME_SECTIONS.map(([id, label]) => `
-                <label class="home-section-option"><input type="checkbox" value="${id}" ${selected.has(id) ? "checked" : ""}><span>${escapeHtml(label)}</span></label>
+                <div class="home-section-option"><input type="checkbox" value="${id}" ${selected.has(id) ? "checked" : ""}><span>${escapeHtml(label)}</span>${state.homeRules[id] ? `<button class="btn btn-secondary btn-sm" type="button" data-home-rule="${id}">Edit rules</button>` : ""}</div>
             `).join("");
             $("#home_preferences_backdrop").hidden = false;
             $("#home_preferences_modal").hidden = false;
@@ -1209,8 +1210,9 @@
 
         async function saveHomePreferences() {
             const sections = Array.from($("#home_section_options").querySelectorAll("input:checked"), input => input.value);
-            const result = await apiSend("/api/preferences", "PUT", { home_sections: sections });
+            const result = await apiSend("/api/preferences", "PUT", { home_sections: sections, home_rules: state.homeRules });
             state.homeSections = result.home_sections;
+            state.homeRules = result.home_rules || state.homeRules;
             closeHomePreferences();
             if (state.view === "home") renderHome();
             toast("Home layout saved for your account");
@@ -1780,11 +1782,14 @@
             return element;
         }
 
-        function openSmartPlaylistEditor(playlist) {
+        function openSmartPlaylistEditor(playlist, homeSectionId = null) {
+            state.editingHomeSectionId = homeSectionId;
             state.editingSmartPlaylistId = playlist?.id || null;
-            $("#smart_modal_title").textContent = playlist ? "Edit smart playlist" : "New smart playlist";
-            $("#smart_modal_save").textContent = playlist ? "Save changes" : "Create smart playlist";
-            $("#smart_name").value = playlist?.name || "";
+            const homeLabel = HOME_SECTIONS.find(([id]) => id === homeSectionId)?.[1];
+            $("#smart_modal_title").textContent = homeSectionId ? `Edit ${homeLabel} rules` : playlist ? "Edit smart playlist" : "New smart playlist";
+            $("#smart_modal_save").textContent = homeSectionId ? "Save Home rules" : playlist ? "Save changes" : "Create smart playlist";
+            $("#smart_name").value = homeSectionId ? homeLabel : playlist?.name || "";
+            $("#smart_name").disabled = !!homeSectionId;
             $("#smart_sort").value = playlist?.rules?.sort?.field || "";
             $("#smart_direction").value = playlist?.rules?.sort?.direction || "asc";
             $("#smart_limit").value = String(playlist?.rules?.limit || 500);
@@ -1793,12 +1798,14 @@
             if (!rules.rules.length) addSmartRuleRow($("#smart_rules .smart-rule-children"));
             $("#smart_modal_backdrop").hidden = false;
             $("#smart_modal").hidden = false;
-            $("#smart_name").focus();
+            if (!homeSectionId) $("#smart_name").focus();
         }
 
         function closeSmartPlaylistEditor() {
             $("#smart_modal_backdrop").hidden = true;
             $("#smart_modal").hidden = true;
+            $("#smart_name").disabled = false;
+            state.editingHomeSectionId = null;
         }
 
         async function saveSmartPlaylist() {
@@ -1824,11 +1831,23 @@
                 if (!rules.length) throw new Error("Each rule group needs at least one condition or subgroup.");
                 return { logic: group.querySelector(".smart-rule-logic").value, rules };
             }
-            if (!name) throw new Error("Give the smart playlist a name.");
+            const homeSectionId = state.editingHomeSectionId;
+            if (!homeSectionId && !name) throw new Error("Give the smart playlist a name.");
             const sortField = $("#smart_sort").value;
             const ruleSet = { ...readRuleGroup($("#smart_rules .smart-rule-group")), limit: Number($("#smart_limit").value) || 500 };
             if (sortField) ruleSet.sort = { field: sortField, direction: $("#smart_direction").value };
             const id = state.editingSmartPlaylistId;
+            if (homeSectionId) {
+                const result = await apiSend("/api/preferences", "PUT", {
+                    home_sections: state.homeSections,
+                    home_rules: { [homeSectionId]: ruleSet },
+                });
+                state.homeRules = result.home_rules || state.homeRules;
+                closeSmartPlaylistEditor();
+                await refresh();
+                toast("Home collection rules saved");
+                return;
+            }
             if (id) await apiSend(`/api/smart-playlists/${encodeURIComponent(id)}`, "PATCH", { name, rules: ruleSet });
             else await apiSend("/api/smart-playlists", "POST", { name, rules: ruleSet });
             closeSmartPlaylistEditor();
@@ -2587,6 +2606,13 @@
         $("#smart_modal_cancel").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_backdrop").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_save").addEventListener("click", () => saveSmartPlaylist().catch(err => toast(err.message || err)));
+        $("#home_section_options").addEventListener("click", event => {
+            const button = event.target.closest("[data-home-rule]");
+            if (!button) return;
+            const sectionId = button.dataset.homeRule;
+            const section = HOME_SECTIONS.find(([id]) => id === sectionId);
+            openSmartPlaylistEditor({ name: section?.[1], rules: state.homeRules[sectionId] }, sectionId);
+        });
         $("#btn_build_playlist").addEventListener("click", () => openPlaylistBuilder().catch(err => toast(err.message || err)));
         $("#playlist_builder_close").addEventListener("click", closePlaylistBuilder);
         $("#playlist_builder_done").addEventListener("click", closePlaylistBuilder);
