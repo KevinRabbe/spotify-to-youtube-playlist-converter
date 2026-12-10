@@ -6,7 +6,18 @@ import androidx.test.uiautomator.textAsString
 import androidx.test.uiautomator.uiAutomator
 import androidx.test.uiautomator.watcher.PermissionDialog
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import android.content.ComponentName
 import android.content.Intent
+import android.content.ContentValues
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -26,6 +37,74 @@ class MainActivityUiTest {
         onElement { textAsString() == "Open downloaded music offline" }.click()
         onElement { textAsString() == "No saved account is available for offline music." }
         onElement { textAsString() == "Connect and sign in" }
+    }
+
+    @Test
+    fun offlineEntryShowsOnlyAHashVerifiedSyntheticLocalTrack() = uiAutomator {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        clearQaAppState(context)
+        device.pressHome()
+        watchFor(PermissionDialog) { clickAllow() }
+
+        val account = "offline-ui-fixture"
+        val audio = syntheticWav()
+        val hash = MessageDigest.getInstance("SHA-256").digest(audio).joinToString("") { "%02x".format(it) }
+        val track = Track("offline-fixture-track", "Offline fixture track", "Synthetic artist", "Test album", 2, "", hash, audio.size.toLong(), false)
+        context.getSharedPreferences("device_state", android.content.Context.MODE_PRIVATE).edit().putString("account_id", account).commit()
+        val store = OfflineStore(context)
+        store.saveSnapshot(account, LibrarySnapshot(account, listOf(track), emptyList()))
+        File(context.filesDir, "offline-audio").apply { mkdirs() }.resolve(hash).writeBytes(audio)
+        val reference = ContentValues().apply {
+            put("account_id", account); put("track_id", track.id); put("sha256", hash); put("byte_size", audio.size.toLong())
+            put("source_type", "manual"); put("source_id", track.id)
+        }
+        check(store.writableDatabase.insert("offline_track_refs", null, reference) != -1L)
+        store.close()
+
+        startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        onElement { textAsString() == "Connect to your music server" }
+        onElement { textAsString() == "Open downloaded music offline" }.click()
+        onElement { textAsString() == "Device storage" }
+        onElement { textAsString() == "Downloaded tracks" }
+        onElement { contentDescription == "Play Offline fixture track by Synthetic artist" }
+            .click()
+        onElement { textAsString() == "Playing from Downloaded music" }
+
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val controllerFuture = MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java))).buildAsync()
+        val controller = controllerFuture.get(10, TimeUnit.SECONDS)
+        try {
+            var playingLocalFixture = false
+            val deadline = android.os.SystemClock.elapsedRealtime() + 10_000
+            while (!playingLocalFixture && android.os.SystemClock.elapsedRealtime() < deadline) {
+                instrumentation.runOnMainSync {
+                    val item = controller.currentMediaItem
+                    playingLocalFixture = controller.playbackState == Player.STATE_READY && controller.isPlaying &&
+                        item?.mediaId == track.id && item.localConfiguration?.uri?.scheme == "file"
+                }
+                if (!playingLocalFixture) android.os.SystemClock.sleep(50)
+            }
+            assertTrue("Offline track should reach Media3 READY from its verified local file", playingLocalFixture)
+        } finally {
+            instrumentation.runOnMainSync {
+                runCatching { controller.pause(); controller.clearMediaItems() }
+                MediaController.releaseFuture(controllerFuture)
+            }
+            context.stopService(Intent(context, PlaybackService::class.java))
+        }
+    }
+
+    private fun syntheticWav(): ByteArray {
+        val rate = 16_000
+        val samples = rate * 2
+        val dataBytes = samples * 2
+        val buffer = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put("RIFF".toByteArray(Charsets.US_ASCII)); buffer.putInt(36 + dataBytes)
+        buffer.put("WAVEfmt ".toByteArray(Charsets.US_ASCII)); buffer.putInt(16); buffer.putShort(1); buffer.putShort(1)
+        buffer.putInt(rate); buffer.putInt(rate * 2); buffer.putShort(2); buffer.putShort(16)
+        buffer.put("data".toByteArray(Charsets.US_ASCII)); buffer.putInt(dataBytes)
+        repeat(samples) { index -> buffer.putShort((kotlin.math.sin(2.0 * Math.PI * 440 * index / rate) * Short.MAX_VALUE * 0.15).toInt().toShort()) }
+        return buffer.array()
     }
 
 }
