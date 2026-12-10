@@ -7,6 +7,10 @@ internal object HomeSectionSelection {
         "forgotten_favorites", "frequently_played", "rarely_played", "unplayed_tracks", "smart_playlists",
     )
     val offlineDefaults = ids.filterNot { it == "smart_playlists" }
+    val ruleIds = listOf(
+        "recently_played", "favorites", "recently_added", "frequently_played",
+        "forgotten_favorites", "rarely_played", "unplayed_tracks",
+    )
 
     fun normalize(sections: List<String>): List<String> = sections.filter { it in ids }.distinct()
 

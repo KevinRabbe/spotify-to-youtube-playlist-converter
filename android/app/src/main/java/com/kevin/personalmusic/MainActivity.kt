@@ -127,10 +127,14 @@ class MainActivity : ComponentActivity() {
     private var homeLoadingFor: String? = null
     private var homeError: String? = null
     private var homeRequestGeneration = 0
+    private var homeSaving = false
     private var homeSmartPlaylists = emptyList<SmartPlaylistSummary>()
+    private var homeRules = emptyMap<String, String>()
+    private var homeDefaultRules = emptyMap<String, String>()
     private var homeCollectionTitle = ""
     private var homeCollectionTracks = emptyList<Track>()
     private val pendingHomeSections = mutableListOf<String>()
+    private val pendingHomeRuleChanges = HomeRuleDraft()
     private val uiHandler = Handler(Looper.getMainLooper())
     private val playbackTicker = object : Runnable {
         override fun run() {
@@ -578,17 +582,24 @@ class MainActivity : ComponentActivity() {
             if (homeLoadingFor != accountId && homeError == null) loadHomeData()
             return
         }
-        body.addView(AndroidUi.label(this, "Choose sections and change their order. Changes apply to this account.", 13f, AndroidUi.SECONDARY_TEXT))
-        body.addView(AndroidUi.action(this, "Save Home layout", primary = true) { saveHomeLayout() }.apply {
+        body.addView(AndroidUi.label(this, "Choose sections, change their order and configure automatic collection rules. Changes apply to this account when saved.", 13f, AndroidUi.SECONDARY_TEXT))
+        body.addView(AndroidUi.action(this, if (homeSaving) "Saving Home…" else "Save Home layout", primary = true) { saveHomeLayout() }.apply {
+            isEnabled = !homeSaving
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10.dp }
         })
-        body.addView(AndroidUi.action(this, "Cancel") { showDestination("home") })
+        body.addView(AndroidUi.action(this, "Cancel") {
+            if (homeSaving) return@action
+            pendingHomeSections.clear()
+            pendingHomeSections.addAll(homeSections)
+            pendingHomeRuleChanges.clear()
+            showDestination("home")
+        }.apply { isEnabled = !homeSaving })
         val all = HomeSectionSelection.ids
         (pendingHomeSections.toList() + all.filterNot { it in pendingHomeSections }).forEach { id ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             val enabled = id in pendingHomeSections
             row.addView(CheckBox(this).apply {
-                text = homeSectionTitle(id); setTextColor(AndroidUi.PRIMARY_TEXT); isChecked = enabled
+                text = homeSectionTitle(id); setTextColor(AndroidUi.PRIMARY_TEXT); isChecked = enabled; isEnabled = !homeSaving
                 setOnCheckedChangeListener { _, checked ->
                     val updated = HomeSectionSelection.toggle(pendingHomeSections, id, checked)
                     pendingHomeSections.clear()
@@ -598,13 +609,56 @@ class MainActivity : ComponentActivity() {
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val index = pendingHomeSections.indexOf(id)
             if (enabled) {
-                row.addView(AndroidUi.action(this, "Up") { moveHomeSection(id, -1) }.apply { isEnabled = index > 0 })
-                row.addView(AndroidUi.action(this, "Down") { moveHomeSection(id, 1) }.apply { isEnabled = index < pendingHomeSections.lastIndex; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 5.dp } })
+                row.addView(AndroidUi.action(this, "Up") { moveHomeSection(id, -1) }.apply { isEnabled = !homeSaving && index > 0 })
+                row.addView(AndroidUi.action(this, "Down") { moveHomeSection(id, 1) }.apply { isEnabled = !homeSaving && index < pendingHomeSections.lastIndex; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 5.dp } })
             }
             body.addView(row)
+            if (id in HomeSectionSelection.ruleIds) {
+                val rules = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                val state = when {
+                    pendingHomeRuleChanges.isRestore(id) -> "Rules · server preset"
+                    pendingHomeRuleChanges.hasChange(id) -> "Rules · edited"
+                    homeRules[id] != homeDefaultRules[id] -> "Rules · customized"
+                    else -> "Rules · preset"
+                }
+                rules.addView(AndroidUi.action(this, state) { editHomeSectionRules(id) }.apply { isEnabled = !homeSaving }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                rules.addView(AndroidUi.action(this, "Use preset") {
+                    pendingHomeRuleChanges.restorePreset(id)
+                    renderDestination("customize_home")
+                }.apply {
+                    isEnabled = !homeSaving && !pendingHomeRuleChanges.isRestore(id) && (pendingHomeRuleChanges.hasChange(id) || homeRules[id] != homeDefaultRules[id])
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 6.dp }
+                })
+                body.addView(rules)
+            }
             body.addView(AndroidUi.divider(this))
         }
     }
+
+    private fun editHomeSectionRules(sectionId: String) {
+        val current = pendingHomeRuleChanges.rulesForEditing(sectionId, homeRules, homeDefaultRules)
+        if (current == null) {
+            appStatusMessage = "The server did not provide rules for ${homeSectionTitle(sectionId)}."
+            status.text = appStatusMessage
+            return
+        }
+        NativeSmartRuleEditorDialog(
+            this,
+            playlists,
+            "",
+            JSONObject(current),
+            titleOverride = "Configure ${homeSectionTitle(sectionId)}",
+            requireName = false,
+        ) { _, editedRules ->
+            pendingHomeRuleChanges.edit(sectionId, editedRules.toString())
+            renderDestination("customize_home")
+        }.show()
+    }
+
+    private fun homeRuleMap(value: JSONObject?): Map<String, String> = value?.keys()?.asSequence()
+        ?.mapNotNull { id -> value.optJSONObject(id)?.let { id to it.toString() } }
+        ?.toMap()
+        ?: emptyMap()
 
     private fun moveHomeSection(id: String, delta: Int) {
         val reordered = HomeSectionSelection.move(pendingHomeSections, id, delta)
@@ -636,9 +690,12 @@ class MainActivity : ComponentActivity() {
                 homeSmartPlaylists = smart
                 val stored = preferences.optJSONArray("home_sections") ?: org.json.JSONArray()
                 homeSections = HomeSectionSelection.normalize(List(stored.length()) { stored.optString(it) }).toMutableList()
+                homeRules = homeRuleMap(preferences.optJSONObject("home_rules"))
+                homeDefaultRules = homeRuleMap(preferences.optJSONObject("home_default_rules"))
                 homePreferencesAccountId = owner
                 pendingHomeSections.clear()
                 pendingHomeSections.addAll(homeSections)
+                pendingHomeRuleChanges.clear()
                 homeError = null
             } catch (error: Exception) {
                 if (generation == homeRequestGeneration && owner == accountId) homeError = error.message ?: "Could not load your Home collections."
@@ -650,27 +707,37 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveHomeLayout() {
-        if (offlineMode || accountId.isBlank()) return
+        if (offlineMode || accountId.isBlank() || homeSaving) return
         val owner = accountId
         val server = api.serverUrl()
         val requested = pendingHomeSections.toList()
+        val requestedRuleChanges = pendingHomeRuleChanges.snapshot()
+        homeSaving = true
+        renderDestination("customize_home")
         appStatusMessage = "Saving Home layout…"
         status.text = appStatusMessage
         lifecycleScope.launch {
             try {
-                val preferences = withContext(Dispatchers.IO) { api.saveHomeSections(requested) }
+                val preferences = withContext(Dispatchers.IO) { api.saveHomeSections(requested, requestedRuleChanges) }
                 if (owner != accountId || server != api.serverUrl()) return@launch
                 val saved = preferences.optJSONArray("home_sections") ?: org.json.JSONArray()
                 homeSections = MutableList(saved.length()) { saved.optString(it) }
+                homeRules = homeRuleMap(preferences.optJSONObject("home_rules"))
+                homeDefaultRules = homeRuleMap(preferences.optJSONObject("home_default_rules"))
                 pendingHomeSections.clear()
                 pendingHomeSections.addAll(homeSections)
+                pendingHomeRuleChanges.clear()
                 homePreferencesAccountId = owner
                 homeError = null
                 appStatusMessage = "Home layout saved."
+                loadHomeData(force = true)
                 showDestination("home")
             } catch (error: Exception) {
                 appStatusMessage = error.message ?: "Could not save your Home layout."
                 status.text = appStatusMessage
+            } finally {
+                homeSaving = false
+                if (owner == accountId && server == api.serverUrl() && activeDestination == "customize_home") renderDestination("customize_home")
             }
         }
     }
@@ -2280,6 +2347,15 @@ class MainActivity : ComponentActivity() {
             homePreferencesAccountId = ""
             homeError = null
             homeSections.clear()
+            homeRules = emptyMap()
+            homeDefaultRules = emptyMap()
+            pendingHomeRuleChanges.clear()
+            homeSaving = false
+        }
+        if (offline) {
+            homeRules = emptyMap()
+            homeDefaultRules = emptyMap()
+            pendingHomeRuleChanges.clear()
         }
         if (offline && homeSections.isEmpty()) {
             homeSections.addAll(HomeSectionSelection.offlineDefaults)

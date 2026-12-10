@@ -323,3 +323,13 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Track mutation API | Backend pass; Android end-to-end pending | Existing server regression tests cover favorite updates, personal tag persistence and manual-playlist membership. Android actions use the account-authenticated routes and apply local changes only after successful responses. |
 | Android build and JVM suite | Pass | `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 42 tests, 0 failures, 0 errors, 0 skipped. |
 | UI automation | Pending | No Android emulator image/AVD is installed; no physical phone was targeted. |
+
+## 2026-12-10 — Android Home rule customization
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Home rule editing | Implemented | Customize Home now opens the shared nested rule editor for each server-rule section. Edits remain staged until Save; individual sections can restore the server preset. Section ordering and rule changes are submitted together. |
+| Account and preset handling | Pass | Android sends only explicitly changed rule keys; JSON null removes just that user override. Draft state is cleared on account/server/offline context changes. Existing authenticated `/api/preferences` behavior remains the authorization and persistence boundary. |
+| Android build and JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 54 tests, 0 failures, 0 errors, 0 skipped. JVM tests cover partial draft retention, preset reset, unedited-section retention and rejecting non-rule sections. |
+| Home preferences API | Pass | `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -p test_smart_playlists_and_tags.py -v` — 11/11 passed, including a new partial update proving that restoring one section does not erase another rule override. |
+| Physical-device acceptance | Pending | No emulator AVD is installed. Pixel was not accessed or updated. Verify editing a nested Home rule, cancel versus save, restoring one preset, and confirming Home results refresh while other sections remain customized. M5/M9 remain partial. |

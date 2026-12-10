@@ -38,6 +38,33 @@ class AndroidUiTest {
     }
 
     @Test
+    fun homeRuleDraftKeepsOverridesPartialAndCanRestoreOnePreset() {
+        val draft = HomeRuleDraft()
+        val effective = mapOf("favorites" to "favoriteRule", "recently_played" to "recentRule")
+        val defaults = mapOf("favorites" to "defaultFavorite", "recently_played" to "defaultRecent")
+
+        assertEquals("favoriteRule", draft.rulesForEditing("favorites", effective, defaults))
+        draft.edit("favorites", "editedFavorite")
+        assertEquals(mapOf("favorites" to "editedFavorite"), draft.snapshot())
+        assertEquals("editedFavorite", draft.rulesForEditing("favorites", effective, defaults))
+        draft.restorePreset("favorites")
+        assertEquals(mapOf("favorites" to null), draft.snapshot())
+        assertEquals("defaultFavorite", draft.rulesForEditing("favorites", effective, defaults))
+        assertEquals("recentRule", draft.rulesForEditing("recently_played", effective, defaults))
+        assertEquals(true, draft.isRestore("favorites"))
+        draft.clear()
+        assertEquals(true, draft.isEmpty())
+    }
+
+    @Test
+    fun homeRuleDraftRejectsSectionsWithoutRules() {
+        val draft = HomeRuleDraft()
+        runCatching { draft.edit("manual_playlists", "{}") }.onSuccess { error("Manual playlists do not have rules.") }
+        runCatching { draft.restorePreset("smart_playlists") }.onSuccess { error("Pinned smart playlists do not have a Home rule preset.") }
+        assertEquals(true, draft.isEmpty())
+    }
+
+    @Test
     fun librarySearchFiltersAndSortsTracksAndPersonalTags() {
         val first = Track("a", "Night Drive", "North", "Signals", 210, "", "", 100, true, playCount = 4, tags = listOf("road trip"))
         val second = Track("b", "Quiet Rain", "South", "Weather", 180, "", "", 90, false, playCount = 1, tags = listOf("calm", "Road Trip"))

@@ -15,6 +15,13 @@ Updated: 2026-12-10
 - [ ] M8 — Advanced library organization and playlists.
 - [ ] M9 — Statistics, Home and interface refinement.
 
+## Current autonomous implementation checkpoint
+
+- Android Global Search is implemented and JVM-verified (52 tests at checkpoint `9a03884`); Android Home now also has per-section automatic rule editing, server-preset reset, and account-scoped partial saves. Home section order and rule changes save together.
+- The Home customization change passed the isolated Home/smart-playlist API suite (11/11) and Android build/JVM suite (54 tests, 0 failures/errors/skips). The latest debug APK is `android/app/build/outputs/apk/debug/app-debug.apk` and is ignored by Git.
+- M4–M9 remain open. No emulator AVD/system image is available, and the Pixel has not been accessed or updated. Device acceptance for Home editing and the previously recorded M5/M6 behaviors remains pending.
+- Advanced audio processing and final Android visual redesign/acceptance remain outstanding; do not infer milestone completion from the source build.
+
 ## M0 preservation record
 
 - Existing worktree was already dirty at the start: tracked modifications included `.env.example`, `.gitignore`, `README.md`, `config.py`, `main.py`, `matcher.py`, `playlist_manager.py`, `requirements.txt`, Spotify/YouTube clients, styles and templates. Untracked files included operational docs, a launcher, library templates and tests. No existing changes were discarded or committed.

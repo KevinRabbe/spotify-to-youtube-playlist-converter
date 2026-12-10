@@ -247,8 +247,16 @@ class ServerApi(context: Context) {
         }
     }
 
-    fun saveHomeSections(sections: List<String>): JSONObject {
-        val payload = JSONObject().put("home_sections", JSONArray(sections)).toString()
+    fun saveHomeSections(sections: List<String>, ruleChanges: Map<String, String?> = emptyMap()): JSONObject {
+        val request = JSONObject().put("home_sections", JSONArray(sections))
+        if (ruleChanges.isNotEmpty()) {
+            val rules = JSONObject()
+            ruleChanges.forEach { (sectionId, serializedRules) ->
+                rules.put(sectionId, serializedRules?.let(::JSONObject) ?: JSONObject.NULL)
+            }
+            request.put("home_rules", rules)
+        }
+        val payload = request.toString()
             .toRequestBody("application/json; charset=utf-8".toMediaType())
         val response = client.newCall(Request.Builder().url(url("api/preferences")).put(payload).build()).execute()
         response.use {

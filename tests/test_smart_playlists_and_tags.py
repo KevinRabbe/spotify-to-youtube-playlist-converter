@@ -281,6 +281,19 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         self.assertEqual(reset.status_code, 200, reset.text)
         self.assertEqual(reset.json()["home_rules"]["favorites"], initial["home_default_rules"]["favorites"])
 
+    def test_home_rule_updates_merge_only_changed_account_overrides(self):
+        sections = list(main.HOME_SECTION_IDS)
+        favorites = {"logic": "and", "rules": [{"field": "artist", "operator": "eq", "value": "Birch"}], "limit": 4}
+        recent = {"logic": "and", "rules": [{"field": "title", "operator": "contains", "value": "Night"}], "limit": 7}
+        first = self.client.put("/api/preferences", json={"home_sections": sections, "home_rules": {"favorites": favorites, "recently_played": recent}})
+        self.assertEqual(first.status_code, 200, first.text)
+        partial = self.client.put("/api/preferences", json={"home_sections": sections, "home_rules": {"favorites": None}})
+        self.assertEqual(partial.status_code, 200, partial.text)
+        self.assertEqual(partial.json()["home_rules"]["favorites"], partial.json()["home_default_rules"]["favorites"])
+        self.assertEqual(partial.json()["home_rules"]["recently_played"], recent)
+        saved = database.load_state(main._database_path())["users"][main.DEFAULT_USER_ID]["preferences"]["home_rules"]
+        self.assertEqual(saved, {"recently_played": recent})
+
     def test_home_preferences_reject_unknown_and_duplicate_sections(self):
         unknown = self.client.put("/api/preferences", json={"home_sections": ["not-a-section"]})
         self.assertEqual(unknown.status_code, 400)
