@@ -290,6 +290,33 @@ class ServerApi(context: Context) {
 
     fun addTrackToPlaylist(playlistId: String, trackId: String) = addTracksToPlaylist(playlistId, listOf(trackId))
 
+    fun createManualPlaylist(name: String): String {
+        val body = JSONObject().put("name", name).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/local-playlists")).post(body).build()).execute()
+        response.use {
+            if (!it.isSuccessful) throw IOException("Could not create playlist (${it.code}).")
+            return JSONObject(it.body?.string().orEmpty()).getString("id")
+        }
+    }
+
+    fun removeTracksFromPlaylist(playlistId: String, trackIds: List<String>) {
+        val body = JSONObject().put("video_ids", JSONArray(trackIds)).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/local-playlists/${Uri.encode(playlistId)}/tracks")).delete(body).build()).execute()
+        response.use { if (!it.isSuccessful) throw IOException("Could not remove playlist tracks (${it.code}).") }
+    }
+
+    fun reorderManualPlaylist(playlistId: String, trackIds: List<String>) {
+        val body = JSONObject().put("video_ids", JSONArray(trackIds)).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/local-playlists/${Uri.encode(playlistId)}/reorder")).post(body).build()).execute()
+        response.use { if (!it.isSuccessful) throw IOException("Could not reorder playlist (${it.code}).") }
+    }
+
+    fun renameManualPlaylist(playlistId: String, name: String) {
+        val body = JSONObject().put("name", name).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/local-playlists/${Uri.encode(playlistId)}")).patch(body).build()).execute()
+        response.use { if (!it.isSuccessful) throw IOException("Could not rename playlist (${it.code}).") }
+    }
+
     fun audioUrl(trackId: String): String = url("library/song/${Uri.encode(trackId)}")
 
     fun artworkUrl(path: String): String {

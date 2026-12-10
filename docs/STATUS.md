@@ -321,3 +321,9 @@ Updated: 2026-12-10
 - Long-press or check tracks to select without playback. Selection persists across filters/search and reports both selected and currently visible counts. Select visible adds to the selection; selection actions can play, queue, play next, add to a manual playlist, favorite, or replace personal tags in bulk. Selection is cleared on account/library replacement and sign-out.
 - Added selection-policy tests and retained explicit server success before local favorite/tag/playlist state updates. Android build/JVM suite passes with 43 tests, 0 failures/errors/skips.
 - Emulator/physical behavior is still pending. Advanced filters, collection scope, playlist builder, and visible-layout review remain open.
+
+### Android manual playlist builder follow-up
+
+- Added manual-playlist creation and a native two-pane workflow adapted for portrait: Available tracks supports search and multi-select, and Playlist view shows persisted order with explicit Move up/Move down and Remove controls. Users can rename and play a playlist. Existing playlist API operations commit before local state changes; order updates are serialized in the UI to avoid overlapping writes.
+- Playlist entries are removed only from the playlist; server audio storage is untouched. Preview-with-state-restore is not implemented and is clearly not offered.
+- JVM tests cover reorder boundaries and preserving repeated playlist entries. Build and JVM suite pass with 44 tests, 0 failures/errors/skips. API behavior is additionally covered by the existing isolated Python playlist-builder tests; emulator/phone acceptance remains pending.

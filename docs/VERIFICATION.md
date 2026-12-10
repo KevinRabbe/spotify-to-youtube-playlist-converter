@@ -235,6 +235,16 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Android build and JVM suite | Pass | `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 43 tests, 0 failures, 0 errors, 0 skipped. |
 | Emulator / phone UI | Pending | No emulator AVD/system image is installed. No physical phone was targeted. |
 
+## 2026-12-10 — Android manual playlist editor
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Playlist workflow | Implemented | Android supports creating and renaming manual playlists, searching/selecting available tracks, adding selected tracks, playing the list, moving entries, and removing membership without deleting audio. Updates are applied locally only after the authenticated API request succeeds; an add failure restores the Add action. |
+| Ordering policy | Pass | JVM regression verifies moving an entry while retaining duplicate playlist entries and rejecting a move past the end. |
+| Android build/JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 44 tests, 0 failures, 0 errors, 0 skipped. The APK at `android/app/build/outputs/apk/debug/app-debug.apk` is an ignored build artifact. |
+| Server playlist contract | Pass | `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -p test_playlist_builder.py -v` — 1 isolated API test passed, covering playlist creation/add/reorder/remove/preview behavior. |
+| Android UI acceptance | Pending | No emulator image/AVD is installed; no physical phone was accessed or updated. Playlist preview is not offered in this editor. |
+
 ## 2026-12-10 — Android Library browse modes
 
 | Area | Result | Evidence |

@@ -70,4 +70,11 @@ class AndroidUiTest {
         assertEquals(setOf("b"), TrackSelectionPolicy.toggle(afterFilter, "a"))
         assertEquals(emptySet<String>(), TrackSelectionPolicy.clear())
     }
+
+    @Test
+    fun manualPlaylistMovePreservesEveryEntryAndRejectsBoundaryMoves() {
+        val ids = listOf("a", "b", "a")
+        assertEquals(listOf("b", "a", "a"), PlaylistOrderPolicy.move(ids, 0, 1))
+        assertEquals(null, PlaylistOrderPolicy.move(ids, 2, 1))
+    }
 }

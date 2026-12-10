@@ -59,6 +59,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var dockTrack: TextView
     private lateinit var dockArtist: TextView
     private lateinit var dockTime: TextView
+    private lateinit var playlistEditorContent: LinearLayout
+    private lateinit var playlistEditorSearch: EditText
+    private lateinit var playlistEditorAddButton: TextView
     private lateinit var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>
     private var controller: MediaController? = null
     private var tracks: List<Track> = emptyList()
@@ -73,6 +76,11 @@ class MainActivity : ComponentActivity() {
     private var selectedLibraryGroup: LibraryEntityGroup? = null
     private val selectedTrackIds = linkedSetOf<String>()
     private var selectedPlaylistId: String? = null
+    private var playlistEditorId: String? = null
+    private var playlistEditorPane = "available"
+    private var playlistEditorQuery = ""
+    private var playlistEditorBusy = false
+    private val selectedEditorTrackIds = linkedSetOf<String>()
     private var accountId = ""
     private var offlineMode = false
     private var offlineAvailabilityReady = false
@@ -316,6 +324,7 @@ class MainActivity : ComponentActivity() {
             "statistics" -> "Statistics"
             "customize_home" -> "Customize Home"
             "home_collection" -> homeCollectionTitle
+            "playlist_editor" -> playlists.firstOrNull { it.id == playlistEditorId }?.name ?: "Edit playlist"
             "account" -> "Settings & account"
             else -> "Home"
         }
@@ -344,6 +353,7 @@ class MainActivity : ComponentActivity() {
             "statistics" -> renderStatistics(body)
             "customize_home" -> renderHomeCustomization(body)
             "home_collection" -> renderHomeCollection(body)
+            "playlist_editor" -> renderPlaylistEditor(body)
             "account" -> renderAccount(body)
             else -> renderHome(body)
         }
@@ -652,8 +662,11 @@ class MainActivity : ComponentActivity() {
 
     private fun renderPlaylists(body: LinearLayout) {
         body.addView(AndroidUi.label(this, "${playlists.size} collections", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 0, 0, 8.dp) })
+        if (!offlineMode) body.addView(AndroidUi.action(this, "+ Create playlist", primary = true) { promptCreatePlaylist() }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10.dp }
+        })
         if (playlists.isEmpty()) {
-            body.addView(emptyState("No playlists yet", "Playlists from your library will appear here."))
+            body.addView(emptyState("No playlists yet", "Create a playlist here or use the browser playlist builder."))
             return
         }
         playlists.sortedBy { it.name.lowercase() }.forEach { playlist ->
@@ -670,6 +683,9 @@ class MainActivity : ComponentActivity() {
             card.addView(heading)
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 10.dp, 0, 0) }
             actions.addView(AndroidUi.action(this, "Play") { playTracks(ordered, null, playlist.name) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (!offlineMode && playlist.kind == "manual") actions.addView(AndroidUi.action(this, "Edit") { openPlaylistEditor(playlist) }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8.dp }
+            })
             if (!offlineMode) actions.addView(AndroidUi.action(this, if (offlineStore.isPlaylistSyncEnabled(accountId, playlist.id)) "Offline · on" else "Keep offline") {
                 togglePlaylistSync(playlist)
             }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8.dp } })
@@ -681,6 +697,214 @@ class MainActivity : ComponentActivity() {
             }
             body.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10.dp })
         }
+    }
+
+    private fun promptCreatePlaylist() {
+        if (offlineMode) return
+        val input = EditText(this).apply { hint = "Playlist name"; setSingleLine(); setTextColor(AndroidUi.PRIMARY_TEXT); setHintTextColor(AndroidUi.SECONDARY_TEXT) }
+        AlertDialog.Builder(this).setTitle("Create playlist").setView(input)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isBlank()) { status.text = "Enter a playlist name."; return@setPositiveButton }
+                lifecycleScope.launch {
+                    try {
+                        val id = withContext(Dispatchers.IO) { api.createManualPlaylist(name) }
+                        val created = MusicPlaylist(id, name, emptyList(), "manual")
+                        playlists = playlists + created
+                        status.text = "Created $name."
+                        openPlaylistEditor(created)
+                    } catch (error: Exception) { status.text = error.message ?: "Could not create playlist." }
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun openPlaylistEditor(playlist: MusicPlaylist) {
+        playlistEditorId = playlist.id
+        playlistEditorPane = "available"
+        playlistEditorQuery = ""
+        selectedEditorTrackIds.clear()
+        showDestination("playlist_editor")
+    }
+
+    private fun renderPlaylistEditor(body: LinearLayout) {
+        val playlist = playlists.firstOrNull { it.id == playlistEditorId && it.kind == "manual" }
+        if (playlist == null) {
+            body.addView(emptyState("Playlist unavailable", "Return to Playlists and open a manual playlist."))
+            body.addView(AndroidUi.action(this, "Back to Playlists") { showDestination("playlists") })
+            return
+        }
+        val back = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        back.addView(AndroidUi.action(this, "Back") { showDestination("playlists") }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        back.addView(AndroidUi.action(this, "Done") { showDestination("playlists") }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 6.dp } })
+        body.addView(back)
+        body.addView(AndroidUi.label(this, "${playlist.trackIds.size} tracks · ${formatDuration(playlist.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }.sumOf { it.durationSeconds })}", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 8.dp, 2.dp, 8.dp) })
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        heading.addView(AndroidUi.action(this, "Rename") { promptRenamePlaylist(playlist) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        heading.addView(AndroidUi.action(this, "Play all", primary = true) {
+            val ordered = playlist.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+            playTracks(ordered, null, playlist.name)
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 7.dp } })
+        body.addView(heading)
+
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 9.dp, 0, 9.dp) }
+        tabs.addView(AndroidUi.action(this, "Available", primary = playlistEditorPane == "available") {
+            playlistEditorPane = "available"; renderDestination("playlist_editor")
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        tabs.addView(AndroidUi.action(this, "Playlist · ${playlist.trackIds.size}", primary = playlistEditorPane == "playlist") {
+            playlistEditorPane = "playlist"; renderDestination("playlist_editor")
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 7.dp } })
+        body.addView(tabs)
+
+        if (playlistEditorPane == "available") {
+            playlistEditorSearch = EditText(this).apply {
+                hint = "Search music to add"
+                setSingleLine()
+                setText(playlistEditorQuery)
+                setTextColor(AndroidUi.PRIMARY_TEXT); setHintTextColor(AndroidUi.SECONDARY_TEXT)
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { playlistEditorQuery = s?.toString().orEmpty(); renderPlaylistEditorContent() }
+                    override fun afterTextChanged(s: Editable?) = Unit
+                })
+            }
+            body.addView(playlistEditorSearch, matchWrap())
+            playlistEditorAddButton = AndroidUi.action(this, "Add ${selectedEditorTrackIds.size} selected", primary = selectedEditorTrackIds.isNotEmpty()) { addSelectedToPlaylist(playlist) }.apply {
+                isEnabled = selectedEditorTrackIds.isNotEmpty() && !playlistEditorBusy
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 6.dp }
+            }
+            body.addView(playlistEditorAddButton)
+        }
+        playlistEditorContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(playlistEditorContent)
+        renderPlaylistEditorContent()
+    }
+
+    private fun renderPlaylistEditorContent() {
+        if (!::playlistEditorContent.isInitialized) return
+        playlistEditorContent.removeAllViews()
+        val playlist = playlists.firstOrNull { it.id == playlistEditorId } ?: return
+        if (playlistEditorPane == "available") {
+            val query = playlistEditorQuery.trim().lowercase(Locale.ROOT)
+            val available = tracks.filter { track ->
+                query.isBlank() || listOf(track.title, track.artist, track.album).any { it.lowercase(Locale.ROOT).contains(query) } || track.tags.any { it.lowercase(Locale.ROOT).contains(query) }
+            }
+            if (available.isEmpty()) playlistEditorContent.addView(emptyState("No tracks match", "Try another title, artist, album or tag."))
+            available.forEach { track ->
+                val inPlaylist = track.id in playlist.trackIds
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(4.dp, 4.dp, 4.dp, 4.dp) }
+                val checkbox = CheckBox(this).apply {
+                    isChecked = track.id in selectedEditorTrackIds
+                    isEnabled = !inPlaylist && !playlistEditorBusy
+                    buttonTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+                    contentDescription = if (inPlaylist) "Already in ${playlist.name}" else "Select ${track.title}"
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) selectedEditorTrackIds.add(track.id) else selectedEditorTrackIds.remove(track.id)
+                        if (::playlistEditorAddButton.isInitialized) {
+                            playlistEditorAddButton.text = "Add ${selectedEditorTrackIds.size} selected"
+                            playlistEditorAddButton.isEnabled = selectedEditorTrackIds.isNotEmpty() && !playlistEditorBusy
+                        }
+                    }
+                }
+                row.addView(checkbox)
+                val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                text.addView(AndroidUi.label(this, track.title, 14f, bold = true))
+                text.addView(AndroidUi.label(this, "${track.artist.ifBlank { "Unknown artist" }} · ${if (inPlaylist) "Already in playlist" else AndroidUi.duration(track.durationSeconds)}", 12f, AndroidUi.SECONDARY_TEXT))
+                row.addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                playlistEditorContent.addView(row)
+                playlistEditorContent.addView(AndroidUi.divider(this))
+            }
+            return
+        }
+
+        if (playlist.trackIds.isEmpty()) {
+            playlistEditorContent.addView(emptyState("This playlist is empty", "Choose tracks in Available, then add your selection."))
+            return
+        }
+        playlist.trackIds.forEachIndexed { index, id ->
+            val track = tracks.firstOrNull { it.id == id } ?: return@forEachIndexed
+            val card = AndroidUi.card(this)
+            card.addView(AndroidUi.label(this, track.title, 14f, bold = true))
+            card.addView(AndroidUi.label(this, track.artist, 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 2.dp, 0, 7.dp) })
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            actions.addView(AndroidUi.action(this, "Up") { movePlaylistTrack(playlist, index, -1) }.apply { isEnabled = index > 0 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            actions.addView(AndroidUi.action(this, "Down") { movePlaylistTrack(playlist, index, 1) }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp }; isEnabled = index < playlist.trackIds.lastIndex })
+            actions.addView(AndroidUi.action(this, "Remove") { removePlaylistTrack(playlist, id) }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp } })
+            card.addView(actions)
+            playlistEditorContent.addView(card)
+        }
+    }
+
+    private fun addSelectedToPlaylist(playlist: MusicPlaylist) {
+        if (playlistEditorBusy) return
+        val ids = tracks.map { it.id }.filter { it in selectedEditorTrackIds && it !in playlist.trackIds }
+        if (ids.isEmpty()) { status.text = "Select tracks that are not already in this playlist."; return }
+        playlistEditorBusy = true
+        if (::playlistEditorAddButton.isInitialized) playlistEditorAddButton.isEnabled = false
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.addTracksToPlaylist(playlist.id, ids) }
+                updatePlaylist(playlist.id) { it.copy(trackIds = (it.trackIds + ids).distinct()) }
+                selectedEditorTrackIds.clear()
+                status.text = "Added ${ids.size} tracks to ${playlist.name}."
+                playlistEditorBusy = false
+                renderPlaylistEditorContent()
+                renderDestination("playlist_editor")
+            } catch (error: Exception) {
+                playlistEditorBusy = false
+                if (::playlistEditorAddButton.isInitialized) playlistEditorAddButton.isEnabled = selectedEditorTrackIds.isNotEmpty()
+                status.text = error.message ?: "Could not add tracks."
+                renderPlaylistEditorContent()
+            }
+        }
+    }
+
+    private fun movePlaylistTrack(playlist: MusicPlaylist, index: Int, delta: Int) {
+        if (playlistEditorBusy) return
+        val order = PlaylistOrderPolicy.move(playlist.trackIds, index, delta) ?: return
+        playlistEditorBusy = true
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.reorderManualPlaylist(playlist.id, order) }
+                updatePlaylist(playlist.id) { it.copy(trackIds = order) }
+                playlistEditorBusy = false
+                renderPlaylistEditorContent()
+                renderDestination("playlist_editor")
+            } catch (error: Exception) { playlistEditorBusy = false; status.text = error.message ?: "Could not reorder playlist."; renderPlaylistEditorContent() }
+        }
+    }
+
+    private fun removePlaylistTrack(playlist: MusicPlaylist, trackId: String) {
+        if (playlistEditorBusy) return
+        playlistEditorBusy = true
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.removeTracksFromPlaylist(playlist.id, listOf(trackId)) }
+                updatePlaylist(playlist.id) { it.copy(trackIds = it.trackIds.filterNot { id -> id == trackId }) }
+                playlistEditorBusy = false
+                renderPlaylistEditorContent()
+                renderDestination("playlist_editor")
+            } catch (error: Exception) { playlistEditorBusy = false; status.text = error.message ?: "Could not remove track from playlist."; renderPlaylistEditorContent() }
+        }
+    }
+
+    private fun promptRenamePlaylist(playlist: MusicPlaylist) {
+        val input = EditText(this).apply { hint = "Playlist name"; setSingleLine(); setText(playlist.name); setTextColor(AndroidUi.PRIMARY_TEXT) }
+        AlertDialog.Builder(this).setTitle("Rename playlist").setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isBlank()) { status.text = "Enter a playlist name."; return@setPositiveButton }
+                lifecycleScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { api.renameManualPlaylist(playlist.id, name) }
+                        updatePlaylist(playlist.id) { it.copy(name = name) }
+                        renderDestination("playlist_editor")
+                    } catch (error: Exception) { status.text = error.message ?: "Could not rename playlist." }
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun updatePlaylist(id: String, update: (MusicPlaylist) -> MusicPlaylist) {
+        playlists = playlists.map { if (it.id == id) update(it) else it }
     }
 
     private fun renderDownloads(body: LinearLayout) {
