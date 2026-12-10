@@ -6,10 +6,10 @@
 
 - Backend: 43 unittests pass with `MODE=local` and temporary data, media, backup and temp roots; includes v5 migration, normalized smart-playlist persistence, per-user tags, smart rules and listening aggregates.
 - Static checks: Python `py_compile`, `node --check` on the extracted actual inline browser script and `git diff --check` pass.
-- Android: Gradle wrapper `:app:assembleDebug` and `:app:testDebugUnitTest` pass; 4 JVM tests cover HTTPS endpoint and same-origin artwork URL policy. No emulator image is installed. No physical device was targeted.
+- Android: Gradle wrapper `:app:assembleDebug` and `:app:testDebugUnitTest` pass; 7 JVM tests cover HTTPS endpoint/same-origin artwork policy and intelligent-shuffle uniqueness, artist spacing and fallback. No emulator image is installed. No physical device was targeted.
 - Browser interaction: not run. Playwright/Selenium are not installed in the available Python environment, and browser-based authentication is unavailable during unattended work. Do not treat syntax checks or API tests as UI acceptance.
 - M8 UI offers a flat AND/OR rule editor with conditions, exclusions, sort, limit, saved smart playlists, playback and conversion to a manual playlist. Nested-group editing and the dedicated playlist builder still need implementation/verification.
-- M7 is not implemented. M9 statistics and Home collection sections are partial; Home customization remains open.
+- M7 has an Android intelligent-shuffle action with JVM coverage. Crossfade, configurable shuffle, equalizer, normalization and audio-output behavior remain unimplemented/unverified. M9 statistics and Home collection sections are partial; Home customization remains open.
 
 ## Existing evidence and physical acceptance state
 
@@ -43,7 +43,7 @@ Use host JVM tests for pure Android decisions and instrumentation for SQLite/Key
 
 | ID | Area | Automated evidence expected |
 | --- | --- | --- |
-| V12 | M7 playback | Queue-transition/gapless behavior, crossfade timing, normalization output and shuffle rules using generated fixtures; compare signal/output behavior, not compilation alone. |
+| V12 | M7 playback | Queue-transition/gapless behavior, crossfade timing, normalization output and shuffle rules using generated fixtures; compare signal/output behavior, not compilation alone. Smart-shuffle uniqueness, artist spacing and fallback currently pass JVM tests. |
 | V13 | M8 organization | Rule-engine tests for AND/OR groups, inclusion/exclusion, ordering/limits, circular dependencies, smart-playlist refresh and playlist edits. Browser checks should cover tag assignment/filtering and create/edit/play/convert flows. |
 | V14 | M9 statistics/Home | Synthetic listening histories for play/skip thresholds and trends; per-user isolation; configurable Home section/rule persistence and browser regression. |
 | V15 | Metadata/artwork regression | Generated tagged audio fixtures, artwork authorization and unreadable-input rejection. Install declared Mutagen only where package access is available; preserve the current DNS limitation otherwise. |

@@ -113,6 +113,23 @@ class MainActivity : ComponentActivity() {
         nowPlaying = TextView(this).apply { text = "Nothing playing"; textSize = 18f; setTextColor(0xFFF3F6FB.toInt()); setPadding(0, 18.dp, 0, 8.dp) }
         root.addView(nowPlaying)
         val controls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
+        controls.addView(Button(this).apply {
+            text = "Smart shuffle"
+            contentDescription = "Shuffle tracks while avoiding consecutive tracks by the same artist when possible"
+            setOnClickListener {
+                if (visibleTracks.isEmpty()) {
+                    status.text = "No tracks are available to shuffle."
+                    return@setOnClickListener
+                }
+                val shuffled = IntelligentShuffle.order(visibleTracks)
+                val queue = PlaybackService.mediaItems(api, offlineStore, accountId, shuffled)
+                controller?.let { player ->
+                    player.setMediaItems(queue, 0, 0L)
+                    player.prepare()
+                    player.play()
+                } ?: run { status.text = "The playback service is still connecting. Try again." }
+            }
+        })
         controls.addView(Button(this).apply { text = "Previous"; setOnClickListener { controller?.seekToPreviousMediaItem() } })
         controls.addView(Button(this).apply { text = "Play / pause"; setOnClickListener { controller?.let { if (it.isPlaying) it.pause() else it.play() } } })
         controls.addView(Button(this).apply { text = "Next"; setOnClickListener { controller?.seekToNextMediaItem() } })
