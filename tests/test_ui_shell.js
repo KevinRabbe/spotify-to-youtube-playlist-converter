@@ -80,7 +80,7 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
         addEventListener(){}
     };
     const storage=new Map();
-    const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)};
+    const localStorage={get length(){return storage.size;},key:i=>[...storage.keys()][i]??null,getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)};
     const winEvents={};
     const window={innerWidth:width,localStorage,location:{href:"/"},addEventListener:(name,fn)=>{(winEvents[name]??=[]).push(fn);}};
     const resize=w=>{window.innerWidth=w;(winEvents.resize||[]).forEach(fn=>fn());};
@@ -97,10 +97,11 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     const homeSections=["recently_played","favorites"];
     const stats={total_songs:120,total_plays:100,total_duration_seconds:28800,favorite_songs:30,home_collections:{recently_played:[{video_id:"track-0"}],favorites:[{video_id:"track-0"}]},home_collection_counts:{favorites:30,recently_played:120},top_songs:[],top_artists:[]};
     const payloads={"/api/library":{songs,track_tags:tags,context:{user_id:"test-user",username:"Test",role:"user"}},"/api/playlists":playlists,"/api/smart-playlists":[],"/api/preferences":{home_sections:homeSections,home_rules:homeRules,home_default_rules:homeRules,home_default_sections:homeSections},"/api/stats":stats,"/api/devices":{devices:[{id:"d1",name:"Browser"}],device:{id:"d1"}},"/api/playback-sessions":{sessions:[]},"/api/library/import-roots":{roots:[]},"/auth/sessions":{sessions:[]}};
-    let writes=0;
+    let writes=0;const listeningRequests=[];let uuidCounter=0;
     const fetch=async (url,options={})=>{
         if(failed)throw new TypeError("network disconnected");
-        if(url==="/api/listening-events"||url.endsWith("/played"))return {ok:true,json:async()=>({ok:true})};
+        if(url==="/api/listening-events"){const body=JSON.parse(options.body);listeningRequests.push(body);return {ok:true,json:async()=>({accepted:body.events.map(e=>e.id),rejected:[]})};}
+        if(url.endsWith("/played"))throw Error("Legacy event endpoint must not be used by browser");
         if(url==="/api/library/query"){
             const rule=JSON.parse(options.body);
             const matches=(song,node)=>node.rules?(node.logic==="or"?node.rules.some(r=>matches(song,r)):node.rules.every(r=>matches(song,r))):node.operator==="eq"?song[node.field]===node.value:String(song[node.field]||"").toLowerCase().includes(String(node.value).toLowerCase());
@@ -122,8 +123,8 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     };
     const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
-    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,removeQueueItem,clearUpcoming,appendQueue,stopPlayback};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>"test-event"});
-    return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;}};
+    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")});
+    return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;},listeningRequests};
 }
 async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}
 
@@ -354,4 +355,43 @@ test("shuffle changes only upcoming positions and removing a duplicate leaves ac
     assert.equal(a.app.state.queueIndex,1);assert.equal(a.get("audio").currentTime,42);
     assert.equal(a.get("audio").src,"/library/song/track-1");
     a.app.clearUpcoming();assert.deepEqual(a.app.state.queue,["track-2","track-1"]);
+});
+
+test("seek jumps and paused time are excluded from listening accumulation",()=>{
+    assert.equal(ui.listeningDelta(1,1.25,{elapsedMs:250}),250);
+    assert.equal(ui.listeningDelta(1,3,{elapsedMs:100,seeking:true}),0);
+    assert.equal(ui.listeningDelta(1,3,{elapsedMs:100}),0);
+    assert.equal(ui.listeningDelta(1,1.25,{elapsedMs:250,paused:true}),0);
+});
+test("stable event ID survives failed transmission and checkpoint coalesces with terminal listen",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.app.setQueue("Test",["track-1"],0);
+    const id=a.app.state.activeListeningEvent.id;
+    a.app.state.activeListeningEvent.listenedMs=32000;
+    a.setFailure(true);a.app.sendListeningCheckpoint();await settle();
+    assert.equal(a.app.listeningOutbox.pending(),1);
+    a.app.state.activeListeningEvent.listenedMs=42000;
+    a.app.finishListeningEvent(false);await settle();
+    a.setFailure(false);await a.app.listeningOutbox.flush();
+    assert.equal(a.app.listeningOutbox.pending(),0);
+    assert.equal(a.listeningRequests.length,1);
+    assert.equal(a.listeningRequests[0].expected_user_id,"test-user");
+    assert.equal(a.listeningRequests[0].events[0].id,id);
+    assert.equal(a.listeningRequests[0].events[0].listened_ms,42000);
+    assert.ok(!html.includes('state.lastPlayedMark'));
+});
+test("short plays become one skip, unplayed tracks create no event, and unload persists final event",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.app.setQueue("Test",["track-1"],0);
+    a.app.state.activeListeningEvent.listenedMs=4000;
+    a.app.sendListeningCheckpoint();
+    assert.equal(a.app.listeningOutbox.pending(),0);
+    a.app.finishListeningEvent(false,false);
+    assert.equal(a.app.listeningOutbox.pending(),1);
+    assert.equal(a.listeningRequests.length,0);
+    await a.app.listeningOutbox.flush();
+    assert.equal(a.listeningRequests[0].events[0].event_type,"skipped");
+    a.app.setQueue("Test",["track-2"],0);
+    a.app.finishListeningEvent(false);
+    assert.equal(a.listeningRequests.length,1);
 });

@@ -843,10 +843,15 @@ def api_library(request: Request):
     lib.pop("_canonical", None)
     songs = CatalogService.songs(lib)
     media_manifest = database.accessible_media_manifest(_database_path(), user_id)
+    listening_stats = database.track_listening_stats(_database_path(), user_id)
     if isinstance(songs, dict):
         for vid, data in songs.items():
             if not isinstance(data, dict):
                 continue
+            listening = listening_stats.get(str(vid), {})
+            data["play_count"] = max(0, int(data.get("play_count") or 0), int(listening.get("starts") or 0))
+            data["skip_count"] = max(0, int(data.get("skip_count") or 0), int(listening.get("skips") or 0))
+            data["last_played_at"] = max(str(data.get("last_played_at") or ""), str(listening.get("last_played_at") or ""))
             media_info = media_manifest.get(str(vid))
             if media_info:
                 data["content_sha256"] = media_info["sha256"]
@@ -873,6 +878,9 @@ def api_library(request: Request):
 async def api_sync_listening_events(request: Request):
     user_id = _effective_user_id(request)
     values = await _request_values(request)
+    expected_user = values.get("expected_user_id") if isinstance(values, dict) else None
+    if expected_user is not None and expected_user != user_id:
+        raise HTTPException(status_code=403, detail="Listening history belongs to another account.")
     events = values.get("events") if isinstance(values, dict) else None
     if not isinstance(events, list) or len(events) > 500:
         _raise_bad_request(request, "invalid_listening_events", "Provide up to 500 listening events.")
@@ -1391,7 +1399,7 @@ def _library_rule_rows(lib: dict, user_id: str) -> list[dict]:
             "duration_seconds": max(0, int(song.get("duration_seconds") or 0)),
             "added_at": str(song.get("added_at") or ""),
             "play_count": play_count,
-            "skip_count": max(0, int(song.get("skip_count") or 0)),
+            "skip_count": max(0, int(song.get("skip_count") or 0), int(listening.get("skips") or 0)),
             "last_played_at": max(stored_last_played, event_last_played),
             "favorite": bool(song.get("favorite")),
             "custom_tags": [str(tag) for tag in tags if isinstance(tag, str)],

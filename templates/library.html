@@ -291,7 +291,7 @@
                         <button class="btn btn-secondary btn-sm" id="btn_queue_clear" type="button">Clear queue</button><button class="btn btn-secondary btn-sm" id="btn_queue_clear_upcoming" type="button">Clear upcoming</button>
                     </div>
                 </div>
-                <div class="playback-actions"><button class="btn btn-secondary btn-sm" id="btn_retry_audio" type="button" hidden>Retry current track</button></div><div class="queue-list" id="queue_list"></div>
+                <div class="playback-actions"><span id="listening_sync_status" role="status"></span><button class="btn btn-secondary btn-sm" id="btn_retry_audio" type="button" hidden>Retry current track</button></div><div class="queue-list" id="queue_list"></div>
             </section>
         </aside>
         <button class="panel-scrim" id="panel_scrim" type="button" aria-label="Close panel" hidden></button>
@@ -572,7 +572,7 @@
             audioRetryCount: 0,
             playbackDesired: false,
             playbackEnded:false,playbackGeneration:0,
-            lastPlayedMark: { video_id: null, ts: 0 },
+
             activeListeningEvent: null,
             // modal state
             modalMode: null, // new_playlist | rename_playlist | rename_song
@@ -2360,7 +2360,7 @@
             if (state.queueIndex < 0 || state.queueIndex >= state.queue.length) return;
             finishListeningEvent(false);
             const videoId = state.queue[state.queueIndex];
-            if(!isPlayable(videoId)){setPlaybackState("Track unavailable",true);return;}
+            if(!isPlayable(videoId)){audio.pause();audio.removeAttribute("src");audio.load();state.playbackDesired=false;setPlaybackState("Track unavailable",true);syncPlayerIcons();return;}
             state.playbackGeneration++;state.playbackEnded=false;
             state.activeListeningEvent = {
                 id: crypto.randomUUID().replaceAll("-", ""),
@@ -2397,22 +2397,7 @@
             if (nextVid) setText($("#np_panel_next"), getSongTitle(nextVid));
             else setText($("#np_panel_next"), "-");
 
-            const now = Date.now();
-            if (state.lastPlayedMark.video_id !== videoId || (now - state.lastPlayedMark.ts) > 3000) {
-                state.lastPlayedMark = { video_id: videoId, ts: now };
-                fetch(`/api/songs/${encodeURIComponent(videoId)}/played`, { method: "POST" })
-                    .then(() => apiGet("/api/stats"))
-                    .then((s) => {
-                        state.stats = s;
-                        if (state.view === "stats") renderStats();
-                        return apiGet("/api/library");
-                    })
-                    .then((lib) => {
-                        state.library = lib;
-                        renderRecent();
-                    })
-                    .catch(() => {});
-            }
+
         }
 
         function stopPlayback(){
@@ -2485,39 +2470,28 @@
             nextTrack(1);
         }
 
-        function sendListeningCheckpoint(eventType = "played", keepalive = false) {
-            const event = state.activeListeningEvent;
-            if (!event || (event.listenedMs <= 0 && eventType === "played")) return;
-            const payload = { events: [{
-                id: event.id,
-                track_id: event.trackId,
-                event_type: eventType,
-                listened_ms: Math.max(0, Math.round(event.listenedMs)),
-                occurred_at: event.occurredAt,
-            }] };
-            fetch("/api/listening-events", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", "Accept": "application/json" },
-                body: JSON.stringify(payload),
-                keepalive,
-            }).catch(() => {});
-            event.lastSentAt = Date.now();
+        function listeningThreshold(){
+            const duration=Number($("#audio").duration)||0;
+            return duration>0?Math.min(30000,Math.max(1000,duration*500)):30000;
+        }
+        function sendListeningCheckpoint(){
+            const event=state.activeListeningEvent;
+            if(!event||event.listenedMs<=0)return;
+            event.lastSentAt=Date.now();
+            if(event.listenedMs<listeningThreshold())return;
+            event.meaningful=true;
+            listeningOutbox.enqueue({id:event.id,track_id:event.trackId,event_type:"played",listened_ms:Math.round(event.listenedMs),occurred_at:event.occurredAt,final:false});
+            listeningOutbox.flush();
         }
 
-        function finishListeningEvent(completed) {
-            const event = state.activeListeningEvent;
-            if (!event) return;
-            state.activeListeningEvent = null;
-            const duration = Number($("#audio").duration) || 0;
-            const threshold = duration > 0 ? Math.min(30000, Math.max(1000, duration * 500)) : 30000;
-            const type = completed || event.listenedMs >= threshold ? "played" : "skipped";
-            const payload = { events: [{ id: event.id, track_id: event.trackId, event_type: type, listened_ms: Math.max(0, Math.round(event.listenedMs)), occurred_at: event.occurredAt }] };
-            fetch("/api/listening-events", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", "Accept": "application/json" },
-                body: JSON.stringify(payload),
-                keepalive: true,
-            }).catch(() => {});
+        function finishListeningEvent(completed,flush=true){
+            const event=state.activeListeningEvent;
+            if(!event)return;
+            state.activeListeningEvent=null;
+            if(event.listenedMs<=0)return;
+            const type=completed||event.meaningful||event.listenedMs>=listeningThreshold()?"played":"skipped";
+            listeningOutbox.enqueue({id:event.id,track_id:event.trackId,event_type:type,listened_ms:Math.round(event.listenedMs),occurred_at:event.occurredAt,final:true});
+            if(flush)listeningOutbox.flush();
         }
 
         function openModal(mode, target, currentName) {
@@ -2896,7 +2870,8 @@
         $("#audio").addEventListener("play", () => {
             if(previewController.active())previewController.stop(false);
             MusicShell.setIcon($("#btn_play"), "pause", "Pause");
-            if (state.activeListeningEvent) state.activeListeningEvent.lastPositionSeconds = $("#audio").currentTime || 0;
+            if (state.activeListeningEvent) {state.activeListeningEvent.lastPositionSeconds=$("#audio").currentTime||0;state.activeListeningEvent.lastTickAt=Date.now();}
+            listeningOutbox.flush();
             setPlaybackState("Playing");
             schedulePlaybackSync();
         });
@@ -2922,12 +2897,9 @@
             }
             const listening = state.activeListeningEvent;
             if (listening && listening.trackId === state.queue[state.queueIndex]) {
-                const previous = listening.lastPositionSeconds;
-                if (!a.paused && previous != null) {
-                    const delta = cur - previous;
-                    if (delta > 0 && delta <= 4) listening.listenedMs += Math.round(delta * 1000);
-                }
-                listening.lastPositionSeconds = cur;
+                const tick=Date.now();
+                listening.listenedMs+=MusicShell.listeningDelta(listening.lastPositionSeconds,cur,{paused:a.paused,seeking:a.seeking||previewController.active(),rate:a.playbackRate||1,elapsedMs:tick-(listening.lastTickAt||tick)});
+                listening.lastPositionSeconds=cur;listening.lastTickAt=tick;
                 if (!a.paused && Date.now() - listening.lastSentAt >= 15000) sendListeningCheckpoint("played");
             }
             if (Date.now() - state.lastPlaybackSyncAt >= 15000) {
@@ -2935,11 +2907,13 @@
                 schedulePlaybackSync();
             }
         });
+        $("#audio").addEventListener("seeking",()=>{if(state.activeListeningEvent)state.activeListeningEvent.lastPositionSeconds=null;});
         $("#audio").addEventListener("waiting",()=>{if(state.playbackDesired)setPlaybackState("Buffering");});
         $("#audio").addEventListener("playing",()=>{setPlaybackState("Playing");syncPlayerIcons();});
         $("#audio").addEventListener("loadedmetadata", () => {
             const a = $("#audio");
             if (state.restorePositionSeconds != null && Number.isFinite(a.duration) && a.duration > 0) {
+                if(state.activeListeningEvent)state.activeListeningEvent.lastPositionSeconds=null;
                 a.currentTime = Math.min(state.restorePositionSeconds, Math.max(0, a.duration - 1));
                 state.restorePositionSeconds = null;
             }
@@ -2981,6 +2955,7 @@
             const a = $("#audio");
             const dur = a.duration || 0;
             const v = Number($("#p_seek").value) || 0;
+            if(state.activeListeningEvent)state.activeListeningEvent.lastPositionSeconds=null;
             if (dur > 0) a.currentTime = (v / 1000) * dur;
             delete $("#p_seek").dataset.dragging;
             schedulePlaybackSync();
@@ -3042,6 +3017,7 @@
             if (sectionId) openSmartPlaylistEditor({name:homeLabel(sectionId),rules:state.homeDraft.rules[sectionId]},sectionId);
         });
         $("#btn_build_playlist").addEventListener("click", () => openPlaylistBuilder().catch(err => toast(err.message || err)));
+        const listeningOutbox=MusicShell.createListeningOutbox({storage:localStorage,scope:()=>state.library?.context?.user_id||null,send:(user,events)=>apiSend("/api/listening-events","POST",{expected_user_id:user,events}),onStatus:label=>setText($("#listening_sync_status"),label),onAccepted:()=>{const user=state.library?.context?.user_id;apiGet("/api/stats").then(stats=>{if(state.library?.context?.user_id!==user)return;state.stats=stats;if(state.view==="home")renderHome();if(state.view==="stats")renderStats();}).catch(()=>{});}});
         const previewController=MusicShell.createPreviewController($("#audio"),$("#builder_preview_audio"),{
             onState:id=>{ $("#builder_preview_status").hidden=!id;setText($("#builder_preview_label"),id?"Previewing "+getSongTitle(id):""); },
             onError:message=>toast(message),
@@ -3184,7 +3160,8 @@
         window.addEventListener("keydown", (e) => {
             if (e.key === "Escape") { if (!$("#smart_modal").hidden) { closeSmartPlaylistEditor(); return; } closeRowMenu(); closeModal(); closeDeleteModal(); closeAddModal(); closeTagsModal(); closeHomePreferences(); closePlaylistBuilder(); }
         });
-        window.addEventListener("pagehide", () => finishListeningEvent(false));
+        window.addEventListener("pagehide",()=>finishListeningEvent(false,false));
+        window.addEventListener("online",()=>listeningOutbox.flush());
 
         // Keyboard shortcuts
         window.addEventListener("keydown", (e) => {
@@ -3214,6 +3191,7 @@
                     await initializePlaybackSession();
                 }
                 await loadConfiguredImportRoots();
+                listeningOutbox.flush();
             })();
             try { await connectionTask; } finally { connectionTask = null; }
         }

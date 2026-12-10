@@ -92,6 +92,21 @@ class StatsAndRenameTests(unittest.TestCase):
         self.assertEqual(stats["top_songs"][0]["video_id"], "v3")
         self.assertEqual(stats["top_artists"][0]["artist"], "Artist B")
 
+    def test_listening_event_retries_and_account_scope(self):
+        self._write_lib({"songs": {"abcDEF_1": {"title": "Test", "duration_seconds": 120, "play_count": 0}}, "playlists": {}, "local_playlists": {}})
+        library = self.client.get("/api/library").json()
+        event = {"id": "a" * 32, "track_id": "abcDEF_1", "event_type": "played", "listened_ms": 32000, "occurred_at": "2026-12-10T12:00:00Z"}
+        denied = self.client.post("/api/listening-events", json={"expected_user_id": "other-user", "events": [event]})
+        self.assertEqual(denied.status_code, 403)
+        payload = {"expected_user_id": library["context"]["user_id"], "events": [event]}
+        for _ in range(2):
+            response = self.client.post("/api/listening-events", json=payload)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["accepted"], [event["id"]])
+        updated = self.client.get("/api/library").json()["songs"]["abcDEF_1"]
+        self.assertEqual(updated["play_count"], 1)
+        self.assertEqual(self.client.get("/api/stats").json()["total_plays"], 1)
+
     def test_song_favorite_default_and_patch(self):
         lib = {
             "songs": {

@@ -306,5 +306,73 @@
         const result=queue.slice();result.splice(removeIndex,1);
         return {queue:result,index:removeIndex<index?index-1:removeIndex===index?-1:index,removedCurrent:removeIndex===index};
     }
-    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,moveItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove};
+    function listeningDelta(previous,current,{paused=false,seeking=false,rate=1,elapsedMs=0}={}){
+        if(paused||seeking||previous==null||!Number.isFinite(current)||!Number.isFinite(previous))return 0;
+        const delta=current-previous;
+        const plausible=Math.min(4,Math.max(.35,elapsedMs/1000*Math.max(.25,rate)+.35));
+        return delta>0&&delta<=plausible?Math.round(delta*1000):0;
+    }
+    function createListeningOutbox({storage,scope,send,onStatus=()=>{},onAccepted=()=>{}}){
+        // Independent storage keys avoid overwriting unrelated events in another tab.
+        // Stable event IDs make retrying an acknowledged request idempotent.
+        let running=null;
+        const memory=new Map();
+        const prefix=user=>"music_listening_outbox_v1:"+encodeURIComponent(user)+":";
+        function records(user){
+            if(!user)return [];
+            const p=prefix(user), result=new Map();
+            try{
+                for(let i=0;i<storage.length;i++){
+                    const key=storage.key(i);
+                    if(!key||!key.startsWith(p))continue;
+                    const value=storage.getItem(key);
+                    if(value){const event=JSON.parse(value);if(event&&typeof event.id==="string")result.set(key,event);}
+                }
+            }catch(_){}
+            for(const [key,event] of memory)if(key.startsWith(p))result.set(key,event);
+            return [...result.entries()];
+        }
+        function enqueue(event){
+            const user=scope();
+            if(!user)return false;
+            const key=prefix(user)+event.id, saved=records(user).find(([k])=>k===key)?.[1];
+            if(saved&&saved.final&&!event.final)return true;
+            const value={...event,listened_ms:Math.max(saved?.listened_ms||0,event.listened_ms)};
+            try{storage.setItem(key,JSON.stringify(value));memory.delete(key);}
+            catch(_){memory.set(key,value);onStatus("Listening history is pending in memory; local storage is unavailable.");}
+            return true;
+        }
+        function flush(){
+            if(running)return running;
+            const user=scope();
+            if(!user||!records(user).length)return Promise.resolve(false);
+            running=(async()=>{
+                let acceptedAny=false;
+                try{
+                    while(scope()===user&&records(user).length){
+                        const batch=records(user).slice(0,100);
+                        const response=await send(user,batch.map(([,e])=>{const {final,...payload}=e;return payload;}));
+                        if(scope()!==user)return false;
+                        const accepted=new Set(response.accepted||[]),rejected=new Set(response.rejected||[]);
+                        if(!batch.some(([,e])=>accepted.has(e.id)||rejected.has(e.id)))throw Error("No listening events acknowledged");
+                        for(const [key,event] of batch){
+                            if(!accepted.has(event.id)&&!rejected.has(event.id))continue;
+                            const latest=records(user).find(([k])=>k===key)?.[1];
+                            if(JSON.stringify(latest)!==JSON.stringify(event))continue;
+                            try{storage.removeItem(key);}catch(_){throw Error("Unable to clear acknowledged event");}
+                            memory.delete(key);
+                        }
+                        acceptedAny=acceptedAny||accepted.size>0;
+                        if(rejected.size)onStatus("Some listening events were rejected by the server.");
+                        else onStatus(records(user).length?"Listening history synchronization pending.":"Listening history synchronized.");
+                    }
+                    if(acceptedAny&&scope()===user)onAccepted();
+                    return true;
+                }catch(_){if(scope()===user)onStatus("Listening history pending; will retry on playback or reconnect.");return false;}
+            })().finally(()=>{running=null;});
+            return running;
+        }
+        return {enqueue,flush,pending:()=>records(scope()).length};
+    }
+    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,moveItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox};
 });
