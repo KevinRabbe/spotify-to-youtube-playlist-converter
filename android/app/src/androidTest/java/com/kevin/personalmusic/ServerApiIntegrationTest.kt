@@ -174,6 +174,57 @@ class ServerApiIntegrationTest {
     }
 
     @Test
+    fun overlappingPlaylistsShareOneBlobUntilTheirLastReferenceIsRemoved() {
+        val accountId = "qa-shared-blob-account"
+        val audio = ByteArray(32 * 1024) { index -> ((index * 11) % 251).toByte() }
+        val hash = MessageDigest.getInstance("SHA-256").digest(audio).joinToString("") { "%02x".format(it) }
+        server.enqueue(
+            MockResponse()
+                .setHeader("Set-Cookie", "session=shared-blob-session; Path=/; Secure; HttpOnly")
+                .setBody("{\"user_id\":\"$accountId\"}")
+        )
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(audio)))
+        assertEquals(accountId, api.login("qa-user", "synthetic-password"))
+
+        val track = Track("shared-blob-fixture", "Shared blob fixture", "QA", "QA", 1, "", hash, audio.size.toLong(), false)
+        val firstPlaylist = MusicPlaylist("shared-playlist-a", "Shared playlist A", listOf(track.id), "manual")
+        val secondPlaylist = MusicPlaylist("shared-playlist-b", "Shared playlist B", listOf(track.id), "manual")
+        val snapshot = LibrarySnapshot(accountId, listOf(track), listOf(firstPlaylist, secondPlaylist))
+        val store = OfflineStore(context)
+        store.setWifiOnly(false)
+        try {
+            store.saveSnapshot(accountId, snapshot)
+            store.setPlaylistSync(accountId, firstPlaylist, true)
+            store.setPlaylistSync(accountId, secondPlaylist, true)
+
+            val report = store.syncSelectedPlaylists(api, accountId, snapshot)
+            assertEquals(2, report.downloaded)
+            assertTrue("Both playlist references should sync without errors: ${report.failures}", report.failures.isEmpty())
+            assertEquals("Only login and one audio transfer should reach the server", 2, server.requestCount)
+            val downloadRequest = server.takeRequest()
+            assertEquals("/auth/login", downloadRequest.path)
+            val audioRequest = server.takeRequest()
+            assertEquals("/library/song/${track.id}", audioRequest.path)
+            assertEquals("session=shared-blob-session", audioRequest.getHeader("Cookie"))
+
+            val localFile = store.localFile(accountId, track.id, hash, audio.size.toLong())
+            assertTrue("Both playlists should reuse the one verified content-addressed file", localFile != null)
+            assertArrayEquals(audio, localFile!!.readBytes())
+            store.setPlaylistSync(accountId, firstPlaylist, false)
+            assertTrue("Removing one playlist must retain the blob while the other still references it",
+                store.localFile(accountId, track.id, hash, audio.size.toLong()) != null)
+
+            store.setPlaylistSync(accountId, secondPlaylist, false)
+            assertEquals("The final deselection must remove the last offline reference", null,
+                store.localFile(accountId, track.id, hash, audio.size.toLong()))
+            assertFalse("The content-addressed file should be deleted after its final reference is removed",
+                File(context.filesDir, "offline-audio/$hash").exists())
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
     fun deselectingPlaylistWaitsForTransferThenRemovesItsOfflineReference() {
         val accountId = "qa-overlap-account"
         val audio = ByteArray(48 * 1024) { index -> ((index * 7) % 253).toByte() }
