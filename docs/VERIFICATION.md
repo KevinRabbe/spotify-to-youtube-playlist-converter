@@ -264,6 +264,13 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Android build/JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 47 tests, 0 failures, 0 errors, 0 skipped. The APK at `android/app/build/outputs/apk/debug/app-debug.apk` is ignored. |
 | UI acceptance | Pending | No emulator system image/AVD is installed; no physical phone was accessed or updated. |
 
+## 2026-12-10 — Full regression at `cdcde4f`
+
+- Backend: `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -q` — 68 tests passed; one Windows symlink fixture skipped because this environment cannot create that fixture.
+- Browser: `node --test tests/test_ui_shell.js` — 40/40 passed. `node tests/browser_smoke.cjs` passed in Chrome against isolated temporary server data and generated audio; it verified Home, Library, collection destination/deduplication, filename conflicts, personal tags and account isolation, nested smart rules, manual playlist edits, Statistics, admin/user settings, compact layout, streamed Next and natural track transitions, zero JS exceptions, and zero horizontal overflow at desktop and mobile widths.
+- Android: `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 47 tests, 0 failures, 0 errors, 0 skips. APK: `android/app/build/outputs/apk/debug/app-debug.apk` (ignored).
+- Physical/emulator acceptance remains pending: no emulator system image/AVD is installed and the Pixel was not accessed. Android UI presentation, the Android 17 lock-screen controls, and audible/device-specific audio behavior remain unverified.
+
 ## 2026-12-10 — Android Library browse modes
 
 | Area | Result | Evidence |
