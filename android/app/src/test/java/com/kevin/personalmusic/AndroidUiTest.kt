@@ -65,6 +65,67 @@ class AndroidUiTest {
     }
 
     @Test
+    fun equalizerSettingsRoundTripClampsLevelsAndMapsAcrossDeviceBands() {
+        val settings = EqualizerSettings(true, listOf(-2000, -300, 0, 400, 1800))
+        val restored = EqualizerPolicy.decodeSettings(EqualizerPolicy.encodeSettings(settings))
+        assertEquals(true, restored.enabled)
+        assertEquals(listOf(-1200, -300, 0, 400, 1200), restored.levelsMillibels)
+        assertEquals(listOf(-900, 900, -300), EqualizerPolicy.levelsForBands(listOf(-1200, 0, 1200, 400, -300), listOf(60, 1000, 16000), -900, 900))
+        assertEquals(emptyList<Int>(), EqualizerPolicy.levelsForBands(emptyList(), emptyList(), -1200, 1200))
+        assertEquals(listOf(0, 0, 0, 0, 0), EqualizerPolicy.decodeSettings("damaged").levelsMillibels)
+        assertEquals(5, EqualizerPolicy.presets.getValue("Vocal").size)
+    }
+
+    @Test
+    fun sessionEqualizerFollowsAudioSessionAndReleasesWhenDisabled() {
+        val created = mutableListOf<FakeSessionEqualizer>()
+        val controller = SessionEqualizerController { sessionId ->
+            FakeSessionEqualizer(sessionId).also(created::add)
+        }
+        controller.updateSettings(EqualizerSettings(true, listOf(-600, -300, 0, 300, 600)))
+        assertEquals(0, created.size)
+        assertEquals(true, controller.updateSession(21))
+        val first = created.single()
+        assertEquals(true, first.enabled)
+        assertEquals(listOf(-600, -300, 0, 300, 600), first.levels)
+        assertEquals(true, controller.updateSession(21))
+        assertEquals(1, created.size)
+        assertEquals(true, controller.updateSession(22))
+        assertEquals(true, first.released)
+        val second = created.last()
+        assertEquals(22, second.sessionId)
+        assertEquals(true, controller.updateSettings(EqualizerSettings(false, listOf(0, 0, 0, 0, 0))))
+        assertEquals(false, second.enabled)
+        assertEquals(true, second.released)
+        controller.release()
+    }
+
+    @Test
+    fun sessionEqualizerFailureDoesNotEscapeIntoPlaybackControl() {
+        val controller = SessionEqualizerController { throw IllegalArgumentException("effect unavailable") }
+        controller.updateSettings(EqualizerSettings(true, EqualizerPolicy.presets.getValue("Flat")))
+        assertEquals(false, controller.updateSession(23))
+        assertEquals(false, controller.updateSettings(EqualizerSettings(true, EqualizerPolicy.presets.getValue("Bass"))))
+        controller.release()
+    }
+
+    private class FakeSessionEqualizer(val sessionId: Int) : SessionEqualizerEffect {
+        override val centerFrequenciesHz = EqualizerPolicy.targetFrequenciesHz
+        override val minimumMillibels = -1_000
+        override val maximumMillibels = 1_000
+        override var enabled = false
+        val levels = mutableListOf<Int>()
+        var released = false
+
+        override fun setBandLevel(index: Int, levelMillibels: Int) {
+            while (levels.size <= index) levels.add(0)
+            levels[index] = levelMillibels
+        }
+
+        override fun release() { released = true }
+    }
+
+    @Test
     fun librarySearchFiltersAndSortsTracksAndPersonalTags() {
         val first = Track("a", "Night Drive", "North", "Signals", 210, "", "", 100, true, playCount = 4, tags = listOf("road trip"))
         val second = Track("b", "Quiet Rain", "South", "Weather", 180, "", "", 90, false, playCount = 1, tags = listOf("calm", "Road Trip"))

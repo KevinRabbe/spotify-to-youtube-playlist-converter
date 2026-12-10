@@ -419,6 +419,8 @@ Verify actual browser and mobile audio capabilities before choosing an implement
 - Shuffle avoids unintended repetition.
 - Existing playback reliability is preserved.
 
+Current Android progress (2026-12-10): configurable five-band equalizer presets/sliders now attach to the active Media3 audio session and are saved per device. Policy and session lifecycle are JVM-tested; audible output remains pending physical acceptance. Intelligent shuffle is implemented in browser and Android. Crossfade, verified gapless transitions, and true track-to-track volume normalization remain outstanding; do not mark M7 complete.
+
 ## M8 — Advanced library organization and playlists
 
 **Objective:** Improve music organization, discovery and playlist creation.

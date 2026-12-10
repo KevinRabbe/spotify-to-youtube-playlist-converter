@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
     private var latestBackgroundSyncIssue: String? = null
     private var appShellVisible = false
     private var activeDestination = "home"
+    private var audioSettingsReturnDestination = "now_playing"
     private var globalSearchQuery = ""
     private var appStatusMessage = "Connected"
     private var statisticsAccountId = ""
@@ -360,6 +361,7 @@ class MainActivity : ComponentActivity() {
             "playlists" -> "Playlists"
             "downloads" -> "Downloads"
             "now_playing" -> "Now Playing"
+            "audio_settings" -> "Equalizer & audio"
             "queue" -> "Queue"
             "statistics" -> "Statistics"
             "customize_home" -> "Customize Home"
@@ -392,6 +394,7 @@ class MainActivity : ComponentActivity() {
             "playlists" -> renderPlaylists(body)
             "downloads" -> renderDownloads(body)
             "now_playing" -> renderNowPlaying(body)
+            "audio_settings" -> renderAudioSettings(body)
             "queue" -> renderQueue(body)
             "statistics" -> renderStatistics(body)
             "customize_home" -> renderHomeCustomization(body)
@@ -1312,6 +1315,9 @@ class MainActivity : ComponentActivity() {
         body.addView(AndroidUi.action(this, "Listening statistics") { showDestination("statistics") }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10.dp }
         })
+        body.addView(AndroidUi.action(this, "Equalizer & audio") { openAudioSettings() }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
+        })
     }
 
     private fun renderStatistics(body: LinearLayout) {
@@ -1910,8 +1916,76 @@ class MainActivity : ComponentActivity() {
         body.addView(AndroidUi.action(this, "Open full queue") { showQueue() }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10.dp }
         })
+        body.addView(AndroidUi.action(this, "Equalizer & audio settings") { openAudioSettings() }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
+        })
         updateNowPlaying(player)
     }
+
+    private fun renderAudioSettings(body: LinearLayout) {
+        body.addView(AndroidUi.action(this, if (audioSettingsReturnDestination == "account") "Back to Settings" else "Back to Now Playing") {
+            showDestination(audioSettingsReturnDestination)
+        })
+        body.addView(AndroidUi.label(this, "Equalizer", 18f, bold = true))
+        body.addView(AndroidUi.label(this, "Five app controls are mapped to the bands exposed by Android’s active audio output. Some devices or output paths may ignore system audio effects.", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 5.dp, 0, 10.dp) })
+        val saved = AudioSettingsStore.read(this)
+        var currentLevels = EqualizerPolicy.sanitize(saved.levelsMillibels)
+        body.addView(CheckBox(this).apply {
+            text = "Enable equalizer"
+            setTextColor(AndroidUi.PRIMARY_TEXT)
+            isChecked = saved.enabled
+            setOnCheckedChangeListener { _, checked ->
+                AudioSettingsStore.write(this@MainActivity, EqualizerSettings(checked, currentLevels))
+                status.text = if (checked) "Equalizer enabled for this device." else "Equalizer disabled."
+            }
+        })
+        listOf("Flat", "Bass", "Vocal", "Treble").chunked(2).forEach { rowPresets ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            rowPresets.forEach { preset ->
+                row.addView(AndroidUi.action(this, preset) {
+                    currentLevels = EqualizerPolicy.presets.getValue(preset)
+                    AudioSettingsStore.write(this, AudioSettingsStore.read(this).copy(levelsMillibels = currentLevels))
+                    status.text = "$preset equalizer preset selected."
+                    renderDestination("audio_settings")
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 6.dp }
+                })
+            }
+            body.addView(row)
+        }
+        body.addView(AndroidUi.label(this, "Custom bands · ±12 dB", 15f, bold = true).apply { setPadding(0, 12.dp, 0, 4.dp) })
+        EqualizerPolicy.labels.forEachIndexed { index, label ->
+            val value = AndroidUi.label(this, equalizerLevelLabel(currentLevels[index]), 12f, AndroidUi.SECONDARY_TEXT)
+            body.addView(AndroidUi.label(this, label, 13f, AndroidUi.PRIMARY_TEXT, bold = true))
+            body.addView(value)
+            body.addView(SeekBar(this).apply {
+                max = (EqualizerPolicy.MAX_MILLIBELS - EqualizerPolicy.MIN_MILLIBELS) / EqualizerPolicy.STEP_MILLIBELS
+                progress = ((currentLevels[index] - EqualizerPolicy.MIN_MILLIBELS) / EqualizerPolicy.STEP_MILLIBELS).coerceIn(0, max)
+                progressTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+                thumbTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        if (fromUser) value.text = equalizerLevelLabel(EqualizerPolicy.MIN_MILLIBELS + progress * EqualizerPolicy.STEP_MILLIBELS)
+                    }
+                    override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                        val bar = seekBar ?: return
+                        currentLevels = currentLevels.toMutableList().apply {
+                            this[index] = EqualizerPolicy.MIN_MILLIBELS + bar.progress * EqualizerPolicy.STEP_MILLIBELS
+                        }
+                        AudioSettingsStore.write(this@MainActivity, AudioSettingsStore.read(this@MainActivity).copy(levelsMillibels = currentLevels))
+                    }
+                })
+            })
+        }
+    }
+
+    private fun openAudioSettings() {
+        audioSettingsReturnDestination = if (activeDestination == "account") "account" else "now_playing"
+        showDestination("audio_settings")
+    }
+
+    private fun equalizerLevelLabel(levelMillibels: Int): String = String.format(Locale.ROOT, "%+.1f dB", levelMillibels / 100f)
 
     private fun renderQueue(body: LinearLayout) {
         val player = controller

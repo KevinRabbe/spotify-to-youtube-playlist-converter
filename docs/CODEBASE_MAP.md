@@ -19,7 +19,7 @@ Navigation aid based on the `ui/website-shell` implementation (2026-12-10), inco
 | Android Global Search matching | `GlobalSearchModel.kt` in the Android package | `AndroidUiTest.kt` |
 | Android Statistics presentation policy | `StatisticsPresentationModel.kt` in the Android package | `AndroidUiTest.kt`; backend stats period contract tests |
 | Android Statistics presentation policy | `StatisticsPresentationModel.kt` in the Android package | `AndroidUiTest.kt`; backend stats period contract tests |
-| Android playback | `PlaybackService.kt` in the same package | Media3/session instrumentation |
+| Android playback and session equalizer | `PlaybackService.kt`, `EqualizerPolicy.kt`, `AudioSettingsStore.kt` in the same package | `AndroidUiTest.kt`; Media3/session instrumentation; physical audio acceptance |
 | Android API, parsing and transfer requests | `ServerApi.kt`, `ResumableDownload.kt` | parser, HTTP contract and OkHttp range-resume integration tests |
 | Android credentials | `SecureStore.kt` | Keystore/device tests |
 | Android offline database and blobs | `OfflineStore.kt` | storage and recovery tests |

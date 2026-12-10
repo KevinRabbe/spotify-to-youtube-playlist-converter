@@ -2,6 +2,8 @@ package com.kevin.personalmusic
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.SharedPreferences
+import android.media.audiofx.Equalizer
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -37,12 +39,25 @@ class PlaybackService : MediaSessionService() {
     private var segmentStartedAt = 0L
     private var listeningEventId = ""
     private var listeningOccurredAt = ""
+    private lateinit var equalizerController: SessionEqualizerController
+    private val audioPreferences by lazy { getSharedPreferences("playback_audio", MODE_PRIVATE) }
+    private val audioPreferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == AudioSettingsStore.SETTINGS_KEY && ::equalizerController.isInitialized) {
+            if (!equalizerController.updateSettings(AudioSettingsStore.read(this))) {
+                Log.w(TAG, "Could not apply saved equalizer settings to audio session $currentAudioSessionId")
+            }
+        }
+    }
+    private var currentAudioSessionId = 0
 
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "service created")
         api = ServerApi(applicationContext)
         offlineStore = OfflineStore(applicationContext)
+        equalizerController = SessionEqualizerController { sessionId -> AndroidSessionEqualizer(Equalizer(0, sessionId)) }
+        equalizerController.updateSettings(AudioSettingsStore.read(this))
+        audioPreferences.registerOnSharedPreferenceChangeListener(audioPreferencesListener)
         val httpFactory = DefaultHttpDataSource.Factory().setUserAgent("PersonalMusicAndroid/0.1.0")
         val defaultDataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
         val dataSourceFactory = ResolvingDataSource.Factory(defaultDataSourceFactory) { dataSpec ->
@@ -57,6 +72,13 @@ class PlaybackService : MediaSessionService() {
             }
         player = exoPlayer
         exoPlayer.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                currentAudioSessionId = audioSessionId
+                if (!equalizerController.updateSession(audioSessionId)) {
+                    Log.w(TAG, "Could not bind equalizer to audio session $audioSessionId")
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 val trackId = exoPlayer.currentMediaItem?.mediaId.orEmpty()
                 Log.e("PersonalMusicPlayback", "Playback failed for track $trackId (${error.errorCodeName})", error)
@@ -135,6 +157,8 @@ class PlaybackService : MediaSessionService() {
         Log.i(TAG, "service destroying index=${player?.currentMediaItemIndex} count=${player?.mediaItemCount} state=${player?.let { playbackStateName(it.playbackState) }} playing=${player?.isPlaying}")
         captureListeningSegment()
         flushOfflineListeningEvent()
+        if (::equalizerController.isInitialized) equalizerController.release()
+        audioPreferences.unregisterOnSharedPreferenceChangeListener(audioPreferencesListener)
         session?.release()
         session = null
         player?.release()
@@ -206,4 +230,22 @@ class PlaybackService : MediaSessionService() {
             MediaItem.Builder().setMediaId(track.id).setUri(audioUri).setMediaMetadata(metadata).build()
         }
     }
+}
+
+private class AndroidSessionEqualizer(private val equalizer: Equalizer) : SessionEqualizerEffect {
+    override val centerFrequenciesHz: List<Int> = (0 until equalizer.numberOfBands.toInt())
+        .map { band -> equalizer.getCenterFreq(band.toShort()) / 1_000 }
+    private val levelRange = equalizer.bandLevelRange
+    override val minimumMillibels: Int = levelRange[0].toInt()
+    override val maximumMillibels: Int = levelRange[1].toInt()
+
+    override var enabled: Boolean
+        get() = equalizer.enabled
+        set(value) { equalizer.enabled = value }
+
+    override fun setBandLevel(index: Int, levelMillibels: Int) {
+        equalizer.setBandLevel(index.toShort(), levelMillibels.toShort())
+    }
+
+    override fun release() = equalizer.release()
 }

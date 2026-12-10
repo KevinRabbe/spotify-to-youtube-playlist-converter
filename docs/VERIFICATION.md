@@ -333,3 +333,13 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Android build and JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 54 tests, 0 failures, 0 errors, 0 skipped. JVM tests cover partial draft retention, preset reset, unedited-section retention and rejecting non-rule sections. |
 | Home preferences API | Pass | `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -p test_smart_playlists_and_tags.py -v` — 11/11 passed, including a new partial update proving that restoring one section does not erase another rule override. |
 | Physical-device acceptance | Pending | No emulator AVD is installed. Pixel was not accessed or updated. Verify editing a nested Home rule, cancel versus save, restoring one preset, and confirming Home results refresh while other sections remain customized. M5/M9 remain partial. |
+
+## 2026-12-10 — Android equalizer session controls
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Equalizer controls | Implemented | Now Playing and account settings open a dedicated screen with Flat, Bass, Vocal and Treble presets plus five configurable band controls. Settings are persisted locally on this Android device. |
+| Media3 session ownership | Pass | PlaybackService listens for Media3 audio-session changes and creates/releases the Android Equalizer effect for that session. Effect creation/application failures are contained and logged so they do not throw through playback. Preference changes reapply to the active session. |
+| Policy and lifecycle | Pass | JVM tests cover settings encoding/clamps, band interpolation/clamping across device band layouts, session rebind/release, disable and unavailable-effect failure. |
+| Android build and JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 57 tests, 0 failures, 0 errors, 0 skipped. The APK at `android/app/build/outputs/apk/debug/app-debug.apk` is ignored. |
+| Audible signal / physical device | Pending | No emulator AVD is installed and the Pixel was not accessed or updated. Confirm effect audibility, slider response, persistence, disable/reset, Bluetooth/output changes and background playback at the consolidated acceptance session. M7 remains partial; crossfade, gapless verification and true volume normalization are still outstanding. |
