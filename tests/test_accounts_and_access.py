@@ -244,6 +244,31 @@ class AccountAndAccessTests(unittest.TestCase):
         track_id = response.json()["imported"][0]["track_id"]
         self.assertIn(track_id, self.client.get("/api/library").json()["songs"])
         self.assertEqual(self.client.post("/api/library/import", files={"files": ("New Track.wav", duplicate, "audio/wav")}).json()["skipped_duplicates"], 1)
+
+        conflicts = []
+        for sample in (b"\x01\x00" * 800, b"\x10\x00" * 800):
+            audio_buffer = io.BytesIO()
+            with wave.open(audio_buffer, "wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(8000)
+                audio.writeframes(sample)
+            conflicts.append(audio_buffer.getvalue())
+        same_name = self.client.post(
+            "/api/library/import",
+            files=[("files", ("same filename.wav", conflicts[0], "audio/wav")), ("files", ("same filename.wav", conflicts[1], "audio/wav"))],
+        )
+        self.assertEqual(same_name.status_code, 200, same_name.text)
+        self.assertEqual(same_name.json()["imported_count"], 2)
+        safe_names = [row["filename"] for row in same_name.json()["imported"]]
+        self.assertEqual(len(set(safe_names)), 2)
+        self.assertTrue(all(os.path.isfile(os.path.join(main.SONGS_DIR, name)) for name in safe_names))
+        stored_bytes = []
+        for name in safe_names:
+            with open(os.path.join(main.SONGS_DIR, name), "rb") as stored:
+                stored_bytes.append(stored.read())
+        self.assertCountEqual(stored_bytes, conflicts)
+
         invalid = self.client.post("/api/library/import", files={"files": ("broken.mp3", b"not audio", "audio/mpeg")})
         self.assertEqual(invalid.status_code, 415)
         self.assertFalse(any(name.startswith(".import-") for name in os.listdir(main.SONGS_DIR)))
