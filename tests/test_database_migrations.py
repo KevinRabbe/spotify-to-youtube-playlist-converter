@@ -24,6 +24,25 @@ class DatabaseMigrationTests(unittest.TestCase):
             self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], database.SCHEMA_VERSION)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], database.SCHEMA_VERSION)
 
+    def test_v6_smart_playlists_migrate_without_losing_rules(self):
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            conn.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+            for version in range(1, 7):
+                for statement in database.MIGRATIONS[version]:
+                    conn.executescript(statement)
+                conn.execute("INSERT INTO schema_migrations(version, applied_at) VALUES (?, 'test')", (version,))
+                conn.execute(f"PRAGMA user_version = {version}")
+            conn.execute("INSERT INTO users(id, username, role, created_at) VALUES ('u1', 'owner', 'admin', 'test')")
+            rules = '{"logic":"and","rules":[]}'
+            conn.execute("INSERT INTO smart_playlists(user_id, id, name, rules_json) VALUES ('u1', 'sp1', 'Saved', ?)", (rules,))
+            conn.commit()
+
+        self.assertEqual(database.initialize(self.db_path), 7)
+        self.assertEqual(database.initialize(self.db_path), 7)
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            row = conn.execute("SELECT name, rules_json, pinned FROM smart_playlists WHERE user_id='u1' AND id='sp1'").fetchone()
+            self.assertEqual(row, ("Saved", rules, 0))
+
     def test_legacy_import_preserves_stats_and_shares_identical_media(self):
         for name in ("one.m4a", "two.m4a"):
             with open(os.path.join(self.media_root, name), "wb") as f:

@@ -241,7 +241,7 @@
         const q=query.trim().toLowerCase();
         const rows=[...manual,...smart.map(p=>({...p,type:"smart"}))].filter(p=>(filter==="all"||filter==="imported"&&p.type!=="local"&&p.type!=="smart"||p.type===filter)&&String(p.name||"").toLowerCase().includes(q));
         const name=(a,b)=>String(a.name||"").localeCompare(String(b.name||""),undefined,{sensitivity:"base"});
-        return rows.sort((a,b)=>sort==="count"?(b.count||0)-(a.count||0)||name(a,b):sort==="name"?name(a,b):Number(!!b.pinned)-Number(!!a.pinned)||name(a,b));
+        return rows.sort((a,b)=>sort==="count"?(b.count||0)-(a.count||0)||name(a,b):sort==="name"?name(a,b):sort==="updated"?(Date.parse(b.updated_at||"")||0)-(Date.parse(a.updated_at||"")||0)||name(a,b):Number(!!b.pinned)-Number(!!a.pinned)||name(a,b));
     }
     function shuffledCopy(values,random=Math.random){
         const result=values.slice();

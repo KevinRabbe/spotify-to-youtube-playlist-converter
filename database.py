@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 MIGRATIONS = {
@@ -201,6 +201,9 @@ MIGRATIONS = {
             preferences_json TEXT NOT NULL DEFAULT '{}'
         );
         """,
+    ),
+    7: (
+        "ALTER TABLE smart_playlists ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;",
     ),
 }
 
@@ -489,10 +492,10 @@ def save_state(
             for smart_id, raw_smart in smart_playlists.items():
                 smart = raw_smart if isinstance(raw_smart, dict) else {}
                 conn.execute(
-                    "INSERT INTO smart_playlists(user_id, id, name, rules_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO smart_playlists(user_id, id, name, rules_json, created_at, updated_at, pinned) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (uid, str(smart_id), str(smart.get("name") or smart_id),
                      json.dumps(smart.get("rules") or {"logic": "and", "rules": []}, ensure_ascii=False, separators=(",", ":")),
-                     str(smart.get("created_at") or ""), str(smart.get("updated_at") or "")),
+                     str(smart.get("created_at") or ""), str(smart.get("updated_at") or ""), int(bool(smart.get("pinned")))),
                 )
             preferences = user.get("preferences") if isinstance(user.get("preferences"), dict) else {}
             conn.execute(

@@ -1368,6 +1368,7 @@ def api_playlists(request: Request):
             "name": str(pdata.get("name") or pid),
             "count": len(pdata.get("video_ids") or []),
             "pinned": bool(pdata.get("pinned") or False),
+            "updated_at": str(pdata.get("updated_at") or ""),
         })
 
     for pid, pdata in (lib.get("local_playlists") or {}).items():
@@ -1379,6 +1380,7 @@ def api_playlists(request: Request):
             "name": str(pdata.get("name") or pid),
             "count": len(pdata.get("video_ids") or []),
             "pinned": bool(pdata.get("pinned") or False),
+            "updated_at": str(pdata.get("updated_at") or ""),
         })
 
     playlists.sort(key=lambda x: (0 if x.get("pinned") else 1, x["type"], x["name"].lower()))
@@ -1627,7 +1629,7 @@ def api_smart_playlists(request: Request):
             count = len(evaluate_library_rules(rows, playlist.get("rules") or {"logic": "and", "rules": []}))
         except RuleValidationError:
             count = 0
-        response.append({"id": playlist_id, "name": str(playlist.get("name") or playlist_id), "count": count, "rules": playlist.get("rules") or {"logic": "and", "rules": []}})
+        response.append({"id": playlist_id, "name": str(playlist.get("name") or playlist_id), "count": count, "rules": playlist.get("rules") or {"logic": "and", "rules": []}, "pinned": bool(playlist.get("pinned")), "updated_at": str(playlist.get("updated_at") or "")})
     return JSONResponse(sorted(response, key=lambda row: row["name"].casefold()))
 
 
@@ -1644,7 +1646,7 @@ def api_smart_playlist_create(request: Request, payload: dict = Body(...)):
     lib = CatalogService.load_user_library(user_id)
     saved = lib.setdefault("smart_playlists", {})
     playlist_id = f"sp_{uuid.uuid4().hex[:12]}"
-    saved[playlist_id] = {"name": name, "rules": rules, "created_at": now_iso(), "updated_at": now_iso()}
+    saved[playlist_id] = {"name": name, "rules": rules, "pinned": False, "created_at": now_iso(), "updated_at": now_iso()}
     CatalogService.save_user_library(lib, user_id)
     return JSONResponse({"id": playlist_id, "name": name}, status_code=201)
 
@@ -1666,6 +1668,10 @@ def api_smart_playlist_update(request: Request, playlist_id: str, payload: dict 
             playlist["rules"] = validate_rules(payload["rules"])
         except RuleValidationError as exc:
             _raise_bad_request(request, "invalid_library_rules", str(exc))
+    if "pinned" in (payload or {}):
+        if not isinstance(payload["pinned"], bool):
+            _raise_bad_request(request, "invalid_smart_playlist_pin", "Pinned must be true or false.")
+        playlist["pinned"] = payload["pinned"]
     playlist["updated_at"] = now_iso()
     CatalogService.save_user_library(lib, user_id)
     return JSONResponse({"ok": True})
@@ -1698,7 +1704,7 @@ def api_smart_playlist_tracks(request: Request, playlist_id: str):
 
 
 @app.post("/api/smart-playlists/{playlist_id}/convert")
-def api_smart_playlist_convert(request: Request, playlist_id: str):
+def api_smart_playlist_convert(request: Request, playlist_id: str, payload: dict | None = Body(default=None)):
     user_id = _effective_user_id(request)
     lib = CatalogService.load_user_library(user_id)
     playlist = (lib.get("smart_playlists") or {}).get(playlist_id)
@@ -1708,11 +1714,15 @@ def api_smart_playlist_convert(request: Request, playlist_id: str):
         rows = evaluate_library_rules(_library_rule_rows(lib, user_id), playlist.get("rules"))
     except RuleValidationError as exc:
         _raise_bad_request(request, "invalid_library_rules", str(exc))
+    requested_name = str((payload or {}).get("name") or "").strip()
+    if requested_name and len(requested_name) > 100:
+        _raise_bad_request(request, "invalid_local_playlist_name", "Name must contain 1 to 100 characters.")
     local = lib.setdefault("local_playlists", {})
     manual_id = f"lp_{uuid.uuid4().hex[:10]}"
-    local[manual_id] = {"name": str(playlist.get("name") or "Smart playlist"), "video_ids": [row["video_id"] for row in rows], "created_at": now_iso(), "updated_at": now_iso()}
+    manual_name = requested_name or str(playlist.get("name") or "Smart playlist")
+    local[manual_id] = {"name": manual_name, "video_ids": [row["video_id"] for row in rows], "created_at": now_iso(), "updated_at": now_iso()}
     CatalogService.save_user_library(lib, user_id)
-    return JSONResponse({"id": manual_id, "count": len(rows)}, status_code=201)
+    return JSONResponse({"id": manual_id, "name": manual_name, "count": len(rows)}, status_code=201)
 
 
 @app.patch('/api/playlists/{playlist_type}/{playlist_id}')
@@ -1747,6 +1757,7 @@ def api_playlist_rename(request: Request, playlist_type: str, playlist_id: str, 
         pdata["name"] = str(name).strip()
     if has_pin:
         pdata["pinned"] = pin_value
+    pdata["updated_at"] = now_iso()
     CatalogService.save_user_library(lib, user_id)
     return JSONResponse({"ok": True})
 

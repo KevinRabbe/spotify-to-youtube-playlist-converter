@@ -208,3 +208,10 @@ Updated: 2026-12-10
 - Confirmed Media3's default notification derives action buttons from the live Player state and is already being used. Added a valid immutable session-activity `PendingIntent`, activity reconnection to the current session, and controller-connection/available-command diagnostics, without changing queue transitions or playback policy.
 - `:app:assembleDebug :app:testDebugUnitTest --offline` passed after the change; 28 JVM tests pass. No Android emulator image/AVD is installed, and the refreshed APK was not installed on the physical phone.
 - Lock-screen controls, tap-through, Bluetooth controls and server-off playback remain pending physical acceptance. M5 and M6 remain open; the earlier manual Next/background playback result remains confirmed.
+
+## M8 — Smart playlist pinning and named conversion (2026-12-10)
+
+- Smart playlists can now be pinned/unpinned from the playlist overview and appear with manual/imported playlist shortcuts. Pin state is account-private and stored in the normalized SQLite projection; schema migration v7 adds the field with a safe `0` default and retains saved smart-playlist rules. Playlist overview now also sorts all types by latest update time; supported edits refresh that timestamp.
+- Converting a smart playlist opens the existing name dialog, prefilled with a manual-copy name. The API accepts an optional validated name, preserving the previous same-name behavior for older clients. The conversion remains a snapshot of current matching tracks.
+- Regression coverage includes v6-to-v7 migration preservation, persisted pin state, invalid pin/name rejection, chosen conversion names, updated-time sorting, and the actual DOM-stub pin/conversion interactions. M8 remains partial; detailed import conflict resolution remains open, along with rendered-browser acceptance.
+- The Pixel was not accessed or updated.

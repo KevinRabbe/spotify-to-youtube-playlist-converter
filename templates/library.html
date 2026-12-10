@@ -134,7 +134,7 @@
                             </div>
                         </div>
                         <input id="playlist_overview_search" type="search" placeholder="Find a playlist" aria-label="Find a playlist">
-                        <div class="playlist-overview-filters"><select class="select select-sm" id="playlist_type_filter" aria-label="Playlist type"><option value="all">All</option><option value="local">Manual</option><option value="smart">Smart</option><option value="imported">Imported</option></select><select class="select select-sm" id="playlist_overview_sort" aria-label="Playlist order"><option value="pinned">Pinned first</option><option value="name">Name A–Z</option><option value="count">Most tracks</option></select></div>
+                        <div class="playlist-overview-filters"><select class="select select-sm" id="playlist_type_filter" aria-label="Playlist type"><option value="all">All</option><option value="local">Manual</option><option value="smart">Smart</option><option value="imported">Imported</option></select><select class="select select-sm" id="playlist_overview_sort" aria-label="Playlist order"><option value="pinned">Pinned first</option><option value="updated">Recently updated</option><option value="name">Name A–Z</option><option value="count">Most tracks</option></select></div>
                         <div class="list" id="playlist_list"></div>
                     </div>
 
@@ -770,7 +770,8 @@
         function renderPinnedShortcuts() {
             const target = $("#pinned_shortcuts");
             target.replaceChildren();
-            for (const playlist of (state.playlists || []).filter(item => item.pinned)) {
+            const allPlaylists=[...(state.playlists||[]),...(state.smartPlaylists||[]).map(item=>({...item,type:"smart"}))];
+            for (const playlist of allPlaylists.filter(item => item.pinned)) {
                 const button = document.createElement("button");
                 button.type = "button";
                 button.className = "rail-item";
@@ -1706,22 +1707,18 @@
                 const play=document.createElement("button");play.type="button";play.className="icon-btn";MusicShell.setIcon(play,"play","Play "+pl.name);
                 play.addEventListener("click",()=>playPlaylistById(pl.type,pl.id).catch(err=>toast(err.message||err)));
                 const action=document.createElement("button");action.type="button";action.className="icon-btn pin-btn"+(pl.pinned?" active":"");
-                if(pl.type==="smart"){
-                    MusicShell.setIcon(action,"edit","Edit smart playlist rules");
-                    action.addEventListener("click",()=>openSmartPlaylistEditor(pl));
-                }else{
-                    MusicShell.setIcon(action,"pin",pl.pinned?"Unpin playlist":"Pin playlist");
-                    action.addEventListener("click",async()=>{
-                        if(action.disabled)return;
-                        action.disabled=true;
-                        try{
-                            await apiSend("/api/playlists/"+encodeURIComponent(pl.type)+"/"+encodeURIComponent(pl.id),"PATCH",{pinned:!pl.pinned});
-                            await refresh();
-                            if(state.view==="playlists"&&state.selectedPlaylist)await selectPlaylist(state.selectedPlaylist.type,state.selectedPlaylist.id);
-                        }catch(err){toast(err.message||err);}
-                        finally{action.disabled=false;}
-                    });
-                }
+                MusicShell.setIcon(action,"pin",pl.pinned?"Unpin playlist":"Pin playlist");
+                action.addEventListener("click",async()=>{
+                    if(action.disabled)return;
+                    action.disabled=true;
+                    try{
+                        if(pl.type==="smart")await apiSend("/api/smart-playlists/"+encodeURIComponent(pl.id),"PATCH",{pinned:!pl.pinned});
+                        else await apiSend("/api/playlists/"+encodeURIComponent(pl.type)+"/"+encodeURIComponent(pl.id),"PATCH",{pinned:!pl.pinned});
+                        await refresh();
+                        if(state.view==="playlists"&&state.selectedPlaylist)await selectPlaylist(state.selectedPlaylist.type,state.selectedPlaylist.id);
+                    }catch(err){toast(err.message||err);}
+                    finally{action.disabled=false;}
+                });
                 row.append(item,play,action);list.appendChild(row);
             }
         }
@@ -2614,7 +2611,7 @@
             state.modalMode = mode;
             state.modalTarget = target;
             $("#modal_title").textContent = mode === "new_playlist" ? "New Playlist" :
-                (mode === "rename_playlist" ? "Rename Playlist" : "Rename Song");
+                mode === "rename_playlist" ? "Rename Playlist" : mode === "convert_smart_playlist" ? "Name Manual Copy" : "Rename Song";
             $("#modal_name").value = currentName || "";
             b.hidden = false;
             m.hidden = false;
@@ -2660,6 +2657,16 @@
                 await apiSend(`/api/playlists/${encodeURIComponent(t.type)}/${encodeURIComponent(t.id)}`, "PATCH", { name });
                 await refresh();
                 if (state.view === "playlists" && state.selectedPlaylist) await selectPlaylist(state.selectedPlaylist.type, state.selectedPlaylist.id);
+                return;
+            }
+
+            if (mode === "convert_smart_playlist") {
+                if (!t?.id) return;
+                const converted = await apiSend(`/api/smart-playlists/${encodeURIComponent(t.id)}/convert`, "POST", {name});
+                await refresh();
+                setView("playlists");
+                if(await selectPlaylist("local", converted.id))await openPlaylistBuilder();
+                toast(`Created “${converted.name}” with ${converted.count} tracks`);
                 return;
             }
 
@@ -2908,12 +2915,8 @@
         $("#btn_convert_smart_playlist").addEventListener("click", async () => {
             const id = state.selectedPlaylist?.id;
             if (!id) return;
-            try {
-                const converted = await apiSend(`/api/smart-playlists/${encodeURIComponent(id)}/convert`, "POST", {});
-                await refresh();
-                if(await selectPlaylist("local", converted.id))await openPlaylistBuilder();
-                toast(`Created manual playlist with ${converted.count} tracks`);
-            } catch (err) { toast(err); }
+            const source=(state.smartPlaylists||[]).find(item=>item.id===id);
+            openModal("convert_smart_playlist",{id},`${source?.name||"Smart playlist"} (Manual copy)`);
         });
         $("#btn_rename_playlist").addEventListener("click", () => {
             if (!state.selectedPlaylist) return;

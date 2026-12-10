@@ -109,14 +109,26 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         created = self.client.post("/api/smart-playlists", json={"name": "Evening jazz", "rules": rules})
         self.assertEqual(created.status_code, 201, created.text)
         playlist_id = created.json()["id"]
+        self.assertFalse(self.client.get("/api/smart-playlists").json()[0]["pinned"])
+        self.assertEqual(self.client.patch(f"/api/smart-playlists/{playlist_id}", json={"pinned": True}).status_code, 200)
+        self.assertTrue(self.client.get("/api/smart-playlists").json()[0]["pinned"])
+        with database.connection(main._database_path()) as conn:
+            self.assertEqual(conn.execute("SELECT pinned FROM smart_playlists WHERE user_id=? AND id=?", (main.DEFAULT_USER_ID, playlist_id)).fetchone()["pinned"], 1)
+        self.assertEqual(self.client.patch(f"/api/smart-playlists/{playlist_id}", json={"pinned": "true"}).status_code, 400)
         with database.connection(main._database_path()) as conn:
             saved_rules = conn.execute("SELECT rules_json FROM smart_playlists WHERE user_id=? AND id=?", (main.DEFAULT_USER_ID, playlist_id)).fetchone()
         self.assertEqual(json.loads(saved_rules["rules_json"]), rules)
         self.assertEqual(self.client.get("/api/smart-playlists").json()[0]["count"], 1)
         self.assertEqual([row["video_id"] for row in self.client.get(f"/api/smart-playlists/{playlist_id}/tracks").json()], ["track01"])
-        converted = self.client.post(f"/api/smart-playlists/{playlist_id}/convert")
+        self.assertEqual(self.client.post(f"/api/smart-playlists/{playlist_id}/convert", json={"name": "Evening drive" * 10}).status_code, 400)
+        unnamed = self.client.post(f"/api/smart-playlists/{playlist_id}/convert")
+        self.assertEqual(unnamed.status_code, 201, unnamed.text)
+        self.assertEqual(unnamed.json()["name"], "Evening jazz")
+        converted = self.client.post(f"/api/smart-playlists/{playlist_id}/convert", json={"name": "Evening drive"})
         self.assertEqual(converted.status_code, 201, converted.text)
         manual_id = converted.json()["id"]
+        self.assertEqual(converted.json()["name"], "Evening drive")
+        self.assertEqual(self.client.get("/api/library").json()["local_playlists"][manual_id]["name"], "Evening drive")
         self.assertEqual(self.client.get(f"/api/playlist/local/{manual_id}").json()["tracks"][0]["video_id"], "track01")
 
         nested_update = {"logic": "or", "rules": [

@@ -2,7 +2,13 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
-## Latest run — 2026-12-10
+## Latest verification — smart playlist follow-up (2026-12-10)
+
+- Isolated baseline before the change: full Python suite passed 65 tests with one Windows symlink fixture skipped; `node --test tests/test_ui_shell.js` passed 35 DOM-stub tests.
+- After the change: full isolated Python suite passed 66 tests with the same Windows symlink fixture skipped; browser DOM-stub suite passed 36/36, including smart pinning, named conversion and updated-time order; Python `py_compile` and `git diff --check` passed. Offline Gradle `:app:assembleDebug :app:testDebugUnitTest --rerun-tasks` executed all 41 tasks successfully; JUnit XML reports 28 passed, 0 failures, 0 skipped.
+- This verifies migration and request/UI behavior with isolated synthetic fixtures. A rendered browser run and Pixel acceptance remain pending. The Pixel was not accessed or updated.
+
+## Prior recorded M4–M9 verification — 2026-12-10
 
 - Backend: 56 unittests pass with `MODE=local` and isolated temporary data, media, backup and temp roots; one Windows symlink fixture is skipped because creating it is denied. Includes v6 migration, normalized smart-playlist and Home-preference persistence, per-user tags, smart rules, mobile event-driven Home activity, listening aggregates and monthly history, bulk tag editing, local playlist editing, broader byte-range responses, simultaneous authorized account streams, and builder filters for all 12 approved rule properties.
 - Static checks: Python `py_compile`, the reusable browser-template ID/reference test, `node --check` on the actual inline browser script and `git diff --check` pass.

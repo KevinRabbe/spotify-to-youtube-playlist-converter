@@ -96,8 +96,9 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     const homeRules={favorites:{logic:"and",rules:[{field:"favorite",operator:"eq",value:true}],limit:5000},recently_played:{logic:"and",rules:[],limit:5000}};
     const homeSections=["recently_played","favorites"];
     const stats={total_songs:120,total_plays:100,total_duration_seconds:28800,favorite_songs:30,home_collections:{recently_played:[{video_id:"track-0"}],favorites:[{video_id:"track-0"}]},home_collection_counts:{favorites:30,recently_played:120},top_songs:[],top_artists:[]};
-    const payloads={"/api/library":{songs,track_tags:tags,context:{user_id:"test-user",username:"Test",role:"user"}},"/api/playlists":playlists,"/api/smart-playlists":[],"/api/preferences":{home_sections:homeSections,home_rules:homeRules,home_default_rules:homeRules,home_default_sections:homeSections},"/api/stats":stats,"/api/devices":{devices:[{id:"d1",name:"Browser"}],device:{id:"d1"}},"/api/playback-sessions":{sessions:[]},"/api/collections":{collections:[{id:"private:test-user",name:"My collection",owner_user_id:"test-user",owner_username:"Test",visibility:"private"}]},"/api/collections/private%3Atest-user/members":{members:[{user_id:"guest",username:"Guest",active:true}]},"/api/collections/private%3Atest-user/share-targets":{users:[{id:"test-user",username:"Test"},{id:"guest",username:"Guest"}]},"/api/users":{users:[{id:"test-user",username:"Test",role:"admin",active:true},{id:"guest",username:"Guest",role:"user",active:true}]},"/api/system/info":{mode:"remote",bind_host:"127.0.0.1",port:8000,has_ffmpeg:false,paths:{media_root:"/synthetic/media"},capabilities:{range_streaming:true}},"/api/library/import-roots":{roots:[{id:"synthetic",name:"Music root"}]},"/api/backups":[{file:"library_backup_test.json",size_bytes:1024,modified_at:"2026-12-10"}],"/auth/sessions":{sessions:[{id:"s1",device_id:"d1",created_at:"2026-12-10",last_seen_at:"2026-12-10"}],current_session_id:"s1"}};
-    let writes=0;const listeningRequests=[];const backupRequests=[];let uuidCounter=0;
+    const smartPlaylists=[];
+    const payloads={"/api/library":{songs,track_tags:tags,context:{user_id:"test-user",username:"Test",role:"user"}},"/api/playlists":playlists,"/api/smart-playlists":smartPlaylists,"/api/preferences":{home_sections:homeSections,home_rules:homeRules,home_default_rules:homeRules,home_default_sections:homeSections},"/api/stats":stats,"/api/devices":{devices:[{id:"d1",name:"Browser"}],device:{id:"d1"}},"/api/playback-sessions":{sessions:[]},"/api/collections":{collections:[{id:"private:test-user",name:"My collection",owner_user_id:"test-user",owner_username:"Test",visibility:"private"}]},"/api/collections/private%3Atest-user/members":{members:[{user_id:"guest",username:"Guest",active:true}]},"/api/collections/private%3Atest-user/share-targets":{users:[{id:"test-user",username:"Test"},{id:"guest",username:"Guest"}]},"/api/users":{users:[{id:"test-user",username:"Test",role:"admin",active:true},{id:"guest",username:"Guest",role:"user",active:true}]},"/api/system/info":{mode:"remote",bind_host:"127.0.0.1",port:8000,has_ffmpeg:false,paths:{media_root:"/synthetic/media"},capabilities:{range_streaming:true}},"/api/library/import-roots":{roots:[{id:"synthetic",name:"Music root"}]},"/api/backups":[{file:"library_backup_test.json",size_bytes:1024,modified_at:"2026-12-10"}],"/auth/sessions":{sessions:[{id:"s1",device_id:"d1",created_at:"2026-12-10",last_seen_at:"2026-12-10"}],current_session_id:"s1"}};
+    let writes=0;const listeningRequests=[];const backupRequests=[];const conversionRequests=[];let uuidCounter=0;
     const fetch=async (url,options={})=>{
         if(failed)throw new TypeError("network disconnected");
         if(url.startsWith("/api/stats/activity?period=")){
@@ -107,6 +108,17 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
         if(url==="/api/listening-events"){const body=JSON.parse(options.body);listeningRequests.push(body);return {ok:true,json:async()=>({accepted:body.events.map(e=>e.id),rejected:[]})};}
         if(url==="/api/backup"&&options.method==="POST"){backupRequests.push("backup");return {ok:true,json:async()=>({backup_file:"safety_backup.json",size_bytes:2048})};}
         if(url==="/api/restore"&&options.method==="POST"){backupRequests.push("restore");return {ok:true,json:async()=>({restored_from:JSON.parse(options.body).backup_file})};}
+        if(url.startsWith("/api/smart-playlists/")&&options.method==="PATCH"){
+            const id=decodeURIComponent(url.slice("/api/smart-playlists/".length));
+            const playlist=smartPlaylists.find(item=>item.id===id);
+            if(!playlist)return {ok:false,text:async()=>"not found"};
+            Object.assign(playlist,JSON.parse(options.body));writes++;return {ok:true,json:async()=>({ok:true})};
+        }
+        if(url.startsWith("/api/smart-playlists/")&&url.endsWith("/convert")&&options.method==="POST"){
+            const body=JSON.parse(options.body);conversionRequests.push(body.name);
+            return {ok:true,status:201,json:async()=>({id:"converted",name:body.name,count:2})};
+        }
+        if(url==="/api/playlist/local/converted")return {ok:true,json:async()=>({id:"converted",type:"local",name:conversionRequests.at(-1),tracks:[{video_id:"track-1",...songs["track-1"]}]})};
         if(url.startsWith("/api/devices/")&&options.method==="DELETE")return {ok:true,json:async()=>({ok:true})};
         if(url.startsWith("/auth/sessions/")&&options.method==="DELETE")return {ok:true,json:async()=>({ok:true})};
         if(url==="/auth/logout"&&options.method==="POST")return {ok:true,json:async()=>({ok:true})};
@@ -133,7 +145,7 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
     const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox,loadStatsActivity,openStatsFocus,renderStats,restoreServerBackup};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")});
-    return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;},listeningRequests,backupRequests};
+    return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;},listeningRequests,backupRequests,conversionRequests,smartPlaylists};
 }
 async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}
 
@@ -283,12 +295,32 @@ test("confirmed import reports duplicates and exposes imported tracks without st
 });
 
 test("playlist overview filters and sorts without changing input; shuffled snapshot preserves membership",()=>{
-    const rows=[{id:"a",type:"local",name:"Evening",count:2},{id:"b",type:"imported",name:"Morning",count:3,pinned:true}];
+    const rows=[{id:"a",type:"local",name:"Evening",count:2,updated_at:"2026-02-01T10:00:00"},{id:"b",type:"imported",name:"Morning",count:3,pinned:true,updated_at:"2026-03-01T10:00:00"}];
     assert.deepEqual(ui.playlistOverview(rows,[{id:"c",name:"Smart",count:9}],"","all","count").map(p=>p.id),["c","b","a"]);
     assert.deepEqual(ui.playlistOverview(rows,[],"mor","imported","name").map(p=>p.id),["b"]);
+    assert.deepEqual(ui.playlistOverview(rows,[],"","all","updated").map(p=>p.id),["b","a"]);
     assert.deepEqual(ui.shuffledCopy(["a","b","c"],()=>0).slice().sort(),["a","b","c"]);
     assert.deepEqual(ui.moveItem(["a","b","c"],0,2),["b","c","a"]);
     assert.equal(ui.moveItem(["a"],0,3),null);
+});
+
+test("smart playlists can be pinned and converted with a chosen manual-copy name",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.smartPlaylists.push({id:"sp1",name:"Evening jazz",count:2,pinned:false,rules:{logic:"and",rules:[]}});
+    a.app.refresh();await settle();a.app.renderPlaylistsList();
+    const row=a.get("playlist_list").options.find(item=>item.dataset.playlistId==="sp1");
+    assert.ok(row);row.options[2].emit("click");await settle();
+    assert.equal(a.smartPlaylists[0].pinned,true);
+    assert.equal(a.get("pinned_shortcuts").options.length,2);
+
+    a.app.state.selectedPlaylist={type:"smart",id:"sp1"};
+    a.get("btn_convert_smart_playlist").emit("click");
+    assert.equal(a.get("modal_title").textContent,"Name Manual Copy");
+    assert.equal(a.get("modal_name").value,"Evening jazz (Manual copy)");
+    a.get("modal_name").value="Road trip mix";
+    a.get("modal_save").emit("click");await settle();
+    assert.deepEqual(a.conversionRequests,["Road trip mix"]);
+    assert.deepEqual(a.app.state.selectedPlaylist,{type:"local",id:"converted"});
 });
 test("builder composes nested rules with search, retaining top-level sort and limit",()=>{
     const advanced={logic:"or",rules:[{field:"favorite",operator:"eq",value:true}],sort:{field:"title",direction:"desc"},limit:20};
