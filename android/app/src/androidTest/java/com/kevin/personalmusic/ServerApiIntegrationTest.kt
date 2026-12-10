@@ -179,6 +179,54 @@ class ServerApiIntegrationTest {
     }
 
     @Test
+    fun listeningEventAcknowledgementsRetainRejectedEventsAndRetryOnlyThoseIds() {
+        val accountId = "qa-listening-sync-account"
+        val acceptedId = "a".repeat(32)
+        val rejectedId = "b".repeat(32)
+        server.enqueue(
+            MockResponse()
+                .setHeader("Set-Cookie", "session=listening-sync-session; Path=/; Secure; HttpOnly")
+                .setBody("{\"user_id\":\"$accountId\"}")
+        )
+        server.enqueue(MockResponse().setBody("{\"accepted\":[\"$acceptedId\"],\"rejected\":[\"$rejectedId\"]}"))
+        server.enqueue(MockResponse().setBody("{\"accepted\":[\"$rejectedId\"],\"rejected\":[]}"))
+        assertEquals(accountId, api.login("qa-user", "synthetic-password"))
+
+        val store = OfflineStore(context)
+        try {
+            store.queueListeningEvent(accountId, "track-played", acceptedId, 12_500, "2026-12-10T12:00:00Z", "played")
+            store.queueListeningEvent(accountId, "track-skipped", rejectedId, 3_000, "2026-12-10T12:01:00Z", "skipped")
+
+            val first = api.syncListeningEvents(store.pendingEvents(accountId))
+            assertEquals(setOf(acceptedId), first.accepted)
+            assertEquals(setOf(rejectedId), first.rejected)
+            store.removeAcceptedEvents(first.accepted)
+            assertEquals("Only the rejected event should remain queued", listOf(rejectedId), store.pendingEvents(accountId).map { it.id })
+
+            val retry = api.syncListeningEvents(store.pendingEvents(accountId))
+            assertEquals(setOf(rejectedId), retry.accepted)
+            assertTrue(retry.rejected.isEmpty())
+            store.removeAcceptedEvents(retry.accepted)
+            assertTrue("Accepted event IDs must be removed after acknowledgement", store.pendingEvents(accountId).isEmpty())
+
+            server.takeRequest().also { assertEquals("/auth/login", it.path) }
+            val firstSync = server.takeRequest()
+            assertEquals("/api/listening-events", firstSync.path)
+            assertEquals("session=listening-sync-session", firstSync.getHeader("Cookie"))
+            val firstBody = firstSync.body.readUtf8()
+            assertTrue(firstBody.contains(acceptedId))
+            assertTrue(firstBody.contains(rejectedId))
+            val retrySync = server.takeRequest()
+            assertEquals("/api/listening-events", retrySync.path)
+            val retryBody = retrySync.body.readUtf8()
+            assertTrue("Only the rejected ID should be sent again", retryBody.contains(rejectedId))
+            assertTrue("An acknowledged ID must not be sent again", !retryBody.contains(acceptedId))
+        } finally {
+            store.close()
+        }
+    }
+
+    @Test
     fun overlappingPlaylistsShareOneBlobUntilTheirLastReferenceIsRemoved() {
         val accountId = "qa-shared-blob-account"
         val audio = ByteArray(32 * 1024) { index -> ((index * 11) % 251).toByte() }

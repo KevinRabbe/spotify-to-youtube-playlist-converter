@@ -17,6 +17,7 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
+import java.util.UUID
 
 /** End-to-end Android -> emulator host bridge -> isolated FastAPI server coverage. */
 @RunWith(AndroidJUnit4::class)
@@ -93,6 +94,26 @@ class FastApiBackendIntegrationTest {
         assertEquals(track.byteSize, bytes.size.toLong())
         val actualHash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         assertEquals(track.contentSha256, actualHash)
+
+        val event = PendingListeningEvent(
+            id = UUID.randomUUID().toString().replace("-", ""),
+            trackId = track.id,
+            listenedMs = 45_000,
+            occurredAt = "2026-12-10T12:30:00Z",
+            eventType = "played",
+        )
+        store.queueListeningEvent(accountId, event.trackId, event.id, event.listenedMs, event.occurredAt, event.eventType)
+        val queued = store.pendingEvents(accountId).single()
+        val acknowledgement = client.syncListeningEvents(listOf(queued))
+        assertEquals(setOf(event.id), acknowledgement.accepted)
+        assertTrue("A valid offline listening event must not be rejected", acknowledgement.rejected.isEmpty())
+        store.removeAcceptedEvents(acknowledgement.accepted)
+        assertTrue("Accepted offline events should be removed from the Android outbox", store.pendingEvents(accountId).isEmpty())
+        val duplicateAcknowledgement = client.syncListeningEvents(listOf(event))
+        assertEquals("The server should idempotently acknowledge a repeated event ID", setOf(event.id), duplicateAcknowledgement.accepted)
+        val listeningStats = client.loadStatistics()
+        assertEquals("A duplicate event ID must not count twice", 1, listeningStats.optInt("listening_sessions"))
+        assertEquals(45_000L, listeningStats.optLong("total_listening_ms"))
 
         client.logout()
         assertTrue(client.cookieHeaderFor("${client.serverUrl()}/api/library").isBlank())
