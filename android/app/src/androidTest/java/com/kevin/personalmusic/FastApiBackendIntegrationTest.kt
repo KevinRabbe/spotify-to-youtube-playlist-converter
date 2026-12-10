@@ -8,6 +8,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.uiAutomator
 import okhttp3.tls.HandshakeCertificates
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -117,18 +118,19 @@ class FastApiBackendIntegrationTest {
             occurredAt = "2026-12-10T12:30:00Z",
             eventType = "played",
         )
+        val statsBeforeEvent = client.loadStatistics()
         store.queueListeningEvent(accountId, event.trackId, event.id, event.listenedMs, event.occurredAt, event.eventType)
-        val queued = store.pendingEvents(accountId).single()
+        val queued = store.pendingEvents(accountId).single { it.id == event.id }
         val acknowledgement = client.syncListeningEvents(listOf(queued))
         assertEquals(setOf(event.id), acknowledgement.accepted)
         assertTrue("A valid offline listening event must not be rejected", acknowledgement.rejected.isEmpty())
         store.removeAcceptedEvents(acknowledgement.accepted)
-        assertTrue("Accepted offline events should be removed from the Android outbox", store.pendingEvents(accountId).isEmpty())
+        assertTrue("Accepted offline listening event should be removed from the Android outbox", store.pendingEvents(accountId).none { it.id == event.id })
         val duplicateAcknowledgement = client.syncListeningEvents(listOf(event))
         assertEquals("The server should idempotently acknowledge a repeated event ID", setOf(event.id), duplicateAcknowledgement.accepted)
         val listeningStats = client.loadStatistics()
-        assertEquals("A duplicate event ID must not count twice", 1, listeningStats.optInt("listening_sessions"))
-        assertEquals(45_000L, listeningStats.optLong("total_listening_ms"))
+        assertEquals("A duplicate event ID must not count twice", statsBeforeEvent.optInt("listening_sessions") + 1, listeningStats.optInt("listening_sessions"))
+        assertEquals(statsBeforeEvent.optLong("total_listening_ms") + 45_000L, listeningStats.optLong("total_listening_ms"))
 
         client.logout()
         assertTrue(client.cookieHeaderFor("${client.serverUrl()}/api/library").isBlank())
@@ -178,6 +180,15 @@ class FastApiBackendIntegrationTest {
                 if (!readyAndPlaying) SystemClock.sleep(50)
             }
             assertTrue("Media3 must stream the authenticated FastAPI audio URI through the production MediaSession", readyAndPlaying)
+
+            uiAutomator { device.pressHome() }
+            SystemClock.sleep(750)
+            var stillPlayingInBackground = false
+            instrumentation.runOnMainSync {
+                stillPlayingInBackground = controller?.playbackState == Player.STATE_READY && controller?.isPlaying == true &&
+                    controller?.currentMediaItem?.mediaId == track.id
+            }
+            assertTrue("Authenticated server streaming should continue after the app is backgrounded", stillPlayingInBackground)
         } finally {
             controller?.let { player ->
                 instrumentation.runOnMainSync {

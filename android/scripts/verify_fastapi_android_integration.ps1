@@ -40,7 +40,7 @@ try {
     [System.IO.File]::WriteAllText($privateKeyPath, $rsa.ExportPkcs8PrivateKeyPem())
 
     $sampleRate = 8000
-    $sampleCount = 8000
+    $sampleCount = 40000
     $dataBytes = $sampleCount * 2
     $memory = [System.IO.MemoryStream]::new()
     $writer = [System.IO.BinaryWriter]::new($memory)

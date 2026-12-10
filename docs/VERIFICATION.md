@@ -404,3 +404,11 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Real backend idempotency | Pass | `verify_fastapi_android_integration.ps1` passed 1/1 against disposable FastAPI/database/media roots. Android queued and sent a synthetic offline play event; the server accepted the repeated event ID but recorded one listening session totaling 45,000 ms. |
 | Android streaming integration | Pass | The same real FastAPI harness streams the synthetic track over test HTTPS through the production `PlaybackService`/MediaSession before it exists in offline storage. The authenticated request reaches Media3 `STATE_READY` and playing state. This verifies the emulator-to-host HTTPS path; Tailscale/VPN routing and physical audio remain unverified. |
 | Full Android regression | Pass | `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --console=plain` succeeded on the pinned AVD: 16 instrumentation tests passed, 3 wrapper-only skips, no failures; JVM tests remain 66/66; APK assembled. |
+
+## 2026-12-11 — Authenticated stream background continuation
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Focused FastAPI/Media3 integration | Pass | `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File .\android\scripts\verify_fastapi_android_integration.ps1` passed 1/1 on `Pixel_9_Pro_XL`. The synthetic fixture was lengthened to five seconds; after Media3 reached READY/playing over authenticated HTTPS, UI Automator pressed Home and the test confirmed the same track remained READY and playing 750 ms later. The event outbox assertion now selects its unique event ID instead of assuming no other playback events exist. |
+| Broad Android regression | Pass | `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --console=plain` completed successfully: 16 instrumentation tests passed, 3 intentional wrapper-only skips, JVM 66/66 and debug APK assembled. |
+| Limits | Pending | This establishes emulator background continuation over the emulator-host HTTPS bridge only. Physical background/lock-screen controls, actual Tailscale routing, audible output and streamed playback-position recovery remain pending. The physical Pixel was not accessed. |
