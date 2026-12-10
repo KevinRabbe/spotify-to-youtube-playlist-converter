@@ -194,6 +194,14 @@ async function main() {
         assert.ok(home.addedTracks > 0, "Home should render imported synthetic tracks");
         assert.ok(home.width <= home.viewport + 1, `desktop page overflows horizontally: ${JSON.stringify(home)}`);
 
+        await cdp.evaluate("document.querySelector('#home_configure').click()");
+        await waitFor("Home customization dialog", async () => await cdp.evaluate("!document.querySelector('#home_preferences_modal').hidden && document.querySelectorAll('#home_section_options [data-home-enabled]').length===9"));
+        await cdp.evaluate("(()=>{document.querySelector('#home_section_options [data-home-move=favorites]')?.click();const section=document.querySelector('#home_section_options [data-home-enabled=recently_added]');section.checked=false;section.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#home_preferences_save').click()})()");
+        await waitFor("saved Home layout", async () => await cdp.evaluate("document.querySelector('#home_preferences_modal').hidden && document.querySelector('[data-home-section=recently_added]').hidden && document.querySelector('[data-home-section=favorites]').style.order==='0'"));
+        const savedHomePreferences = await (await fetch(`${base}/api/preferences`, { headers: { cookie } })).json();
+        assert.ok(!savedHomePreferences.home_sections.includes("recently_added"), "disabled Home sections should persist to the server");
+        assert.equal(savedHomePreferences.home_sections[0], "favorites", "Home section ordering should persist to the server");
+
         await cdp.evaluate("document.querySelector('#nav_library').click()");
         await waitFor("Library navigation", async () => await cdp.evaluate("!document.querySelector('#view_library').hidden"));
         const library = await cdp.evaluate(`(() => ({title:document.querySelector('#view_title')?.textContent.trim(), rows:document.querySelectorAll('#library_content tbody tr').length, overflow:document.body.scrollWidth-innerWidth}))()`);
@@ -378,7 +386,7 @@ async function main() {
         assert.ok(mobile.width <= mobile.viewport + 1, `mobile page overflows horizontally: ${JSON.stringify(mobile)}`);
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, library, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, savedHomePreferences: savedHomePreferences.home_sections, library, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}
