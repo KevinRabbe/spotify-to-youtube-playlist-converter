@@ -9,6 +9,13 @@
 - `python -m py_compile main.py database.py config.py security.py` and `git diff --check` passed. No Android source or physical phone was touched.
 - Import destination selection and human visual/physical acceptance remain pending.
 
+## Latest verification — M8 named destinations and deduplicated references (2026-12-10)
+
+- Backend: full isolated suite passed 68 tests with one Windows symlink fixture skipped. API tests verify owner-only private collection writes, case-insensitive collection-name uniqueness, collection membership survival after other account writes, and linking an existing track into another destination without creating another media file.
+- Browser: 37/37 DOM regression tests pass. Chrome CDP smoke created a secondary collection, selected it as the import destination, linked a duplicate synthetic WAV, verified the secondary scope has one reference while the original collection retains all 12 and the catalog still has 12 tracks, then verified scope filtering, column reset, conflict keep/skip, tags, Statistics and role-gated Settings. No JS exceptions or horizontal overflow.
+- `python -m py_compile main.py database.py config.py security.py`, `node --check tests/browser_smoke.cjs` and `git diff --check` passed. No Android source or physical device was changed.
+- User-visible progress is non-blocking, but import cancellation and precise per-file progress remain unimplemented; human visual/physical acceptance remains pending.
+
 ## Latest verification — M8 filename conflict choice (2026-12-10)
 
 - Backend: the full suite passed 68 tests with one Windows symlink fixture skipped. Tests use isolated temporary data and synthetic WAV files; they cover schema v7-to-v8 migration, per-user original filenames, retaining or skipping different-content name conflicts, exact duplicate deduplication, and configured-folder imports.

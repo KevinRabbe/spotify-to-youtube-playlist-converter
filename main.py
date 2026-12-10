@@ -832,6 +832,23 @@ def api_collections(request: Request):
     return JSONResponse({"collections": database.list_collections(_database_path(), _effective_user_id(request))})
 
 
+@app.post("/api/collections")
+def api_collection_create(request: Request, payload: dict = Body(...)):
+    user_id = _effective_user_id(request)
+    name = str((payload or {}).get("name") or "").strip()
+    if not name or len(name) > 80 or any(ord(char) < 32 for char in name):
+        _raise_bad_request(request, "invalid_collection_name", "Collection names must contain 1–80 printable characters.")
+    if any(item["name"].casefold() == name.casefold() for item in database.list_collections(_database_path(), user_id) if item["owner_user_id"] == user_id):
+        _raise_bad_request(request, "collection_name_exists", "You already have a collection with that name.")
+    try:
+        collection = database.create_collection(_database_path(), user_id, name)
+    except Exception as exc:
+        if "UNIQUE constraint failed" in str(exc):
+            _raise_bad_request(request, "collection_name_exists", "You already have a collection with that name.")
+        raise
+    return JSONResponse({"ok": True, "collection": collection}, status_code=201)
+
+
 @app.get("/api/devices")
 def api_devices(request: Request):
     return JSONResponse({"devices": database.list_devices(_database_path(), _effective_user_id(request))})
@@ -966,8 +983,11 @@ def _import_filename_key(value: str) -> str:
 
 
 @app.post("/api/library/import")
-async def api_library_import(request: Request, files: list[UploadFile] = File(...), skip_filename_conflicts: bool = False):
+async def api_library_import(request: Request, files: list[UploadFile] = File(...), skip_filename_conflicts: bool = False, collection_id: str | None = None):
     user_id = _effective_user_id(request)
+    target_collection_id = str(collection_id or f"private:{user_id}")
+    if not database.owned_collection(_database_path(), user_id, target_collection_id):
+        raise HTTPException(status_code=403, detail={"code": "collection_write_forbidden", "message": "Choose a collection that belongs to your account."})
     if not files:
         raise HTTPException(status_code=400, detail={"code": "import_files_required", "message": "Choose one or more audio files."})
     allowed_extensions = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".aiff", ".aif", ".wma"}
@@ -982,13 +1002,24 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
     membership = set(str(value) for value in libraries.get(user_id, []))
     user_states = state.setdefault("user_track_states", {}).setdefault(user_id, {})
     imported = []
+    imported_count = 0
     skipped_duplicates = 0
     skipped_filename_conflicts = 0
+    added_to_collection = 0
     imported_hashes: set[str] = set()
     original_names = database.user_track_original_filenames(_database_path(), user_id)
+    all_collection_memberships = state.get("user_collection_memberships")
+    if not isinstance(all_collection_memberships, dict):
+        all_collection_memberships = {}
+        state["user_collection_memberships"] = all_collection_memberships
+    collection_memberships = all_collection_memberships.get(user_id)
+    if not isinstance(collection_memberships, dict):
+        collection_memberships = {}
+        all_collection_memberships[user_id] = collection_memberships
+    target_source_ids = set(database.collection_track_sources(_database_path(), user_id).get(target_collection_id, []))
     imported_filename_keys = {
         _import_filename_key(original_names.get(track_id) or str(catalog.get(track_id, {}).get("filename") or ""))
-        for track_id in membership
+        for track_id in target_source_ids
         if isinstance(catalog.get(track_id), dict)
     }
     total_bytes = 0
@@ -1018,16 +1049,40 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
                     destination.write(chunk)
             digest_hex = digest.hexdigest()
             existing_media = database.get_media_by_sha256(_database_path(), digest_hex)
-            if digest_hex in imported_hashes or database.user_has_media_sha256(_database_path(), user_id, digest_hex):
+            if digest_hex in imported_hashes:
                 os.remove(temp_path)
                 temp_paths.remove(temp_path)
                 skipped_duplicates += 1
                 continue
+            existing_user_source = database.owned_media_source(_database_path(), user_id, digest_hex)
+            if existing_user_source:
+                if existing_user_source in target_source_ids:
+                    os.remove(temp_path)
+                    temp_paths.remove(temp_path)
+                    skipped_duplicates += 1
+                    continue
             filename_key = _import_filename_key(original_name)
             if skip_filename_conflicts and filename_key in imported_filename_keys:
                 os.remove(temp_path)
                 temp_paths.remove(temp_path)
                 skipped_filename_conflicts += 1
+                continue
+            if existing_user_source:
+                membership.add(existing_user_source)
+                libraries[user_id] = sorted(membership)
+                memberships = collection_memberships.get(existing_user_source)
+                if not isinstance(memberships, list):
+                    memberships = [f"private:{user_id}"]
+                    collection_memberships[existing_user_source] = memberships
+                if target_collection_id not in memberships:
+                    memberships.append(target_collection_id)
+                target_source_ids.add(existing_user_source)
+                imported.append({"track_id": existing_user_source, "added_existing_media": True})
+                imported_hashes.add(digest_hex)
+                imported_filename_keys.add(filename_key)
+                added_to_collection += 1
+                os.remove(temp_path)
+                temp_paths.remove(temp_path)
                 continue
             if existing_media:
                 filename = str(existing_media["storage_key"])
@@ -1094,9 +1149,12 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
             }
             membership.add(track_id)
             user_states[track_id] = {"favorite": False, "title_override": None, "play_count": 0, "last_played_at": "", "original_filename": original_name}
+            collection_memberships[track_id] = [target_collection_id]
+            target_source_ids.add(track_id)
             imported.append({"track_id": track_id, "title": title, "artist": artist, "filename": filename, "sha256": digest_hex, "bytes": size})
             imported_hashes.add(digest_hex)
             imported_filename_keys.add(filename_key)
+            imported_count += 1
         libraries[user_id] = sorted(membership)
         state["version"] = LIBRARY_SCHEMA_VERSION
         database.save_state(_database_path(), state, SONGS_DIR, DEFAULT_USER_ID, changed_by=user_id)
@@ -1114,7 +1172,8 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
                 pass
         for upload in files:
             await upload.close()
-    return JSONResponse({"ok": True, "imported_count": len(imported), "skipped_duplicates": skipped_duplicates,
+    return JSONResponse({"ok": True, "imported_count": imported_count, "skipped_duplicates": skipped_duplicates,
+                         "added_to_collection_count": added_to_collection,
                          "skipped_filename_conflicts": skipped_filename_conflicts, "imported": imported})
 
 
@@ -1132,8 +1191,11 @@ def api_library_import_roots(request: Request):
 
 
 @app.post("/api/library/import-folders/{root_id}")
-async def api_library_import_folder(root_id: str, request: Request, skip_filename_conflicts: bool = False):
-    _effective_user_id(request)
+async def api_library_import_folder(root_id: str, request: Request, skip_filename_conflicts: bool = False, collection_id: str | None = None):
+    user_id = _effective_user_id(request)
+    target_collection_id = str(collection_id or f"private:{user_id}")
+    if not database.owned_collection(_database_path(), user_id, target_collection_id):
+        raise HTTPException(status_code=403, detail={"code": "collection_write_forbidden", "message": "Choose a collection that belongs to your account."})
     roots = []
     for configured in getattr(config, "MUSIC_IMPORT_ROOTS", []):
         root = os.path.realpath(os.path.abspath(configured))
@@ -1161,8 +1223,8 @@ async def api_library_import_folder(root_id: str, request: Request, skip_filenam
                 if len(uploads) > 5000:
                     raise HTTPException(status_code=413, detail={"code": "import_folder_too_many_files", "message": "A folder scan is limited to 5,000 files."})
         if not uploads:
-            return JSONResponse({"ok": True, "imported_count": 0, "skipped_duplicates": 0, "skipped_filename_conflicts": 0, "imported": []})
-        return await api_library_import(request, uploads, skip_filename_conflicts)
+            return JSONResponse({"ok": True, "imported_count": 0, "skipped_duplicates": 0, "added_to_collection_count": 0, "skipped_filename_conflicts": 0, "imported": []})
+        return await api_library_import(request, uploads, skip_filename_conflicts, collection_id)
     except Exception:
         for upload in uploads:
             if not upload.file.closed:

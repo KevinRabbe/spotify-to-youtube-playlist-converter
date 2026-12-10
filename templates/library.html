@@ -71,6 +71,8 @@
                     <details class="library-column-menu" id="library_column_menu"><summary class="btn btn-secondary btn-sm">Columns</summary><div class="library-column-options" role="group" aria-label="Visible library columns"><label><input id="library_column_album" type="checkbox" checked> Album</label><label><input id="library_column_plays" type="checkbox" checked> Plays</label><label><input id="library_column_duration" type="checkbox" checked> Duration</label><button class="btn btn-secondary btn-sm" id="library_columns_reset" type="button">Reset</button></div></details>
                     <button class="btn btn-secondary btn-sm" id="library_advanced" type="button">Advanced filters</button><button class="btn btn-secondary btn-sm" id="library_clear_filters" type="button" hidden>Clear filters</button>
                     <button class="btn btn-primary btn-sm" id="btn_import_music" type="button">Import music</button>
+                    <select class="select select-sm" id="import_destination" aria-label="Import destination" title="Import destination"></select>
+                    <button class="btn btn-secondary btn-sm" id="btn_new_collection" type="button">New collection</button>
                     <input id="import_music_files" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" multiple hidden>
                     <button class="btn btn-secondary btn-sm" id="btn_import_folder" type="button">Import folder</button>
                     <input id="import_music_folder" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" webkitdirectory directory multiple hidden>
@@ -561,7 +563,7 @@
             ruleEditorMode: "smart", ruleEditorVersion: 0, rulePreviewRequest: 0,
             libraryRule: null, libraryRuleIds: null, libraryRuleRequest: 0,
             libraryScopeId: "", libraryColumns: ["album", "plays", "duration"],
-            importedTrackIds: [], importedFilterIds: null, importBusy: false,
+            importedTrackIds: [], importedFilterIds: null, importBusy: false, importDestinationId: "",
             songs: [],
             stats: null,
             statsActivity:null,statsPeriod:"30d",statsMetric:"listened_ms",statsRequest:0,statsPhase:"idle",statsFocus:null,
@@ -656,14 +658,14 @@
         async function runMusicImport(url,options,label) {
             if(state.importBusy)return toast("An import is already running.");
             state.importBusy=true;state.importedTrackIds=[];
-            for(const id of ["btn_import_music","btn_import_folder","btn_scan_server_folder"])$("#"+id).disabled=true;
+            for(const id of ["btn_import_music","btn_import_folder","btn_scan_server_folder","btn_new_collection"])$("#"+id).disabled=true;
             showImportStatus(label+"… You can continue listening and browsing.","running");
             try{
                 const response=await fetch(url,options);
                 let payload={};try{payload=await response.json();}catch(_){}
                 if(!response.ok||payload.ok!==true)throw Error(payload.message||payload.detail?.message||"Import was not confirmed by the server.");
                 state.importedTrackIds=(payload.imported||[]).map(row=>row.track_id).filter(Boolean);
-                const summary=(Number(payload.imported_count)||0)+" tracks imported · "+(Number(payload.skipped_duplicates)||0)+" identical duplicates skipped · "+(Number(payload.skipped_filename_conflicts)||0)+" same-name conflicts skipped.";
+                const summary=(Number(payload.imported_count)||0)+" tracks imported · "+(Number(payload.added_to_collection_count)||0)+" existing tracks added to destination · "+(Number(payload.skipped_duplicates)||0)+" duplicates already in destination · "+(Number(payload.skipped_filename_conflicts)||0)+" same-name conflicts skipped.";
                 try{await refresh();showImportStatus(summary,"done");}
                 catch(_){showImportStatus(summary+" Library refresh failed; retry the connection to see imported tracks.","done");}
             }catch(error){
@@ -671,14 +673,15 @@
             }finally{
                 state.importBusy=false;
                 $("#import_dismiss").disabled=false;
-                for(const id of ["btn_import_music","btn_import_folder","btn_scan_server_folder"])$("#"+id).disabled=false;
+                for(const id of ["btn_import_music","btn_import_folder","btn_scan_server_folder","btn_new_collection"])$("#"+id).disabled=false;
             }
         }
         async function uploadMusicFiles(fileList) {
             if(!fileList||!fileList.length)return;
+            if(!state.importDestinationId)return toast("Create or choose a collection for this import.");
             const files=Array.from(fileList);
             const filenameKey=value=>String(value||"").split(/[\\/]/).pop().normalize("NFC").toLowerCase();
-            const knownNames=new Set(state.songs.map(song=>filenameKey(song.original_filename||song.filename)).filter(Boolean));
+            const knownNames=new Set(state.songs.filter(song=>(song.collection_ids||[]).includes(state.importDestinationId)).map(song=>filenameKey(song.original_filename||song.filename)).filter(Boolean));
             const seenNames=new Set();
             let conflictCount=0;
             for(const file of files){
@@ -691,7 +694,20 @@
             );
             const form=new FormData();
             for(const file of files)form.append("files",file,file.name);
-            await runMusicImport("/api/library/import?skip_filename_conflicts="+skipFilenameConflicts,{method:"POST",body:form,headers:{"Accept":"application/json"}},"Importing "+files.length+" files");
+            await runMusicImport("/api/library/import?skip_filename_conflicts="+skipFilenameConflicts+"&collection_id="+encodeURIComponent(state.importDestinationId),{method:"POST",body:form,headers:{"Accept":"application/json"}},"Importing "+files.length+" files");
+        }
+
+        async function createLibraryCollection() {
+            const name=window.prompt("Name this music collection:");
+            if(name===null)return;
+            try {
+                const result=await apiSend("/api/collections","POST",{name});
+                await refresh();
+                state.importDestinationId=result.collection.id;
+                $("#import_destination").value=state.importDestinationId;
+                try { localStorage.setItem(`sp_lite_import_destination:${state.library?.context?.user_id || "anonymous"}`,state.importDestinationId); } catch (_) {}
+                toast("Collection created");
+            } catch(error) { toast(error.message||error); }
         }
 
         async function loadConfiguredImportRoots() {
@@ -713,8 +729,9 @@
         async function scanConfiguredImportRoot() {
             const rootId=$("#import_server_root").value;
             if(!rootId)return;
+            if(!state.importDestinationId)return toast("Create or choose a collection for this import.");
             const keepAll=window.confirm("Keep every distinct recording when filenames conflict? Choose Cancel to skip tracks whose filename already exists in your library or this folder scan.");
-            await runMusicImport("/api/library/import-folders/"+encodeURIComponent(rootId)+"?skip_filename_conflicts="+!keepAll,{method:"POST",headers:{"Accept":"application/json"}},"Scanning configured music folder");
+            await runMusicImport("/api/library/import-folders/"+encodeURIComponent(rootId)+"?skip_filename_conflicts="+!keepAll+"&collection_id="+encodeURIComponent(state.importDestinationId),{method:"POST",headers:{"Accept":"application/json"}},"Scanning configured music folder");
         }
 
         let toastTimer = null;
@@ -1241,6 +1258,18 @@
             ]);
             if (generation !== refreshGeneration) return;
             state.library = library;
+            const userId = String(library.context?.user_id || "anonymous");
+            const ownedCollections = (library.collections || []).filter(collection => String(collection.owner_user_id) === userId);
+            const destinationIds = new Set(ownedCollections.map(collection => String(collection.id)));
+            const destinationKey = `sp_lite_import_destination:${userId}`;
+            try { const savedDestination = localStorage.getItem(destinationKey) || ""; state.importDestinationId = destinationIds.has(savedDestination) ? savedDestination : ""; } catch (_) {}
+            if (!destinationIds.has(state.importDestinationId)) state.importDestinationId = ownedCollections.find(collection => collection.id === `private:${userId}`)?.id || ownedCollections[0]?.id || "";
+            const destinationSelect = $("#import_destination");
+            destinationSelect.replaceChildren();
+            ownedCollections.forEach(collection => { const option = document.createElement("option"); option.value = collection.id; option.textContent = collection.name; destinationSelect.appendChild(option); });
+            destinationSelect.value = state.importDestinationId;
+            destinationSelect.disabled = ownedCollections.length === 0;
+            $("#btn_import_music").disabled = ownedCollections.length === 0;
             const availableScopeIds = new Set((library.collections || []).map(collection => String(collection.id)));
             const scopeKey = `sp_lite_library_scope:${library.context?.user_id || "anonymous"}`;
             try { const savedScope = localStorage.getItem(scopeKey) || ""; state.libraryScopeId = availableScopeIds.has(savedScope) ? savedScope : ""; }
@@ -2931,6 +2960,7 @@
             clearLibraryFilters();state.importedFilterIds=state.importedTrackIds.slice();setView("library");
         });
         $("#btn_import_music").addEventListener("click", () => $("#import_music_files").click());
+        $("#btn_new_collection").addEventListener("click", createLibraryCollection);
         $("#import_music_files").addEventListener("change", event => {
             uploadMusicFiles(event.target.files).catch(err => toast(err.message || err)).finally(() => { event.target.value = ""; });
         });
@@ -3047,6 +3077,12 @@
             state.libraryScopeId = selected && allowed.has(selected) ? selected : "";
             try { localStorage.setItem(`sp_lite_library_scope:${state.library?.context?.user_id || "anonymous"}`, state.libraryScopeId); } catch (_) {}
             state.selectedSongs.clear();state.lastClickedIndex=null;renderSongs();
+        });
+        $("#import_destination").addEventListener("change", () => {
+            const owned = new Set((state.library?.collections || []).filter(collection => collection.owner_user_id === state.library?.context?.user_id).map(collection => String(collection.id)));
+            const selected = String($("#import_destination").value || "");
+            state.importDestinationId = owned.has(selected) ? selected : "";
+            try { localStorage.setItem(`sp_lite_import_destination:${state.library?.context?.user_id || "anonymous"}`,state.importDestinationId); } catch (_) {}
         });
         for (const name of ["album", "plays", "duration"]) $("#library_column_" + name).addEventListener("change", () => {
             state.libraryColumns = ["album", "plays", "duration"].filter(column => $("#library_column_" + column).checked);

@@ -297,7 +297,7 @@ test("Advanced Library filters compose with search, prune hidden selections and 
 test("confirmed import reports duplicates and exposes imported tracks without starting playback",async()=>{
     const a=createHarness(html,ui);await settle();
     await a.app.runMusicImport("/api/library/import",{},"Importing 3 files");
-    assert.match(a.get("import_result_text").textContent,/2 tracks imported · 1 identical duplicates skipped/);
+    assert.match(a.get("import_result_text").textContent,/2 tracks imported · 0 existing tracks added to destination · 1 duplicates already in destination/);
     assert.equal(a.get("import_view_tracks").hidden,false);
     a.get("import_view_tracks").emit("click");
     assert.deepEqual(a.app.state.visibleSongIds,["track-0","track-1"]);

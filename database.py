@@ -302,6 +302,23 @@ def user_has_media_sha256(path: str | os.PathLike[str], user_id: str, digest: st
     return row is not None
 
 
+def owned_media_source(path: str | os.PathLike[str], user_id: str, digest: str) -> str | None:
+    """Find one existing source ID for identical media in the user's own collections."""
+    initialize(path)
+    with connection(path) as conn:
+        row = conn.execute(
+            "SELECT source_ids.source_id FROM library_items "
+            "JOIN collections ON collections.id=library_items.collection_id "
+            "JOIN tracks ON tracks.id=library_items.track_id "
+            "JOIN media_files ON media_files.id=tracks.media_file_id "
+            "JOIN track_source_ids AS source_ids ON source_ids.track_id=tracks.id "
+            "WHERE collections.owner_user_id=? AND media_files.sha256=? AND source_ids.source='legacy' "
+            "ORDER BY library_items.added_at, source_ids.source_id LIMIT 1",
+            (user_id, digest),
+        ).fetchone()
+    return str(row["source_id"]) if row else None
+
+
 def save_state(
     path: str | os.PathLike[str],
     state: dict[str, Any],
@@ -325,6 +342,7 @@ def save_state(
     state["user_libraries"] = user_libraries
     user_states = state.get("user_track_states") if isinstance(state.get("user_track_states"), dict) else {}
     user_states = dict(user_states)
+    collection_memberships = state.get("user_collection_memberships") if isinstance(state.get("user_collection_memberships"), dict) else {}
     if default_user_id not in user_states:
         user_states[default_user_id] = {
             str(source_id): {
@@ -340,6 +358,7 @@ def save_state(
         user_states.setdefault(str(user_id), {})
         user_libraries.setdefault(str(user_id), list(songs) if str(user_id) == default_user_id else [])
     state["user_track_states"] = user_states
+    state["user_collection_memberships"] = collection_memberships
     state_json = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
     duplicate_files: list[Path] = []
     with connection(path) as conn:
@@ -458,10 +477,16 @@ def save_state(
                 song = songs.get(source_id) if isinstance(songs.get(source_id), dict) else {}
                 prefs = (user_states.get(uid) or {}).get(source_id) or {}
                 if source_id in visible_source_ids:
-                    conn.execute(
-                        "INSERT INTO library_items(user_id, collection_id, track_id, added_at) VALUES (?, ?, ?, ?)",
-                        (uid, collection_id, track_id, str(song.get("added_at") or "")),
-                    )
+                    requested_collections = (collection_memberships.get(uid) or {}).get(source_id)
+                    if not isinstance(requested_collections, list) or not requested_collections:
+                        requested_collections = [collection_id]
+                    for target_collection_id in dict.fromkeys(str(value) for value in requested_collections):
+                        owner = conn.execute("SELECT owner_user_id FROM collections WHERE id=?", (target_collection_id,)).fetchone()
+                        if owner and str(owner["owner_user_id"]) == uid:
+                            conn.execute(
+                                "INSERT INTO library_items(user_id, collection_id, track_id, added_at) VALUES (?, ?, ?, ?)",
+                                (uid, target_collection_id, track_id, str(song.get("added_at") or "")),
+                            )
                 if source_id in (user_states.get(uid) or {}):
                     conn.execute(
                         "INSERT INTO user_track_state(user_id, track_id, favorite, title_override, play_count, last_played_at, original_filename) "
@@ -942,25 +967,53 @@ def list_collections(path: str | os.PathLike[str], user_id: str) -> list[dict[st
 
 
 def collection_track_sources(path: str | os.PathLike[str], user_id: str) -> dict[str, list[str]]:
-    """List source IDs within collections the account can actually read."""
+    """List source IDs within collections the account can actually read, including empty ones."""
     initialize(path)
     with connection(path) as conn:
         rows = conn.execute(
-            "SELECT library_items.collection_id, track_source_ids.source_id "
-            "FROM library_items "
-            "JOIN collections ON collections.id=library_items.collection_id "
-            "JOIN track_source_ids ON track_source_ids.track_id=library_items.track_id "
+            "SELECT collections.id AS collection_id, track_source_ids.source_id "
+            "FROM collections "
+            "LEFT JOIN library_items ON library_items.collection_id=collections.id "
+            "LEFT JOIN track_source_ids ON track_source_ids.track_id=library_items.track_id AND track_source_ids.source='legacy' "
             "LEFT JOIN collection_members ON collection_members.collection_id=collections.id "
             "AND collection_members.user_id=? AND collection_members.can_read=1 "
-            "WHERE track_source_ids.source='legacy' "
-            "AND (collections.owner_user_id=? OR collection_members.user_id IS NOT NULL) "
-            "ORDER BY library_items.collection_id, track_source_ids.source_id",
+            "WHERE collections.owner_user_id=? OR collection_members.user_id IS NOT NULL "
+            "ORDER BY collections.id, track_source_ids.source_id",
             (user_id, user_id),
         ).fetchall()
     result: dict[str, list[str]] = {}
     for row in rows:
-        result.setdefault(str(row["collection_id"]), []).append(str(row["source_id"]))
+        result.setdefault(str(row["collection_id"]), [])
+        if row["source_id"] is not None:
+            result[str(row["collection_id"])].append(str(row["source_id"]))
     return result
+
+
+def create_collection(path: str | os.PathLike[str], owner_user_id: str, name: str) -> dict[str, Any]:
+    initialize(path)
+    collection_id = f"collection:{owner_user_id}:{uuid.uuid4().hex}"
+    now = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
+    with connection(path) as conn:
+        conn.execute(
+            "INSERT INTO collections(id, owner_user_id, name, visibility, created_at) VALUES (?, ?, ?, 'private', ?)",
+            (collection_id, owner_user_id, name, now),
+        )
+        row = conn.execute(
+            "SELECT collections.id, collections.owner_user_id, users.username AS owner_username, collections.name, collections.visibility "
+            "FROM collections JOIN users ON users.id=collections.owner_user_id WHERE collections.id=?",
+            (collection_id,),
+        ).fetchone()
+    return dict(row)
+
+
+def owned_collection(path: str | os.PathLike[str], owner_user_id: str, collection_id: str) -> dict[str, Any] | None:
+    initialize(path)
+    with connection(path) as conn:
+        row = conn.execute(
+            "SELECT id, owner_user_id, name, visibility FROM collections WHERE id=? AND owner_user_id=?",
+            (collection_id, owner_user_id),
+        ).fetchone()
+    return dict(row) if row else None
 
 
 def set_collection_member(

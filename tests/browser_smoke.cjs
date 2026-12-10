@@ -151,6 +151,9 @@ async function main() {
         assert.equal(JSON.parse(await imported.text()).imported_count, 12);
         const apiLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
         assert.equal(Object.keys(apiLibrary.songs || {}).length, 12, "isolated server should expose the 12 imported tracks");
+        const newCollection = await fetch(`${base}/api/collections`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ name: "Smoke destination" }) });
+        await requireStatus(newCollection, 201, "secondary import destination setup");
+        const destinationCollectionId = (await newCollection.json()).collection.id;
         const statsEvent = { id: require("node:crypto").randomUUID().replaceAll("-", ""), track_id: Object.keys(apiLibrary.songs)[0], event_type: "played", listened_ms: 5000, occurred_at: new Date().toISOString() };
         const eventSync = await fetch(`${base}/api/listening-events`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ events: [statsEvent] }) });
         await requireStatus(eventSync, 200, "synthetic listening-event setup");
@@ -200,10 +203,23 @@ async function main() {
         assert.equal(library.title, "Library");
         assert.equal(library.rows, 12, "Library table should render all imported tracks");
         assert.ok(library.overflow <= 1, `Library page overflows horizontally: ${JSON.stringify(library)}`);
-        const collectionScope = await cdp.evaluate("({options:document.querySelectorAll('#library_scope option').length,scope:document.querySelector('#library_scope').value})");
-        assert.equal(collectionScope.options, 2, "All music and the accessible personal collection should be available scopes");
+        const collectionScope = await cdp.evaluate("({options:document.querySelectorAll('#library_scope option').length,scope:document.querySelector('#library_scope').value,destinations:document.querySelectorAll('#import_destination option').length})");
+        assert.equal(collectionScope.options, 3, "All music and both readable collections should be available scopes");
+        assert.equal(collectionScope.destinations, 2, "both owned collections should be valid import destinations");
         await cdp.evaluate("(()=>{const select=document.querySelector('#library_scope');select.value=select.options[1].value;select.dispatchEvent(new Event('change',{bubbles:true}))})()");
         assert.equal(await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length"), 12, "selecting the user's collection should retain its authorized tracks");
+        const linkedFixture = Buffer.from(wavFixture(0)).toString("base64");
+        await cdp.evaluate(`(()=>{const select=document.querySelector('#import_destination');select.value=select.options[1].value;select.dispatchEvent(new Event('change',{bubbles:true}));const binary=atob('${linkedFixture}');const bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));const file=new File([bytes],'Linked existing track.wav',{type:'audio/wav'});const transfer=new DataTransfer();transfer.items.add(file);const input=document.querySelector('#import_music_files');Object.defineProperty(input,'files',{configurable:true,value:transfer.files});input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+        await waitFor("existing track added to destination collection", async () => await cdp.evaluate("document.querySelector('#import_result')?.dataset.phase==='done' && document.querySelector('#import_result_text')?.textContent.includes('1 existing tracks added to destination')"));
+        const destinationImportSummary = await cdp.evaluate("document.querySelector('#import_result_text').textContent.trim()");
+        const destinationLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
+        const destinationScope = (destinationLibrary.collections || []).find(collection => collection.id === destinationCollectionId);
+        assert.equal(destinationLibrary.collections.find(collection => collection.id === "private:" + apiLibrary.context.user_id).source_ids.length, 12, "the original collection should retain all tracks");
+        assert.equal(destinationScope.source_ids.length, 1, "the new collection should reference the deduplicated track");
+        assert.equal(Object.keys(destinationLibrary.songs).length, 12, "adding another collection reference must not duplicate a logical track");
+        await cdp.evaluate(`(()=>{const select=document.querySelector('#library_scope');select.value='${destinationCollectionId}';select.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+        assert.equal(await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length"), 1, "the destination scope should contain the existing deduplicated track");
+        await cdp.evaluate("(()=>{const select=document.querySelector('#library_scope');select.value='';select.dispatchEvent(new Event('change',{bubbles:true}))})()");
         await cdp.evaluate("(()=>{const input=document.querySelector('#library_column_album');input.checked=false;input.dispatchEvent(new Event('change',{bubbles:true}))})()");
         assert.equal(await cdp.evaluate("document.querySelector('th[data-library-column=album]').hidden"), true, "column preferences should hide the selected table column");
         await cdp.evaluate("document.querySelector('#library_columns_reset').click()");
@@ -323,7 +339,7 @@ async function main() {
         assert.ok(mobile.width <= mobile.viewport + 1, `mobile page overflows horizontally: ${JSON.stringify(mobile)}`);
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, library, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, builder, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, library, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, builder, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}

@@ -244,3 +244,11 @@ Updated: 2026-12-10
 - Album, play-count and duration columns can be independently hidden or restored. Scope and column preferences are saved separately per account in this browser profile.
 - Verification: full isolated backend suite passed 68 tests with one Windows symlink fixture skipped; browser DOM regression suite passed 37/37; rendered Chrome smoke verified the personal collection scope, hide/reset column actions, prior filename-conflict choices, tag, Statistics and Settings workflows, and zero layout overflow or JavaScript exceptions.
 - Import destination selection, browser visual acceptance and physical acceptance remain open. No Android source or phone was touched.
+
+## M8 — Import destinations and named collections (2026-12-10)
+
+- Users can create private named collections, select an owned collection as the destination for file uploads or configured-folder scans, and scope the Library to any readable collection. The server verifies ownership before writes.
+- The compatibility snapshot now preserves per-user collection-to-track references across ordinary saves. Importing audio already present in another owned collection links the existing track and shared media blob; same-name conflict checks are scoped to the destination.
+- Isolated API tests cover collection creation/name validation, destination ownership, persistent membership and shared-blob reuse. Rendered Chrome creates a second destination, imports an existing synthetic track into it, confirms the original library remains intact, and browses the destination scope.
+- Full isolated backend suite passed 68 tests with one Windows symlink fixture skipped; browser DOM regression suite passed 37/37; Chrome CDP smoke passed with zero JS exceptions and no desktop/compact overflow. Import cancellation/progress reporting beyond the current non-blocking status, plus human visual and physical acceptance, remain pending.
+- No phone was accessed or updated.
