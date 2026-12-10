@@ -2,6 +2,13 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — M8 collection scope and columns (2026-12-10)
+
+- Backend: full isolated suite passed 68 tests with one Windows symlink fixture skipped. A shared-library account sees the accessible collection and its source IDs; a private account sees neither.
+- Browser: DOM regression suite passed 37/37. Chrome CDP smoke verified collection filtering, per-account column controls and reset, filename conflict skip/keep, personal tags, Statistics and role-gated Settings. Desktop/compact layouts had no horizontal overflow; zero browser exceptions.
+- `python -m py_compile main.py database.py config.py security.py` and `git diff --check` passed. No Android source or physical phone was touched.
+- Import destination selection and human visual/physical acceptance remain pending.
+
 ## Latest verification — M8 filename conflict choice (2026-12-10)
 
 - Backend: the full suite passed 68 tests with one Windows symlink fixture skipped. Tests use isolated temporary data and synthetic WAV files; they cover schema v7-to-v8 migration, per-user original filenames, retaining or skipping different-content name conflicts, exact duplicate deduplication, and configured-folder imports.

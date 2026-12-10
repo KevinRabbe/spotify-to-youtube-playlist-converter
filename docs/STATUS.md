@@ -237,3 +237,10 @@ Updated: 2026-12-10
 - Automated coverage checks v7-to-v8 migration, keep/skip behavior, account isolation when the same media hash has different user-visible names, configured-folder behavior, and the rendered browser confirmation flow.
 - Verification: full isolated backend suite passed 68 tests with one Windows symlink fixture skipped; browser DOM regression suite passed 36/36; Chrome CDP smoke passed the cancel/keep conflict paths alongside existing tag, Statistics and Settings workflows; Python compilation and `git diff --check` passed.
 - No Android source or physical device was changed for this checkpoint. Human visual acceptance and the consolidated Pixel checks remain pending.
+
+## M8 — Collection scope and Library columns (2026-12-10)
+
+- The Library can now scope visible tracks to a readable personal or shared collection. The API returns per-collection source IDs only for collections the authenticated user can read; shared tracks remain protected by the same backend authorization rules.
+- Album, play-count and duration columns can be independently hidden or restored. Scope and column preferences are saved separately per account in this browser profile.
+- Verification: full isolated backend suite passed 68 tests with one Windows symlink fixture skipped; browser DOM regression suite passed 37/37; rendered Chrome smoke verified the personal collection scope, hide/reset column actions, prior filename-conflict choices, tag, Statistics and Settings workflows, and zero layout overflow or JavaScript exceptions.
+- Import destination selection, browser visual acceptance and physical acceptance remain open. No Android source or phone was touched.

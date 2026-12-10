@@ -67,6 +67,8 @@
                         <option value="never">Never played</option>
                          <option value="missing">Missing or unavailable</option>
                     </select>
+                    <select class="select select-sm" id="library_scope" aria-label="Collection scope" title="Collection scope"><option value="">All accessible music</option></select>
+                    <details class="library-column-menu" id="library_column_menu"><summary class="btn btn-secondary btn-sm">Columns</summary><div class="library-column-options" role="group" aria-label="Visible library columns"><label><input id="library_column_album" type="checkbox" checked> Album</label><label><input id="library_column_plays" type="checkbox" checked> Plays</label><label><input id="library_column_duration" type="checkbox" checked> Duration</label><button class="btn btn-secondary btn-sm" id="library_columns_reset" type="button">Reset</button></div></details>
                     <button class="btn btn-secondary btn-sm" id="library_advanced" type="button">Advanced filters</button><button class="btn btn-secondary btn-sm" id="library_clear_filters" type="button" hidden>Clear filters</button>
                     <button class="btn btn-primary btn-sm" id="btn_import_music" type="button">Import music</button>
                     <input id="import_music_files" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" multiple hidden>
@@ -558,6 +560,7 @@
             editingHomeSectionId: null,
             ruleEditorMode: "smart", ruleEditorVersion: 0, rulePreviewRequest: 0,
             libraryRule: null, libraryRuleIds: null, libraryRuleRequest: 0,
+            libraryScopeId: "", libraryColumns: ["album", "plays", "duration"],
             importedTrackIds: [], importedFilterIds: null, importBusy: false,
             songs: [],
             stats: null,
@@ -1238,6 +1241,21 @@
             ]);
             if (generation !== refreshGeneration) return;
             state.library = library;
+            const availableScopeIds = new Set((library.collections || []).map(collection => String(collection.id)));
+            const scopeKey = `sp_lite_library_scope:${library.context?.user_id || "anonymous"}`;
+            try { const savedScope = localStorage.getItem(scopeKey) || ""; state.libraryScopeId = availableScopeIds.has(savedScope) ? savedScope : ""; }
+            catch (_) { if (!availableScopeIds.has(state.libraryScopeId)) state.libraryScopeId = ""; }
+            const scopeSelect = $("#library_scope");
+            scopeSelect.replaceChildren();
+            const allScope = document.createElement("option"); allScope.value = ""; allScope.textContent = "All accessible music"; scopeSelect.appendChild(allScope);
+            (library.collections || []).forEach(collection => { const option = document.createElement("option"); option.value = collection.id; option.textContent = `${collection.name} · ${collection.owner_username || "you"}`; scopeSelect.appendChild(option); });
+            scopeSelect.value = state.libraryScopeId;
+            const columnsKey = `sp_lite_library_columns:${library.context?.user_id || "anonymous"}`;
+            try {
+                const stored = JSON.parse(localStorage.getItem(columnsKey) || "null");
+                state.libraryColumns = Array.isArray(stored) ? [...new Set(stored.filter(name => ["album", "plays", "duration"].includes(name)))] : ["album", "plays", "duration"];
+            } catch (_) { state.libraryColumns = ["album", "plays", "duration"]; }
+            for (const name of ["album", "plays", "duration"]) $("#library_column_" + name).checked = state.libraryColumns.includes(name);
             state.playlists = playlists;
             state.smartPlaylists = smartPlaylists;
             state.homeSections = preferences.home_sections || HOME_SECTIONS.map(([id]) => id);
@@ -1260,6 +1278,7 @@
                 tags: Array.isArray(state.library.track_tags?.[video_id]) ? state.library.track_tags[video_id] : [],
                 favorite: !!s.favorite,
                 health_status: s.health_status || "ok",
+                collection_ids: (library.collections || []).filter(collection => (collection.source_ids || []).includes(video_id)).map(collection => collection.id),
             }));
 
             const filter = $("#song_filter");
@@ -2274,6 +2293,8 @@
         }
         function clearLibraryFilters() {
             clearLibraryRule();state.homeCollection=null;state.importedFilterIds=null;state.statsFocus=null;
+            state.libraryScopeId="";$("#library_scope").value="";
+            try { localStorage.setItem(`sp_lite_library_scope:${state.library?.context?.user_id || "anonymous"}`, ""); } catch (_) {}
             $("#search").value="";$("#song_filter").value="all";state.filterMode="all";
             state.lastClickedIndex=null;state.selectedSongs.clear();
             setView("library");
@@ -2325,6 +2346,7 @@
                 search,filter:state.filterMode,sort:state.sortMode,homeIds:state.homeCollection?.ids||null,
                 ruleIds:state.libraryRuleIds,ruleSort:!!state.libraryRule?.sort
             });
+            if (state.libraryScopeId) rows = rows.filter(row => (row.collection_ids || []).includes(state.libraryScopeId));
             if(state.importedFilterIds){
                 const imported=new Set(state.importedFilterIds);rows=rows.filter(row=>imported.has(row.video_id));
             }
@@ -2343,7 +2365,8 @@
             $("#library_play_all").disabled=!rows.some(row=>row.health_status==="ok");
             $("#library_select_all").disabled=!rows.length;
             setText($("#view_status"),rows.length+" of "+state.songs.length+" tracks · "+fmtDuration(rows.reduce((sum,row)=>sum+(Number(row.duration_seconds)||0),0)));
-            setText($("#library_title"), state.homeCollection ? `${homeLabel(state.homeCollection.id)} (${rows.length})` : `Songs (${rows.length})`);
+            const selectedScope=(state.library.collections||[]).find(collection=>collection.id===state.libraryScopeId);
+            setText($("#library_title"), state.homeCollection ? `${homeLabel(state.homeCollection.id)} (${rows.length})` : selectedScope ? `${selectedScope.name} (${rows.length})` : `Songs (${rows.length})`);
             const previousVisible=state.visibleSongIds;
             state.visibleSongIds = rows.map(x => x.video_id);
             if(previousVisible.length!==state.visibleSongIds.length||previousVisible.some((id,i)=>id!==state.visibleSongIds[i]))state.lastClickedIndex=null;
@@ -2369,8 +2392,8 @@
                             <th style="width: 54px;">Fav</th>
                             <th style="width: 56px;">Play</th>
                             <th>Title / Artist</th>
-                            <th class="library-album-column">Album</th><th class="library-plays-column">Plays</th>
-                            <th style="width: 76px; text-align:right;">Dur</th>
+                            <th class="library-album-column" data-library-column="album">Album</th><th class="library-plays-column" data-library-column="plays">Plays</th>
+                            <th class="library-duration-column" data-library-column="duration" style="width: 76px; text-align:right;">Dur</th>
                             <th style="width: 64px;">Actions</th>
                         </tr>
                     </thead>
@@ -2388,8 +2411,8 @@
                                     <div class="t-title">${escapeHtml(title)}</div>
                                     <div class="t-sub">${escapeHtml(t.artist || "")}${t.tags?.length ? " · " + escapeHtml(t.tags.join(", ")) : ""} ${songHealthBadge(t.video_id)}</div>
                                 </td>
-                                <td class="library-album-column">${escapeHtml(t.album||"—")}</td><td class="library-plays-column">${t.play_count||0}</td>
-                                <td class="dur">${escapeHtml(dur)}</td>
+                                <td class="library-album-column" data-library-column="album">${escapeHtml(t.album||"—")}</td><td class="library-plays-column" data-library-column="plays">${t.play_count||0}</td>
+                                <td class="dur library-duration-column" data-library-column="duration">${escapeHtml(dur)}</td>
                                 <td class="actions">
                                     <button class="icon-btn" data-action="more" data-video="${escapeHtml(t.video_id)}" data-index="${idx}" title="More actions" aria-label="More actions">${MusicShell.icon("more")}</button>
                                 </td>
@@ -2399,6 +2422,7 @@
                     </tbody>
                 </table>
             `;
+            content.querySelectorAll("[data-library-column]").forEach(column => { column.hidden = !state.libraryColumns.includes(column.dataset.libraryColumn); });
 
             content.querySelectorAll("button[data-action]").forEach(btn => {
                 btn.addEventListener("click", async () => {
@@ -3017,6 +3041,24 @@
 
         $("#song_sort").addEventListener("change", () => { state.sortMode = $("#song_sort").value; state.lastClickedIndex = null; renderSongs(); });
         $("#song_filter").addEventListener("change", () => { state.filterMode = $("#song_filter").value; state.lastClickedIndex = null; renderSongs(); });
+        $("#library_scope").addEventListener("change", () => {
+            const allowed = new Set((state.library?.collections || []).map(collection => String(collection.id)));
+            const selected = String($("#library_scope").value || "");
+            state.libraryScopeId = selected && allowed.has(selected) ? selected : "";
+            try { localStorage.setItem(`sp_lite_library_scope:${state.library?.context?.user_id || "anonymous"}`, state.libraryScopeId); } catch (_) {}
+            state.selectedSongs.clear();state.lastClickedIndex=null;renderSongs();
+        });
+        for (const name of ["album", "plays", "duration"]) $("#library_column_" + name).addEventListener("change", () => {
+            state.libraryColumns = ["album", "plays", "duration"].filter(column => $("#library_column_" + column).checked);
+            try { localStorage.setItem(`sp_lite_library_columns:${state.library?.context?.user_id || "anonymous"}`, JSON.stringify(state.libraryColumns)); } catch (_) {}
+            renderSongs();
+        });
+        $("#library_columns_reset").addEventListener("click", () => {
+            state.libraryColumns = ["album", "plays", "duration"];
+            for (const name of state.libraryColumns) $("#library_column_" + name).checked=true;
+            try { localStorage.removeItem(`sp_lite_library_columns:${state.library?.context?.user_id || "anonymous"}`); } catch (_) {}
+            renderSongs();
+        });
 
         // Player controls
         $("#btn_prev").addEventListener("click", () => nextTrack(-1));

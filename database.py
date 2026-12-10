@@ -941,6 +941,28 @@ def list_collections(path: str | os.PathLike[str], user_id: str) -> list[dict[st
     return [dict(row) for row in rows]
 
 
+def collection_track_sources(path: str | os.PathLike[str], user_id: str) -> dict[str, list[str]]:
+    """List source IDs within collections the account can actually read."""
+    initialize(path)
+    with connection(path) as conn:
+        rows = conn.execute(
+            "SELECT library_items.collection_id, track_source_ids.source_id "
+            "FROM library_items "
+            "JOIN collections ON collections.id=library_items.collection_id "
+            "JOIN track_source_ids ON track_source_ids.track_id=library_items.track_id "
+            "LEFT JOIN collection_members ON collection_members.collection_id=collections.id "
+            "AND collection_members.user_id=? AND collection_members.can_read=1 "
+            "WHERE track_source_ids.source='legacy' "
+            "AND (collections.owner_user_id=? OR collection_members.user_id IS NOT NULL) "
+            "ORDER BY library_items.collection_id, track_source_ids.source_id",
+            (user_id, user_id),
+        ).fetchall()
+    result: dict[str, list[str]] = {}
+    for row in rows:
+        result.setdefault(str(row["collection_id"]), []).append(str(row["source_id"]))
+    return result
+
+
 def set_collection_member(
     path: str | os.PathLike[str], collection_id: str, user_id: str, can_manage: bool = False
 ) -> bool:

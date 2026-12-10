@@ -915,6 +915,12 @@ def api_library(request: Request):
         "role": getattr(request.state, "role", "user"),
         "username": account.get("username", ""),
     }
+    collection_sources = database.collection_track_sources(_database_path(), user_id)
+    lib["collections"] = [
+        {**collection, "source_ids": collection_sources[collection["id"]]}
+        for collection in database.list_collections(_database_path(), user_id)
+        if collection["id"] in collection_sources
+    ]
     return JSONResponse(lib)
 
 

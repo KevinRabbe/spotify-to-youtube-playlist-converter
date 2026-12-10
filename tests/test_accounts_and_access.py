@@ -69,6 +69,7 @@ class AccountAndAccessTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/backups").status_code, 403)
         self.assertEqual(self.client.get("/api/system/info").status_code, 403)
         self.assertEqual(self.client.get("/api/library").json()["songs"], {})
+        self.assertEqual(self.client.get("/api/library").json()["collections"], [])
         self.assertEqual(self.client.post("/api/local-playlists", json={"name": "Guest only"}).status_code, 200)
         self.assertEqual(self.client.get("/library/song/track001").status_code, 404)
 
@@ -81,6 +82,8 @@ class AccountAndAccessTests(unittest.TestCase):
         self.client.post("/auth/login", json={"username": "guest", "password": "guest-password-123"})
         library = self.client.get("/api/library").json()
         self.assertEqual(sorted(library["songs"]), ["track001", "track002"])
+        self.assertEqual(library["collections"][0]["id"], "private:u_default")
+        self.assertCountEqual(library["collections"][0]["source_ids"], ["track001", "track002"])
         self.assertFalse(library["songs"]["track001"]["favorite"])
         self.assertEqual(library["songs"]["track001"]["play_count"], 0)
         self.assertEqual(self.client.get("/library/song/track001").status_code, 200)

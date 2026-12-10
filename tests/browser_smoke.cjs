@@ -200,6 +200,14 @@ async function main() {
         assert.equal(library.title, "Library");
         assert.equal(library.rows, 12, "Library table should render all imported tracks");
         assert.ok(library.overflow <= 1, `Library page overflows horizontally: ${JSON.stringify(library)}`);
+        const collectionScope = await cdp.evaluate("({options:document.querySelectorAll('#library_scope option').length,scope:document.querySelector('#library_scope').value})");
+        assert.equal(collectionScope.options, 2, "All music and the accessible personal collection should be available scopes");
+        await cdp.evaluate("(()=>{const select=document.querySelector('#library_scope');select.value=select.options[1].value;select.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        assert.equal(await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length"), 12, "selecting the user's collection should retain its authorized tracks");
+        await cdp.evaluate("(()=>{const input=document.querySelector('#library_column_album');input.checked=false;input.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        assert.equal(await cdp.evaluate("document.querySelector('th[data-library-column=album]').hidden"), true, "column preferences should hide the selected table column");
+        await cdp.evaluate("document.querySelector('#library_columns_reset').click()");
+        assert.equal(await cdp.evaluate("document.querySelector('th[data-library-column=album]').hidden"), false, "reset should restore default columns");
 
         const skipConflictFixture = Buffer.from(wavFixture(31)).toString("base64");
         await cdp.evaluate(`(() => {window.confirm=message=>{window.__conflictPrompt=message;return false};const binary=atob('${skipConflictFixture}');const bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));const file=new File([bytes],'Browser Fixture 01.wav',{type:'audio/wav'});const transfer=new DataTransfer();transfer.items.add(file);const input=document.querySelector('#import_music_files');Object.defineProperty(input,'files',{configurable:true,value:transfer.files});input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
