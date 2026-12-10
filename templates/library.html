@@ -137,6 +137,7 @@
                             <div class="panel-title" id="playlist_title">Playlist</div>
                             <div class="panel-tools">
                                 <button class="btn btn-secondary btn-sm" id="btn_rename_playlist" type="button" hidden>Rename</button>
+                                <button class="btn btn-secondary btn-sm" id="btn_build_playlist" type="button" hidden>Build playlist</button>
                                 <button class="btn btn-secondary btn-sm" id="btn_edit_smart_playlist" type="button" hidden>Edit rules</button>
                                 <button class="btn btn-secondary btn-sm" id="btn_convert_smart_playlist" type="button" hidden>Make manual copy</button>
                                 <button class="btn btn-danger btn-sm" id="btn_delete_playlist" type="button" hidden>Delete</button>
@@ -286,6 +287,32 @@
         <div class="modal-header"><div class="modal-title" id="home_preferences_title">Configure Home</div><button class="icon-btn" id="home_preferences_close" type="button" title="Close">x</button></div>
         <div class="modal-body"><div class="confirm-text">Choose the sections shown on your Home page. This setting follows your account across devices.</div><div id="home_section_options" class="home-section-options"></div></div>
         <div class="modal-footer"><button class="btn btn-secondary" id="home_preferences_cancel" type="button">Cancel</button><button class="btn btn-primary" id="home_preferences_save" type="button">Save Home</button></div>
+    </div>
+
+    <!-- Modal: side-by-side manual playlist builder -->
+    <div class="modal-backdrop" id="playlist_builder_backdrop" hidden></div>
+    <div class="modal modal-builder" id="playlist_builder" hidden role="dialog" aria-modal="true" aria-labelledby="playlist_builder_title">
+        <div class="modal-header">
+            <div class="modal-title" id="playlist_builder_title">Build playlist</div>
+            <button class="icon-btn" id="playlist_builder_close" type="button" title="Close">x</button>
+        </div>
+        <div class="modal-body">
+            <div class="playlist-builder-toolbar">
+                <input id="builder_search" class="input" type="search" placeholder="Filter by title, artist, album, or tag" aria-label="Filter available tracks">
+                <button class="btn btn-primary" id="builder_add_selected" type="button">Add selected tracks</button>
+            </div>
+            <div class="playlist-builder-grid">
+                <section class="playlist-builder-pane">
+                    <div class="playlist-builder-heading"><strong>Available music</strong><span id="builder_available_count"></span></div>
+                    <div class="playlist-builder-list" id="builder_available"></div>
+                </section>
+                <section class="playlist-builder-pane">
+                    <div class="playlist-builder-heading"><strong>Playlist contents</strong><span id="builder_playlist_summary"></span></div>
+                    <div class="playlist-builder-list" id="builder_current"></div>
+                </section>
+            </div>
+        </div>
+        <div class="modal-footer"><button class="btn btn-secondary" id="playlist_builder_done" type="button">Done</button></div>
     </div>
 
     <!-- Modal: smart playlist rules -->
@@ -463,6 +490,9 @@
             stats: null,
             selectedPlaylist: null, // { type, id }
             currentPlaylistData: null,
+            builderPlaylistId: null,
+            builderData: null,
+            builderSelectedTracks: new Set(),
             queue: [],
             queueTitle: "",
             queueIndex: -1,
@@ -1338,6 +1368,7 @@
             setText($("#playlist_title"), data ? `${data.name}` : "Playlist");
             const smart = data?.type === "smart";
             $("#btn_rename_playlist").hidden = !data || smart;
+            $("#btn_build_playlist").hidden = !data || data.type !== "local";
             $("#btn_edit_smart_playlist").hidden = !smart;
             $("#btn_convert_smart_playlist").hidden = !smart;
             $("#btn_delete_playlist").hidden = !data;
@@ -1413,6 +1444,99 @@
                     if (!Number.isNaN(idx)) setQueue(data.name, (data.tracks || []).map(x => x.video_id), idx);
                 });
             });
+        }
+
+        async function openPlaylistBuilder() {
+            const playlist = state.currentPlaylistData;
+            if (!playlist || playlist.type !== "local") return;
+            state.builderPlaylistId = playlist.id;
+            state.builderSelectedTracks = new Set();
+            $("#playlist_builder_title").textContent = `Build playlist: ${playlist.name}`;
+            $("#builder_search").value = "";
+            await refreshPlaylistBuilder();
+            $("#playlist_builder_backdrop").hidden = false;
+            $("#playlist_builder").hidden = false;
+            $("#builder_search").focus();
+        }
+
+        async function refreshPlaylistBuilder() {
+            if (!state.builderPlaylistId) return;
+            state.builderData = await apiGet(`/api/playlist/local/${encodeURIComponent(state.builderPlaylistId)}`);
+            state.currentPlaylistData = state.builderData;
+            renderPlaylistBuilder();
+        }
+
+        function renderPlaylistBuilder() {
+            const playlist = state.builderData;
+            if (!playlist) return;
+            const tracks = playlist.tracks || [];
+            const currentIds = new Set(tracks.map(track => String(track.video_id)));
+            const query = $("#builder_search").value.trim().toLowerCase();
+            const available = (state.songs || []).filter(track => {
+                if (!query) return true;
+                return [track.title, track.artist, track.album, ...(track.tags || [])]
+                    .some(value => String(value || "").toLowerCase().includes(query));
+            });
+            $("#builder_available_count").textContent = `${available.length} tracks · ${state.builderSelectedTracks.size} selected`;
+            $("#builder_available").innerHTML = available.map(track => {
+                const id = String(track.video_id);
+                const alreadyAdded = currentIds.has(id);
+                const selected = state.builderSelectedTracks.has(id);
+                return `<div class="builder-track-row">
+                    <label class="builder-track-select"><input type="checkbox" data-builder-select="${escapeHtml(id)}" ${selected ? "checked" : ""} ${alreadyAdded ? "disabled" : ""} aria-label="Select ${escapeHtml(track.title)}"></label>
+                    <span class="builder-track-meta"><strong>${escapeHtml(track.title || id)}</strong><small>${escapeHtml(track.artist || "Unknown artist")}</small></span>
+                    <span class="builder-track-duration">${escapeHtml(fmtDuration(track.duration_seconds))}</span>
+                    <button class="icon-btn" type="button" data-builder-preview="${escapeHtml(id)}" title="Preview track">&gt;</button>
+                </div>`;
+            }).join("") || `<div class="empty">No tracks match this filter.</div>`;
+
+            const totalSeconds = tracks.reduce((total, track) => total + Math.max(0, Number(track.duration_seconds) || 0), 0);
+            $("#builder_playlist_summary").textContent = `${tracks.length} tracks · ${fmtDuration(totalSeconds)}`;
+            $("#builder_current").innerHTML = tracks.map((track, index) => {
+                const id = String(track.video_id);
+                return `<div class="builder-track-row builder-current-row">
+                    <span class="builder-track-position">${index + 1}</span>
+                    <span class="builder-track-meta"><strong>${escapeHtml(track.title || id)}</strong><small>${escapeHtml(track.artist || "Unknown artist")}</small></span>
+                    <span class="builder-track-duration">${escapeHtml(fmtDuration(track.duration_seconds))}</span>
+                    <div class="builder-track-actions">
+                        <button class="icon-btn" type="button" data-builder-preview="${escapeHtml(id)}" title="Preview track">&gt;</button>
+                        <button class="icon-btn" type="button" data-builder-move="up" data-builder-index="${index}" title="Move up" ${index === 0 ? "disabled" : ""}>↑</button>
+                        <button class="icon-btn" type="button" data-builder-move="down" data-builder-index="${index}" title="Move down" ${index === tracks.length - 1 ? "disabled" : ""}>↓</button>
+                        <button class="icon-btn" type="button" data-builder-remove="${escapeHtml(id)}" title="Remove from playlist">×</button>
+                    </div>
+                </div>`;
+            }).join("") || `<div class="empty">This playlist is empty. Select tracks on the left to add them.</div>`;
+        }
+
+        function closePlaylistBuilder() {
+            $("#playlist_builder_backdrop").hidden = true;
+            $("#playlist_builder").hidden = true;
+            if (state.builderData) renderPlaylistTracks(state.builderData);
+        }
+
+        async function addBuilderSelection() {
+            const playlistId = state.builderPlaylistId;
+            const currentIds = new Set((state.builderData?.tracks || []).map(track => String(track.video_id)));
+            const ids = [...state.builderSelectedTracks].filter(id => !currentIds.has(id));
+            if (!ids.length) return toast("Select at least one new track");
+            await apiSend(`/api/local-playlists/${encodeURIComponent(playlistId)}/tracks`, "POST", { video_ids: ids });
+            ids.forEach(id => state.builderSelectedTracks.delete(id));
+            await refreshPlaylistBuilder();
+            toast(`Added ${ids.length} track${ids.length === 1 ? "" : "s"}`);
+        }
+
+        async function removeBuilderTrack(trackId) {
+            await apiSend(`/api/playlists/local/${encodeURIComponent(state.builderPlaylistId)}/remove-tracks`, "POST", { video_ids: [trackId] });
+            await refreshPlaylistBuilder();
+        }
+
+        async function moveBuilderTrack(index, direction) {
+            const ids = (state.builderData?.tracks || []).map(track => String(track.video_id));
+            const destination = index + direction;
+            if (destination < 0 || destination >= ids.length) return;
+            [ids[index], ids[destination]] = [ids[destination], ids[index]];
+            await apiSend(`/api/local-playlists/${encodeURIComponent(state.builderPlaylistId)}/reorder`, "POST", { video_ids: ids });
+            await refreshPlaylistBuilder();
         }
 
         const smartRuleFields = [
@@ -2323,6 +2447,38 @@
         $("#smart_modal_cancel").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_backdrop").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_save").addEventListener("click", () => saveSmartPlaylist().catch(err => toast(err.message || err)));
+        $("#btn_build_playlist").addEventListener("click", () => openPlaylistBuilder().catch(err => toast(err.message || err)));
+        $("#playlist_builder_close").addEventListener("click", closePlaylistBuilder);
+        $("#playlist_builder_done").addEventListener("click", closePlaylistBuilder);
+        $("#playlist_builder_backdrop").addEventListener("click", closePlaylistBuilder);
+        $("#builder_search").addEventListener("input", renderPlaylistBuilder);
+        $("#builder_add_selected").addEventListener("click", () => addBuilderSelection().catch(err => toast(err.message || err)));
+        $("#builder_available").addEventListener("change", event => {
+            const checkbox = event.target.closest("input[data-builder-select]");
+            if (!checkbox) return;
+            const id = checkbox.getAttribute("data-builder-select");
+            if (checkbox.checked) state.builderSelectedTracks.add(id);
+            else state.builderSelectedTracks.delete(id);
+            renderPlaylistBuilder();
+        });
+        [$("#builder_available"), $("#builder_current")].forEach(container => container.addEventListener("click", event => {
+            const preview = event.target.closest("button[data-builder-preview]");
+            if (preview) {
+                const id = preview.getAttribute("data-builder-preview");
+                const tracks = state.builderData?.tracks || [];
+                const currentIndex = tracks.findIndex(track => String(track.video_id) === id);
+                if (currentIndex >= 0) setQueue(state.builderData.name, tracks.map(track => track.video_id), currentIndex);
+                else setQueue("Library preview", [id], 0);
+                return;
+            }
+            const remove = event.target.closest("button[data-builder-remove]");
+            if (remove) return removeBuilderTrack(remove.getAttribute("data-builder-remove")).catch(err => toast(err.message || err));
+            const move = event.target.closest("button[data-builder-move]");
+            if (move) {
+                const direction = move.getAttribute("data-builder-move") === "up" ? -1 : 1;
+                return moveBuilderTrack(Number(move.getAttribute("data-builder-index")), direction).catch(err => toast(err.message || err));
+            }
+        }));
         $("#tags_modal_save").addEventListener("click", async () => {
             const videoId = state.pendingTagVideoId;
             if (!videoId) return closeTagsModal();
@@ -2381,7 +2537,7 @@
             closeRowMenu();
         });
         window.addEventListener("keydown", (e) => {
-            if (e.key === "Escape") { closeRowMenu(); closeModal(); closeDeleteModal(); closeAddModal(); closeTagsModal(); closeSmartPlaylistEditor(); closeHomePreferences(); }
+            if (e.key === "Escape") { closeRowMenu(); closeModal(); closeDeleteModal(); closeAddModal(); closeTagsModal(); closeSmartPlaylistEditor(); closeHomePreferences(); closePlaylistBuilder(); }
         });
         window.addEventListener("pagehide", () => finishListeningEvent(false));
 
