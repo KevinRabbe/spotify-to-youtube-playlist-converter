@@ -16,7 +16,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.io.File
-import java.io.FileOutputStream
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 
@@ -264,32 +263,10 @@ class ServerApi(context: Context) {
             if (offset > 0) header("Range", "bytes=$offset-")
         }.build()
         client.newCall(request).execute().use { response ->
-            if (offset > 0 && response.code != 206) {
-                if (response.code != 200) throw IOException("Download failed (${response.code}).")
-            } else if (!response.isSuccessful) {
-                throw IOException("Download failed (${response.code}).")
-            }
-            if (response.code == 206) {
-                val range = response.header("Content-Range") ?: throw IOException("The server returned an invalid resume response.")
-                if (!range.startsWith("bytes $offset-")) throw IOException("The server returned an unexpected byte range.")
-            }
-            val append = offset > 0 && response.code == 206
+            val plan = DownloadRangePolicy.resolve(offset, track.byteSize, response.code, response.header("Content-Range"))
             val total = track.byteSize
             val body = response.body ?: throw IOException("The server returned an empty audio file.")
-            body.byteStream().use { input ->
-                FileOutputStream(partFile, append).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var written = if (append) offset else 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                        written += count
-                        onProgress(written, total)
-                    }
-                    output.fd.sync()
-                }
-            }
+            body.byteStream().use { input -> DownloadResponseWriter.copy(input, partFile, plan, total, onProgress) }
         }
     }
 
