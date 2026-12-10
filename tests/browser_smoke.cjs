@@ -382,11 +382,13 @@ async function main() {
 
         await cdp.evaluate("document.querySelector('#nav_stats').click()");
         await waitFor("Statistics activity", async () => await cdp.evaluate("!document.querySelector('#view_stats').hidden && document.querySelector('#stat_total_plays').textContent.trim()==='1' && document.querySelector('#stat_chart_detail')"));
+        await cdp.evaluate("(()=>{const metric=document.querySelector('#stat_metric');metric.value='plays';metric.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        await waitFor("play-count rankings refresh", async () => await cdp.evaluate("document.querySelector('#stat_metric').value==='plays' && document.querySelectorAll('#stat_top_songs .stat-row').length===1"));
         const stats30d = await cdp.evaluate(`(() => ({title:document.querySelector('#view_title')?.textContent.trim(),period:document.querySelector('#stat_period').value,status:document.querySelector('#stat_activity_status').textContent.trim(),plays:document.querySelector('#stat_total_plays').textContent.trim(),tracks:document.querySelectorAll('#stat_top_songs .stat-row').length,bars:document.querySelectorAll('#stat_daily_listening .stat-chart-bar').length,overflow:document.body.scrollWidth-innerWidth}))()`);
         assert.equal(stats30d.title, "Statistics");
         assert.equal(stats30d.period, "30d");
         assert.equal(stats30d.plays, "1");
-        assert.equal(stats30d.tracks, 2, "the recorded listening event and both streamed track starts should appear in rankings");
+        assert.equal(stats30d.tracks, 1, "only the recorded played session should appear in play-count rankings; short transitions do not become plays");
         assert.equal(stats30d.bars, 30, "the daily trend should render the complete date window");
         assert.ok(stats30d.overflow <= 1, `Statistics page overflows horizontally: ${JSON.stringify(stats30d)}`);
         await cdp.evaluate("(() => {const period=document.querySelector('#stat_period');period.value='12m';period.dispatchEvent(new Event('change',{bubbles:true}))})()");
