@@ -1,0 +1,171 @@
+/* Shared website shell. No playback ownership or server mutations. */
+(function (root, factory) {
+    const api = factory();
+    if (typeof module === "object" && module.exports) module.exports = api;
+    else root.MusicShell = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+    "use strict";
+    const paths = {
+        home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
+        music: '<path d="M9 18V5l12-2v13M9 5l12-2"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="18" cy="16" rx="3" ry="3"/>',
+        list: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+        stats: '<path d="M4 20V4m0 16h16M8 16v-5m5 5V7m5 9V3"/>',
+        settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/><circle cx="12" cy="12" r="8"/>',
+        menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+        queue: '<path d="M3 5h18M3 10h18M3 15h11M16 14l5 4-5 4z"/>',
+        play: '<path d="m8 5 12 7-12 7z" fill="currentColor" stroke="none"/>',
+        pause: '<path d="M9 5v14m6-14v14" stroke-width="4"/>',
+        previous: '<path d="M5 5v14m14-14L8 12l11 7z" fill="currentColor"/>',
+        next: '<path d="M19 5v14M5 5l11 7-11 7z" fill="currentColor"/>',
+        shuffle: '<path d="M3 5h2c5 0 9 14 14 14h2m-4-4 4 4-4 4M3 19h2c2 0 4-3 6-7s5-7 8-7h2m-4-4 4 4-4 4"/>',
+        repeat: '<path d="m17 2 4 4-4 4M3 11V8a2 2 0 0 1 2-2h16M7 22l-4-4 4-4m14-1v3a2 2 0 0 1-2 2H3"/>',
+        repeatOne: '<path d="m17 2 4 4-4 4M3 11V8a2 2 0 0 1 2-2h16M7 22l-4-4 4-4m14-1v3a2 2 0 0 1-2 2H3M11 10l2-1v6"/>',
+        volume: '<path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
+        mute: '<path d="M3 9h4l5-4v14l-5-4H3zM16 9l5 6m0-6-5 6"/>',
+        refresh: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5 8a8 8 0 0 1 13-3l2 3M19 16a8 8 0 0 1-13 3l-2-3"/>',
+        close: '<path d="m6 6 12 12M18 6 6 18"/>',
+        heart: '<path d="M20.8 4.7a5.4 5.4 0 0 0-7.6 0L12 5.9l-1.2-1.2a5.4 5.4 0 0 0-7.6 7.6L12 21l8.8-8.7a5.4 5.4 0 0 0 0-7.6z"/>',
+        heartFilled: '<path d="M20.8 4.7a5.4 5.4 0 0 0-7.6 0L12 5.9l-1.2-1.2a5.4 5.4 0 0 0-7.6 7.6L12 21l8.8-8.7a5.4 5.4 0 0 0 0-7.6z" fill="currentColor"/>',
+        more: '<circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>',
+        up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
+        pin: '<path d="m16 3 5 5-4 2-2 5-2 2-6-6 2-2 5-2zM9 15l-6 6"/>',
+        edit: '<path d="m14 5 5 5M4 20l5-1 12-12-5-5L4 14z"/>',
+        search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>'
+    };
+    function icon(name) {
+        return paths[name] ? '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + paths[name] + '</svg>' : "";
+    }
+    function setIcon(element, name, label) {
+        if (!element) return;
+        element.innerHTML = icon(name);
+        if (label) { element.title = label; element.setAttribute("aria-label", label); }
+    }
+    const defaults = Object.freeze({ railWidth:216, queueWidth:300, railCollapsed:false, queueOpen:true });
+    function clamp(value,min,max,fallback) {
+        const n = Number(value);
+        return Math.max(min, Math.min(max, Number.isFinite(n) ? n : fallback));
+    }
+    function normalizePreferences(raw) {
+        const p = raw && typeof raw === "object" ? raw : {};
+        return {
+            railWidth:clamp(p.railWidth ?? defaults.railWidth,184,340,216),
+            queueWidth:clamp(p.queueWidth ?? defaults.queueWidth,260,440,300),
+            railCollapsed:p.railCollapsed === true,
+            queueOpen:p.queueOpen !== false
+        };
+    }
+    function geometry(width, raw, overlay = {}) {
+        const p = normalizePreferences(raw);
+        const mode = width >= 1180 ? "wide" : width >= 780 ? "middle" : "narrow";
+        const railCompact = mode !== "narrow" && (width < 960 ? !overlay.rail : p.railCollapsed);
+        const railVisible = mode !== "narrow" || !!overlay.rail;
+        const queueVisible = mode === "wide" ? p.queueOpen : !!overlay.queue;
+        const railWidth = railCompact ? 60 : p.railWidth;
+        const queueWidth = mode === "wide" ? Math.min(p.queueWidth, Math.max(260,width-railWidth-420)) : Math.min(p.queueWidth,width);
+        return { mode, railCompact, railVisible, queueVisible, railWidth, queueWidth,
+            railTrack:mode === "narrow" ? 0 : (width < 960 ? 60 : railWidth),
+            queueTrack:mode === "wide" && queueVisible ? queueWidth : 0 };
+    }
+    function connectionPresentation(phase, ready) {
+        const states = {
+            loading:["Connecting","Loading your music library…"],
+            refreshing:["Refreshing","Refreshing your music library…"],
+            ready:["Connected","Music library is up to date."],
+            unreachable:["Disconnected",ready?"Server unavailable. Showing the last loaded library. Retry to refresh.":"Could not reach the server. Your library has not been loaded."],
+            forbidden:["Access denied","The server refused access to this library."],
+            auth:["Sign in required","Your session has expired. Sign in again."],
+            error:["Could not refresh",ready?"Could not refresh. Showing the last loaded library.":"Could not load the library. Retry to continue."]
+        };
+        return states[phase] || states.error;
+    }
+    function createLayout(doc, win, onChange) {
+        const get = id => doc.getElementById(id);
+        const shell = get("shell"), rail = get("navigation_rail"), inspector = get("inspector");
+        const railToggle = get("btn_toggle_rail"), queueToggle = get("btn_toggle_inspector"), scrim = get("panel_scrim");
+        const storageKey = "personal_music_shell_v1";
+        let prefs = normalizePreferences();
+        try {
+            const saved = win.localStorage.getItem(storageKey);
+            prefs = normalizePreferences(saved ? JSON.parse(saved) : {queueOpen:win.localStorage.getItem("sp_lite_inspector_hidden") !== "1"});
+        } catch (_) {}
+        let overlays = {rail:false,queue:false}, previousMode = "";
+        const save = () => { try { win.localStorage.setItem(storageKey,JSON.stringify(prefs)); } catch (_) {} };
+        const model = () => geometry(win.innerWidth,prefs,overlays);
+        function render() {
+            let g = model();
+            if (previousMode && previousMode !== g.mode) {
+                overlays = {rail:false,queue:false}; g = model();
+            }
+            previousMode = g.mode;
+            shell.dataset.layout = g.mode;
+            shell.classList.toggle("rail-overlay-open",g.mode === "middle" && win.innerWidth < 960 && !!overlays.rail);
+            shell.style.setProperty("--rail-track",g.railTrack+"px");
+            shell.style.setProperty("--queue-track",g.queueTrack+"px");
+            shell.style.setProperty("--queue-overlay-width",g.queueWidth+"px");
+            rail.hidden = !g.railVisible;
+            rail.classList.toggle("rail-compact",g.railCompact);
+            inspector.hidden = !g.queueVisible;
+            railToggle.setAttribute("aria-expanded",String(g.railVisible && !g.railCompact));
+            queueToggle.setAttribute("aria-expanded",String(g.queueVisible));
+            queueToggle.classList.toggle("active",g.queueVisible);
+            scrim.hidden = !(g.mode === "narrow" && g.railVisible || g.mode !== "wide" && g.queueVisible || g.mode === "middle" && !!overlays.rail);
+            get("rail_resize").hidden = g.mode === "narrow" || win.innerWidth < 960 || g.railCompact;
+            get("queue_resize").hidden = g.mode !== "wide";
+            get("rail_resize").setAttribute("aria-valuenow",String(g.railWidth));
+            get("queue_resize").setAttribute("aria-valuenow",String(g.queueWidth));
+            if (onChange) onChange(g);
+            return g;
+        }
+        function toggleRail() {
+            const g = model();
+            if (g.mode === "narrow") { overlays.rail = !overlays.rail; if (overlays.rail) overlays.queue = false; }
+            else if (win.innerWidth < 960) {
+                overlays.rail = !overlays.rail; if(overlays.rail) overlays.queue=false;
+            } else { prefs.railCollapsed = !prefs.railCollapsed; save(); }
+            render();
+        }
+        function setQueueOpen(open) {
+            if (model().mode === "wide") { prefs.queueOpen = !!open; save(); }
+            else { overlays.queue = !!open; if(open) overlays.rail = false; }
+            render();
+        }
+        function closeOverlays() { overlays = {rail:false,queue:false}; render(); }
+        function resizePanel(side,value) {
+            if (side === "rail") prefs.railWidth = clamp(value,184,340,216);
+            else prefs.queueWidth = clamp(value,260,440,300);
+            render();
+        }
+        function bindResize(id,side) {
+            const el = get(id);
+            let drag = null;
+            el.addEventListener("pointerdown", e => {
+                if(e.button !== 0) return;
+                const g = model();
+                drag = {x:e.clientX,width:side==="rail"?g.railWidth:g.queueWidth,id:e.pointerId};
+                el.setPointerCapture(e.pointerId);
+                e.preventDefault();
+            });
+            el.addEventListener("pointermove", e => {
+                if(drag && drag.id === e.pointerId) resizePanel(side,drag.width+(e.clientX-drag.x)*(side==="rail"?1:-1));
+            });
+            const end = e => { if(drag && drag.id===e.pointerId) { drag=null; save(); } };
+            el.addEventListener("pointerup",end); el.addEventListener("pointercancel",end); el.addEventListener("lostpointercapture",end);
+            el.addEventListener("keydown", e => {
+                if(!["ArrowLeft","ArrowRight"].includes(e.key)) return;
+                e.preventDefault(); e.stopPropagation();
+                const g=model(), delta=(e.key==="ArrowRight"?16:-16)*(side==="rail"?1:-1);
+                resizePanel(side,(side==="rail"?g.railWidth:g.queueWidth)+delta); save();
+            });
+        }
+        railToggle.addEventListener("click",toggleRail);
+        queueToggle.addEventListener("click",()=>setQueueOpen(!model().queueVisible));
+        get("btn_close_inspector").addEventListener("click",()=>{setQueueOpen(false);queueToggle.focus();});
+        scrim.addEventListener("click",closeOverlays);
+        win.addEventListener("resize",render);
+        doc.addEventListener("keydown",e=>{if(e.key==="Escape"&&(overlays.rail||overlays.queue)) closeOverlays();});
+        bindResize("rail_resize","rail"); bindResize("queue_resize","queue");
+        render();
+        return {render,model,setQueueOpen,closeOverlays,resizePanel};
+    }
+    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout};
+});

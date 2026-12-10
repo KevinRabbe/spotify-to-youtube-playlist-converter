@@ -5,35 +5,38 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Personal Music Library</title>
     <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/ui-shell.css">
+    <script src="/static/ui-shell.js"></script>
 </head>
 <body class="app app-console">
 
-    <div class="console-shell" id="shell">
+    <div class="console-shell" id="shell" data-library-ready="false">
         <!-- Left Rail -->
-        <aside class="rail" aria-label="Navigation">
+        <aside class="rail" id="navigation_rail" aria-label="Navigation">
+            <div class="panel-resize" id="rail_resize" role="separator" aria-label="Resize navigation" aria-orientation="vertical" aria-valuemin="184" aria-valuemax="340" tabindex="0"></div>
             <div class="rail-top">
-                <div class="brand">Music Library</div>
-                <button class="icon-btn" id="btn_refresh" type="button" title="Refresh">R</button>
+                <div class="brand"><span data-icon="music"></span><span class="brand-text">Music Library</span></div>
             </div>
 
             <nav class="rail-nav">
                 <button class="rail-item" id="nav_home" type="button" title="Home">
-                    <span class="ri-ic">H</span><span class="ri-tx">Home</span>
+                    <span class="ri-ic" data-icon="home"></span><span class="ri-tx">Home</span>
                 </button>
                 <button class="rail-item active" id="nav_library" type="button" title="Library">
-                    <span class="ri-ic">L</span><span class="ri-tx">Library</span>
+                    <span class="ri-ic" data-icon="music"></span><span class="ri-tx">Library</span>
                 </button>
                 <button class="rail-item" id="nav_playlists" type="button" title="Playlists">
-                    <span class="ri-ic">P</span><span class="ri-tx">Playlists</span>
+                    <span class="ri-ic" data-icon="list"></span><span class="ri-tx">Playlists</span>
                 </button>
                 <button class="rail-item" id="nav_stats" type="button" title="Stats">
-                    <span class="ri-ic">S</span><span class="ri-tx">Stats</span>
+                    <span class="ri-ic" data-icon="stats"></span><span class="ri-tx">Statistics</span>
                 </button>
                 <button class="rail-item" id="nav_account" type="button" title="Account and settings">
-                    <span class="ri-ic">A</span><span class="ri-tx">Account</span>
+                    <span class="ri-ic" data-icon="settings"></span><span class="ri-tx">Settings</span>
                 </button>
             </nav>
 
+            <div class="rail-shortcuts"><div class="rail-label">Shortcuts</div><button class="rail-item" id="nav_favorites" type="button" title="Favorites"><span class="ri-ic" data-icon="heart"></span><span class="ri-tx">Favorites</span></button><div id="pinned_shortcuts"></div></div>
             <div class="rail-foot">
                 <div class="rail-hint" id="rail_hint"></div>
             </div>
@@ -42,14 +45,16 @@
         <!-- Workspace -->
         <main class="workspace" aria-label="Workspace">
             <header class="cmdbar">
-                <div class="cmd-heading">
-                    <div class="cmd-title" id="view_title">Library</div>
-                    <div class="cmd-status" id="view_status">0 songs</div>
+                <div class="cmd-top">
+                    <button class="icon-btn" id="btn_toggle_rail" type="button" title="Toggle navigation" aria-label="Toggle navigation" aria-controls="navigation_rail" data-icon="menu"></button>
+                    <form class="cmd-search" id="cmd_search_wrap" role="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Search your music..." aria-label="Search your music"></form>
+                    <details class="connection" id="connection_details" data-phase="loading">
+                        <summary><span class="connection-dot" aria-hidden="true"></span><span id="connection_label">Connecting</span></summary>
+                        <div class="connection-popover"><p id="connection_message">Loading your music library…</p><p id="connection_last_success"></p><button class="btn btn-secondary btn-sm" id="btn_refresh" type="button">Retry / refresh</button><button class="btn btn-secondary btn-sm" id="connection_settings" type="button">Connection and account</button></div>
+                    </details>
                 </div>
-                <div class="cmd-search" id="cmd_search_wrap">
-                    <input id="search" type="search" placeholder="Search...">
-                </div>
-                <div class="cmd-actions" id="cmd_library_tools">
+                <div class="cmd-heading"><h1 class="cmd-title" id="view_title">Home</h1><div class="cmd-status" id="view_status">Loading…</div></div>
+                <div class="cmd-actions" id="cmd_library_tools" hidden>
                     <select class="select select-sm" id="song_sort" title="Sort">
                         <option value="recent">Recently added</option>
                         <option value="plays">Most played</option>
@@ -60,6 +65,7 @@
                         <option value="available">Available</option>
                         <option value="favorites">Favorites</option>
                         <option value="never">Never played</option>
+                         <option value="missing">Missing or unavailable</option>
                     </select>
                     <button class="btn btn-primary btn-sm" id="btn_import_music" type="button">Import music</button>
                     <input id="import_music_files" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" multiple hidden>
@@ -68,20 +74,13 @@
                     <select class="select select-sm" id="import_server_root" aria-label="Configured server music folder" hidden></select>
                     <button class="btn btn-secondary btn-sm" id="btn_scan_server_folder" type="button" hidden>Scan server folder</button>
                 </div>
-                <div class="cmd-actions" id="cmd_playlist_tools" hidden>
-                    <button class="btn btn-primary btn-sm" id="btn_cmd_new_playlist" type="button">New</button>
-
-                </div>
-                <div class="cmd-actions">
-
-                    <button class="icon-btn" id="btn_toggle_inspector" type="button" title="Toggle Inspector">Q</button>
-                </div>
             </header>
+            <div id="library_state_panel" role="status" aria-live="polite">Loading your music library…</div>
 
             <section class="view" id="view_home" hidden>
                 <div class="panel home-welcome">
-                    <div><div class="panel-title" id="home_greeting">Your music, ready to play</div><div class="home-subtitle">Pick up where you left off or add music to your library.</div></div>
-                    <div class="home-actions"><button class="btn btn-primary" id="home_import" type="button">Import music</button><button class="btn btn-secondary" id="home_open_library" type="button">Open library</button><button class="btn btn-secondary" id="home_configure" type="button">Configure Home</button></div>
+                    <div><div class="panel-title" id="home_greeting">Your music, ready to play</div><div class="home-subtitle">Pick up where you left off or rediscover your collection.</div></div>
+                    <div class="home-actions"><button class="btn btn-secondary" id="home_open_library" type="button">Open library</button><button class="btn btn-secondary" id="home_configure" type="button">Configure Home</button></div>
                 </div>
                 <div class="home-columns">
                     <section class="panel" data-home-section="recently_played"><div class="panel-header"><div class="panel-title">Recently played</div></div><div id="home_recent" class="home-track-list"></div></section>
@@ -96,7 +95,7 @@
             </section>
 
             <!-- Library view -->
-            <section class="view" id="view_library">
+            <section class="view" id="view_library" hidden>
                 <div class="panel panel-compact">
                     <div class="panel-header">
                         <div class="panel-title" id="library_title">Songs</div>
@@ -145,7 +144,8 @@
                             </div>
                         </div>
 
-                        <div class="table-wrap" id="playlist_content">
+                        <input class="playlist-search" id="playlist_search" type="search" placeholder="Search this playlist" aria-label="Search this playlist">
+                         <div class="table-wrap" id="playlist_content">
                             <div class="empty">Select a playlist.</div>
                         </div>
                     </div>
@@ -244,7 +244,9 @@
         </main>
 
         <!-- Inspector: Now Playing + Queue -->
-        <aside class="inspector" id="inspector" aria-label="Inspector">
+        <aside class="inspector" id="inspector" aria-label="Now playing and queue">
+             <div class="panel-resize" id="queue_resize" role="separator" aria-label="Resize queue" aria-orientation="vertical" aria-valuemin="260" aria-valuemax="440" tabindex="0"></div>
+             <div class="inspector-heading"><span>Playback</span><button class="icon-btn" id="btn_close_inspector" type="button" aria-label="Close playback panel" title="Close playback panel" data-icon="close"></button></div>
             <section class="panel panel-compact np-card">
                 <div class="np-row">
                     <div class="np-art" id="np_art"></div>
@@ -283,6 +285,7 @@
                 <div class="queue-list" id="queue_list"></div>
             </section>
         </aside>
+        <button class="panel-scrim" id="panel_scrim" type="button" aria-label="Close panel" hidden></button>
     </div>
 
     <div class="modal-backdrop" id="home_preferences_backdrop" hidden></div>
@@ -367,23 +370,24 @@
 
         <div class="p-center">
             <div class="controls">
-                <button class="icon-btn" id="btn_shuffle" title="Shuffle">sh</button>
-                <button class="icon-btn" id="btn_prev" title="Previous">&lt;&lt;</button>
-                <button class="icon-btn" id="btn_play" title="Play/Pause">&gt;</button>
-                <button class="icon-btn" id="btn_next" title="Next">&gt;&gt;</button>
-                <button class="icon-btn" id="btn_repeat" title="Repeat">rp</button>
+                <button class="icon-btn" id="btn_shuffle" type="button" aria-label="Shuffle" title="Shuffle" data-icon="shuffle"></button>
+                <button class="icon-btn" id="btn_prev" type="button" aria-label="Previous" title="Previous" data-icon="previous"></button>
+                <button class="icon-btn" id="btn_play" type="button" aria-label="Play/Pause" title="Play/Pause" data-icon="play"></button>
+                <button class="icon-btn" id="btn_next" type="button" aria-label="Next" title="Next" data-icon="next"></button>
+                <button class="icon-btn" id="btn_repeat" type="button" aria-label="Repeat" title="Repeat" data-icon="repeat"></button>
             </div>
             <div class="p-progress">
                 <div class="p-time" id="p_cur">0:00</div>
-                <input class="range" id="p_seek" type="range" min="0" max="1000" value="0">
+                <input class="range" id="p_seek" aria-label="Playback position" type="range" min="0" max="1000" value="0">
                 <div class="p-time" id="p_dur">0:00</div>
             </div>
         </div>
 
         <div class="p-vol">
-            <div class="vol-icon" id="btn_mute" title="Mute">v</div>
-            <input class="range" id="p_vol" type="range" min="0" max="1000" value="220">
-            <div class="audio-wrap">
+            <button class="icon-btn" id="btn_mute" type="button" aria-label="Mute" title="Mute" data-icon="volume"></button>
+            <input class="range" id="p_vol" aria-label="Volume" type="range" min="0" max="1000" value="220">
+            <button class="icon-btn" id="btn_toggle_inspector" type="button" title="Toggle queue" aria-label="Toggle queue" aria-controls="inspector" data-icon="queue"></button>
+             <div class="audio-wrap">
                 <audio id="audio" preload="metadata"></audio>
             </div>
         </div>
@@ -558,6 +562,9 @@
             pendingTagVideoId: null,
             pendingTagVideoIds: [],
             inspectorHidden: false,
+            catalogReady: false,
+            connectionPhase: "loading",
+            lastSuccessfulRefresh: null,
             visibleSongIds: [],
             queueFlashVideoId: null,
         };
@@ -575,7 +582,7 @@
 
         async function apiGet(url) {
             const res = await fetch(url, { headers: { "Accept": "application/json" } });
-            if (!res.ok) throw new Error(await res.text());
+            if (!res.ok) { const error = new Error(await res.text()); error.status = res.status; throw error; }
             return await res.json();
         }
 
@@ -661,14 +668,58 @@
             if (safe) {
                 return `<div class="thumb"><img src="${escapeHtml(safe)}" alt=""></div>`;
             }
-            const fb = (fallbackText || " ").trim().slice(0, 1).toUpperCase();
-            return `<div class="thumb ph">${escapeHtml(fb || " ")}</div>`;
+            return `<div class="thumb ph">${MusicShell.icon("music")}</div>`;
         }
 
-        function setInspectorHidden(hidden) {
-            state.inspectorHidden = !!hidden;
-            $("#shell").classList.toggle("inspector-hidden", state.inspectorHidden);
-            try { localStorage.setItem("sp_lite_inspector_hidden", state.inspectorHidden ? "1" : "0"); } catch (e) {}
+        function updateConnection(phase) {
+            state.connectionPhase = phase;
+            const ready = state.catalogReady;
+            const [label, message] = MusicShell.connectionPresentation(phase, ready);
+            $("#connection_details").dataset.phase = phase;
+            setText($("#connection_label"), label);
+            setText($("#connection_message"), message);
+            setText($("#connection_last_success"), state.lastSuccessfulRefresh ? "Last refresh: " + state.lastSuccessfulRefresh.toLocaleTimeString() : "No successful refresh yet.");
+            $("#shell").dataset.libraryReady = String(ready);
+            const panel = $("#library_state_panel");
+            panel.hidden = phase === "ready" || phase === "refreshing" && ready;
+            panel.textContent = message;
+            if (phase === "auth") {
+                const link = document.createElement("a");
+                link.href = "/auth/login";
+                link.textContent = " Sign in";
+                panel.appendChild(link);
+            }
+            if (!ready) setText($("#view_status"), label);
+        }
+
+        function renderPinnedShortcuts() {
+            const target = $("#pinned_shortcuts");
+            target.replaceChildren();
+            for (const playlist of (state.playlists || []).filter(item => item.pinned)) {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "rail-item";
+                button.title = playlist.name;
+                button.setAttribute("aria-label", playlist.name);
+                button.innerHTML = '<span class="ri-ic">' + MusicShell.icon("list") + '</span><span class="ri-tx">' + escapeHtml(playlist.name) + '</span>';
+                button.addEventListener("click", () => {
+                    setView("playlists");
+                    selectPlaylist(playlist.type, playlist.id).catch(err => toast(err.message || err));
+                });
+                target.appendChild(button);
+            }
+        }
+
+        function syncPlayerIcons() {
+            const audio = $("#audio");
+            MusicShell.setIcon($("#btn_play"), audio.paused ? "play" : "pause", audio.paused ? "Play" : "Pause");
+            MusicShell.setIcon($("#btn_repeat"), state.repeat === "one" ? "repeatOne" : "repeat", "Repeat: " + state.repeat);
+            $("#btn_repeat").classList.toggle("active", state.repeat !== "off");
+            $("#btn_shuffle").classList.toggle("active", state.shuffle);
+            $("#btn_shuffle").setAttribute("aria-pressed", String(state.shuffle));
+            $("#btn_repeat").setAttribute("aria-pressed", String(state.repeat !== "off"));
+            MusicShell.setIcon($("#btn_mute"), audio.muted || audio.volume === 0 ? "mute" : "volume", audio.muted ? "Unmute" : "Mute");
+            $("#btn_mute").setAttribute("aria-pressed", String(audio.muted));
         }
 
         function closeRowMenu() {
@@ -859,7 +910,7 @@
             $("#audio").load();
             setText($("#np_title"), "Nothing playing");
             setText($("#np_sub"), "");
-            $("#btn_play").textContent = ">";
+            MusicShell.setIcon($("#btn_play"), "play", "Play");
             $("#p_thumb").innerHTML = thumbHtml("", " ");
             $("#np_art").innerHTML = "";
             setText($("#np_panel_title"), "Nothing playing");
@@ -970,8 +1021,10 @@
                 $("#np_art").innerHTML = thumbHtml(song.thumbnail_url || "", title);
                 setText($("#np_panel_title"), title);
                 setText($("#np_panel_artist"), song.artist || "");
-                if (!saved.paused) $("#audio").play().catch(() => toast("Press play to resume this device's session."));
+                // Restoring a saved queue is not an explicit playback action.
+                state.playbackDesired = false;
             }
+            syncPlayerIcons();
             schedulePlaybackSync();
         }
 
@@ -1005,13 +1058,16 @@
             $("#view_playlists").hidden = view !== "playlists";
             $("#view_stats").hidden = view !== "stats";
             $("#view_account").hidden = view !== "account";
-            $("#cmd_search_wrap").hidden = view === "stats" || view === "account" || view === "home";
             $("#cmd_library_tools").hidden = view !== "library";
-            $("#cmd_playlist_tools").hidden = view !== "playlists";
+            for (const button of $(".rail-nav .rail-item")) {
+                if (button.classList.contains("active")) button.setAttribute("aria-current", "page");
+                else button.removeAttribute("aria-current");
+            }
+            shellLayout.closeOverlays();
 
             if (view === "home") {
                 setText($("#view_title"), "Home");
-                setText($("#view_status"), `${state.songs.length} tracks in your library`);
+                setText($("#view_status"), state.catalogReady ? `${state.songs.length} tracks in your library` : MusicShell.connectionPresentation(state.connectionPhase, false)[0]);
                 renderHome();
             } else if (view === "library") {
                 setText($("#view_title"), "Library");
@@ -1025,11 +1081,11 @@
                     selectPlaylist(state.selectedPlaylist.type, state.selectedPlaylist.id).catch(err => toast(err));
                 }
             } else if (view === "stats") {
-                setText($("#view_title"), "Stats");
+                setText($("#view_title"), "Statistics");
                 setText($("#view_status"), "All time");
                 renderStats();
             } else {
-                setText($("#view_title"), "Account & settings");
+                setText($("#view_title"), "Settings");
                 setText($("#view_status"), "Sessions and devices");
                 renderAccount().catch(err => toast(err.message || err));
             }
@@ -1037,6 +1093,7 @@
 
         function updateCommandStatus(extra) {
             if (state.view === "library") {
+                if (!state.catalogReady) { setText($("#view_status"), MusicShell.connectionPresentation(state.connectionPhase, false)[0]); return; }
                 const total = (state.songs || []).reduce((sum, s) => sum + (Number(s.duration_seconds) || 0), 0);
                 setText($("#view_status"), `${state.songs.length} songs - ${fmtDuration(total)}`);
                 return;
@@ -1067,19 +1124,28 @@
             }
         }
 
+        let refreshGeneration = 0;
         async function refresh() {
-            state.library = await apiGet("/api/library");
-            state.playlists = await apiGet("/api/playlists");
-            state.smartPlaylists = await apiGet("/api/smart-playlists");
-            const preferences = await apiGet("/api/preferences");
+            const generation = ++refreshGeneration;
+            updateConnection(state.catalogReady ? "refreshing" : "loading");
+            try {
+            const [library, playlists, smartPlaylists, preferences, stats] = await Promise.all([
+                apiGet("/api/library"), apiGet("/api/playlists"), apiGet("/api/smart-playlists"), apiGet("/api/preferences"), apiGet("/api/stats")
+            ]);
+            if (generation !== refreshGeneration) return;
+            state.library = library;
+            state.playlists = playlists;
+            state.smartPlaylists = smartPlaylists;
             state.homeSections = preferences.home_sections || HOME_SECTIONS.map(([id]) => id);
             state.homeRules = preferences.home_rules || {};
-            state.stats = await apiGet("/api/stats");
+            state.stats = stats;
             // Songs list comes from library so we can show title overrides consistently.
             state.songs = Object.entries(state.library.songs || {}).map(([video_id, s]) => ({
                 video_id,
                 title: s.title_override || s.title || video_id,
                 artist: s.artist || "",
+                album: s.album || "",
+                genre: s.genre || "",
                 added_at: s.added_at || "",
                 duration_seconds: Number(s.duration_seconds) || 0,
                 play_count: Number(s.play_count) || 0,
@@ -1106,6 +1172,10 @@
             // Sort default "recently added" desc
             state.songs.sort((a, b) => String(b.added_at || "").localeCompare(String(a.added_at || "")));
 
+            state.catalogReady = true;
+            state.lastSuccessfulRefresh = new Date();
+            updateConnection("ready");
+            renderPinnedShortcuts();
             renderQueue();
             renderRecent();
             if (state.view === "home") renderHome();
@@ -1113,6 +1183,15 @@
             if (state.view === "playlists") renderPlaylistsList();
             if (state.view === "stats") renderStats();
             updateCommandStatus();
+            if (state.view === "home") setText($("#view_status"), `${state.songs.length} tracks in your library`);
+            } catch (error) {
+                if (generation !== refreshGeneration) return;
+                const phase = error.status === 401 ? "auth" : error.status === 403 ? "forbidden" : error instanceof TypeError ? "unreachable" : "error";
+                if (phase === "auth") { window.location.href = "/auth/login"; return; }
+                if (phase === "forbidden") state.catalogReady = false;
+                updateConnection(phase);
+                throw error;
+            }
         }
 
         function renderStats() {
@@ -1270,9 +1349,9 @@
                             <div class="qi-sub">${escapeHtml(artist || vid)}</div>
                         </button>
                         <div class="queue-ops">
-                            <button class="icon-btn icon-btn-xs" type="button" data-q="up" data-idx="${idx}" title="Move up" ${upDisabled}>^</button>
-                            <button class="icon-btn icon-btn-xs" type="button" data-q="down" data-idx="${idx}" title="Move down" ${downDisabled}>v</button>
-                            <button class="icon-btn icon-btn-xs" type="button" data-q="rm" data-idx="${idx}" title="Remove">x</button>
+                            <button class="icon-btn icon-btn-xs" type="button" data-q="up" data-idx="${idx}" title="Move up" aria-label="Move up" ${upDisabled}>${MusicShell.icon("up")}</button>
+                            <button class="icon-btn icon-btn-xs" type="button" data-q="down" data-idx="${idx}" title="Move down" aria-label="Move down" ${downDisabled}>${MusicShell.icon("down")}</button>
+                            <button class="icon-btn icon-btn-xs" type="button" data-q="rm" data-idx="${idx}" title="Remove" aria-label="Remove from queue">${MusicShell.icon("close")}</button>
                         </div>
                     </div>
                 `;
@@ -1379,7 +1458,7 @@
                 pin.type = "button";
                 pin.className = "icon-btn pin-btn" + (pl.pinned ? " active" : "");
                 pin.title = pl.pinned ? "Unpin playlist" : "Pin playlist";
-                pin.textContent = "P";
+                MusicShell.setIcon(pin, "pin", pin.title);
                 pin.addEventListener("click", async (e) => {
                     e.stopPropagation();
                     try {
@@ -1408,7 +1487,7 @@
                 edit.type = "button";
                 edit.className = "icon-btn pin-btn";
                 edit.title = "Edit smart playlist rules";
-                edit.textContent = "E";
+                MusicShell.setIcon(edit, "edit", edit.title);
                 edit.addEventListener("click", e => { e.stopPropagation(); openSmartPlaylistEditor(pl); });
                 row.append(item, edit);
                 list.appendChild(row);
@@ -1436,7 +1515,7 @@
             $("#btn_delete_playlist").hidden = !data;
 
             const content = $("#playlist_content");
-            const search = $("#search").value.trim().toLowerCase();
+            const search = $("#playlist_search").value.trim().toLowerCase();
             let rows = (data && data.tracks) ? data.tracks.slice() : [];
             if (search) rows = rows.filter(t => ((t.title || "").toLowerCase().includes(search)) || ((t.artist || "").toLowerCase().includes(search)) || (t.tags || []).some(tag => String(tag).toLowerCase().includes(search)));
             updateCommandStatus(`${rows.length} tracks - ${data.type}`);
@@ -1465,15 +1544,15 @@
                             const fav = isSongFavorite(t.video_id);
                             return `
                                 <tr data-index="${idx}">
-                                    <td><button class="icon-btn ${fav ? "active" : ""}" data-action="fav" data-video="${escapeHtml(t.video_id)}" title="${fav ? "Unfavorite" : "Favorite"}">${fav ? "*" : "."}</button></td>
-                                    <td><button class="icon-btn" data-action="play" data-index="${idx}" title="Play">&gt;</button></td>
+                                    <td><button class="icon-btn ${fav ? "active" : ""}" data-action="fav" data-video="${escapeHtml(t.video_id)}" title="${fav ? "Unfavorite" : "Favorite"}">${MusicShell.icon(fav ? "heartFilled" : "heart")}</button></td>
+                                    <td><button class="icon-btn" data-action="play" data-index="${idx}" title="Play" aria-label="Play">${MusicShell.icon("play")}</button></td>
                                     <td>
                                         <div class="t-title">${escapeHtml(title)}</div>
-                                        <div class="t-sub">${escapeHtml(t.artist || "")}${showSub ? " - " + escapeHtml(t.video_id) : ""} ${songHealthBadge(t.video_id)}</div>
+                                        <div class="t-sub">${escapeHtml(t.artist || "")}${songHealthBadge(t.video_id)}</div>
                                     </td>
                                     <td class="dur">${escapeHtml(dur)}</td>
                                     <td class="actions">
-                                        <button class="icon-btn" data-action="more" data-video="${escapeHtml(t.video_id)}" data-index="${idx}" title="More">...</button>
+                                        <button class="icon-btn" data-action="more" data-video="${escapeHtml(t.video_id)}" data-index="${idx}" title="More actions" aria-label="More actions">${MusicShell.icon("more")}</button>
                                     </td>
                                 </tr>
                             `;
@@ -1487,7 +1566,7 @@
                     const action = btn.getAttribute("data-action");
                     if (action === "play") {
                         const idx = Number(btn.getAttribute("data-index"));
-                        setQueue(data.name, (data.tracks || []).map(x => x.video_id), idx);
+                        setQueue(data.name, rows.map(x => x.video_id), idx);
                         return;
                     }
                     if (action === "fav") {
@@ -1501,9 +1580,10 @@
             });
 
             content.querySelectorAll("tbody tr[data-index]").forEach(row => {
-                row.addEventListener("dblclick", () => {
+                row.addEventListener("dblclick", event => {
+                        if (event.target.closest("button,input")) return;
                     const idx = Number(row.getAttribute("data-index"));
-                    if (!Number.isNaN(idx)) setQueue(data.name, (data.tracks || []).map(x => x.video_id), idx);
+                    if (!Number.isNaN(idx)) setQueue(data.name, rows.map(x => x.video_id), idx);
                 });
             });
         }
@@ -1859,11 +1939,14 @@
         function renderSongs() {
             const content = $("#library_content");
             const search = $("#search").value.trim().toLowerCase();
+            if (!state.catalogReady) return;
             let rows = state.songs || [];
-            if (search) rows = rows.filter(t => ((t.title || "").toLowerCase().includes(search)) || ((t.artist || "").toLowerCase().includes(search)) || (t.tags || []).some(tag => String(tag).toLowerCase().includes(search)));
+            if (search) rows = rows.filter(t => [t.title, t.artist, t.album, t.genre, ...(t.tags || [])].some(value => String(value || "").toLowerCase().includes(search)));
 
             if (state.filterMode === "available") {
                 rows = rows.filter(t => t.health_status === "ok");
+            } else if (state.filterMode === "missing") {
+                rows = rows.filter(t => t.health_status !== "ok");
             } else if (state.filterMode === "favorites") {
                 rows = rows.filter(t => !!t.favorite);
             } else if (state.filterMode === "never") {
@@ -1883,14 +1966,15 @@
 
             setText($("#library_title"), `Songs (${rows.length})`);
             state.visibleSongIds = rows.map(x => x.video_id);
-
+            const visibleIds = new Set(state.visibleSongIds);
+            for (const id of state.selectedSongs) if (!visibleIds.has(id)) state.selectedSongs.delete(id);
             updateSelectionBar();
 
             if (!rows.length) {
                 content.innerHTML = `
                     <div class="empty-state">
                         <div class="empty-title">No songs to show.</div>
-                        <div class="empty-copy">Your library is empty.</div>
+                        <div class="empty-copy">${state.songs.length ? "No tracks match the current search or filters." : "Your library is empty. Import music to get started."}</div>
                     </div>
                 `;
                 return;
@@ -1916,15 +2000,15 @@
                             return `
                             <tr data-index="${idx}">
                                 <td><input class="rowcheck" data-index="${idx}" type="checkbox" ${state.selectedSongs.has(t.video_id) ? "checked" : ""}></td>
-                                <td><button class="icon-btn ${fav ? "active" : ""}" data-action="fav" data-video="${escapeHtml(t.video_id)}" title="${fav ? "Unfavorite" : "Favorite"}">${fav ? "*" : "."}</button></td>
-                                <td><button class="icon-btn" data-action="play" data-index="${idx}" title="Play">&gt;</button></td>
+                                <td><button class="icon-btn ${fav ? "active" : ""}" data-action="fav" data-video="${escapeHtml(t.video_id)}" title="${fav ? "Unfavorite" : "Favorite"}">${MusicShell.icon(fav ? "heartFilled" : "heart")}</button></td>
+                                <td><button class="icon-btn" data-action="play" data-index="${idx}" title="Play" aria-label="Play">${MusicShell.icon("play")}</button></td>
                                 <td>
                                     <div class="t-title">${escapeHtml(title)}</div>
                                     <div class="t-sub">${escapeHtml(t.artist || "")}${t.added_at ? " - " + escapeHtml(t.added_at) : ""}${t.tags?.length ? " · Tags: " + escapeHtml(t.tags.join(", ")) : ""} ${songHealthBadge(t.video_id)}</div>
                                 </td>
                                 <td class="dur">${escapeHtml(dur)}</td>
                                 <td class="actions">
-                                    <button class="icon-btn" data-action="more" data-video="${escapeHtml(t.video_id)}" data-index="${idx}" title="More">...</button>
+                                    <button class="icon-btn" data-action="more" data-video="${escapeHtml(t.video_id)}" data-index="${idx}" title="More actions" aria-label="More actions">${MusicShell.icon("more")}</button>
                                 </td>
                             </tr>
                             `;
@@ -1987,7 +2071,8 @@
             });
 
             content.querySelectorAll("tbody tr[data-index]").forEach(row => {
-                row.addEventListener("dblclick", () => {
+                row.addEventListener("dblclick", event => {
+                    if (event.target.closest("button,input")) return;
                     const idx = Number(row.getAttribute("data-index"));
                     if (!Number.isNaN(idx)) setQueue("Songs", rows.map(x => x.video_id), idx);
                 });
@@ -2032,7 +2117,7 @@
             setText($("#np_sub"), artist);
             $("#p_thumb").innerHTML = thumbHtml(thumb, title);
             $("#np_art").innerHTML = thumbHtml(thumb, title);
-            $("#btn_play").textContent = "||";
+            MusicShell.setIcon($("#btn_play"), "pause", "Pause");
             renderQueue();
 
             // Inspector now playing card
@@ -2090,14 +2175,14 @@
 
         function setShuffle(on) {
             state.shuffle = !!on;
-            $("#btn_shuffle").classList.toggle("active", state.shuffle);
+            syncPlayerIcons();
             schedulePlaybackSync();
         }
 
         function cycleRepeat() {
             state.repeat = state.repeat === "off" ? "all" : (state.repeat === "all" ? "one" : "off");
             $("#btn_repeat").classList.toggle("active", state.repeat !== "off");
-            $("#btn_repeat").textContent = state.repeat === "off" ? "rp" : (state.repeat === "all" ? "ra" : "r1");
+            syncPlayerIcons();
             schedulePlaybackSync();
         }
 
@@ -2278,13 +2363,25 @@
         }
 
         // Wire up events
+        $("[data-icon]").forEach(element => MusicShell.setIcon(element, element.dataset.icon));
+        const shellLayout = MusicShell.createLayout(document, window, layout => { state.inspectorHidden = !layout.queueVisible; });
+        $("#nav_favorites").addEventListener("click", () => {
+            $("#search").value = ""; $("#song_filter").value = "favorites"; state.filterMode = "favorites"; state.lastClickedIndex = null;
+            setView("library");
+        });
+        $("#connection_settings").addEventListener("click", () => { $("#connection_details").open = false; setView("account"); });
+        $("#cmd_search_wrap").addEventListener("submit", event => {
+            event.preventDefault();
+            if (state.view !== "library") { $("#song_filter").value = "all"; state.filterMode = "all"; }
+            state.lastClickedIndex = null; setView("library");
+        });
+        $("#playlist_search").addEventListener("input", () => { if (state.currentPlaylistData) renderPlaylistTracks(state.currentPlaylistData); });
         $("#nav_home").addEventListener("click", () => setView("home"));
         $("#nav_library").addEventListener("click", () => setView("library"));
         $("#nav_playlists").addEventListener("click", () => setView("playlists"));
         $("#nav_stats").addEventListener("click", () => setView("stats"));
         $("#nav_account").addEventListener("click", () => setView("account"));
         $("#home_open_library").addEventListener("click", () => setView("library"));
-        $("#home_import").addEventListener("click", () => $("#import_music_files").click());
         $("#home_configure").addEventListener("click", openHomePreferences);
         $("#home_preferences_close").addEventListener("click", closeHomePreferences);
         $("#home_preferences_cancel").addEventListener("click", closeHomePreferences);
@@ -2372,7 +2469,6 @@
         });
         $("#btn_scan_server_folder").addEventListener("click", () => scanConfiguredImportRoot().catch(err => toast(err.message || err)));
 
-        $("#btn_toggle_inspector").addEventListener("click", () => setInspectorHidden(!state.inspectorHidden));
 
         $("#btn_new_playlist").addEventListener("click", () => openModal("new_playlist", null, ""));
         $("#btn_new_smart_playlist").addEventListener("click", () => openSmartPlaylistEditor(null));
@@ -2462,12 +2558,12 @@
         });
 
         $("#search").addEventListener("input", () => {
+            state.lastClickedIndex = null;
             if (state.view === "library") renderSongs();
-            else if (state.view === "playlists" && state.currentPlaylistData) renderPlaylistTracks(state.currentPlaylistData);
         });
 
-        $("#song_sort").addEventListener("change", () => { state.sortMode = $("#song_sort").value; renderSongs(); });
-        $("#song_filter").addEventListener("change", () => { state.filterMode = $("#song_filter").value; renderSongs(); });
+        $("#song_sort").addEventListener("change", () => { state.sortMode = $("#song_sort").value; state.lastClickedIndex = null; renderSongs(); });
+        $("#song_filter").addEventListener("change", () => { state.filterMode = $("#song_filter").value; state.lastClickedIndex = null; renderSongs(); });
 
         // Player controls
         $("#btn_prev").addEventListener("click", () => nextTrack(-1));
@@ -2478,7 +2574,7 @@
 
         $("#audio").addEventListener("ended", () => onEnded());
         $("#audio").addEventListener("pause", () => {
-            $("#btn_play").textContent = ">";
+            MusicShell.setIcon($("#btn_play"), "play", "Play");
             if (state.activeListeningEvent) {
                 state.activeListeningEvent.lastPositionSeconds = null;
                 sendListeningCheckpoint("played");
@@ -2486,7 +2582,7 @@
             schedulePlaybackSync();
         });
         $("#audio").addEventListener("play", () => {
-            $("#btn_play").textContent = "||";
+            MusicShell.setIcon($("#btn_play"), "pause", "Pause");
             if (state.activeListeningEvent) state.activeListeningEvent.lastPositionSeconds = $("#audio").currentTime || 0;
             schedulePlaybackSync();
         });
@@ -2494,6 +2590,7 @@
         $("#audio").addEventListener("volumechange", () => {
             try { localStorage.setItem("sp_lite_volume", String($("#audio").volume)); } catch (e) {}
             $("#btn_mute").classList.toggle("active", $("#audio").muted || $("#audio").volume === 0);
+            syncPlayerIcons();
             $("#p_vol").value = String(volumeToSlider($("#audio").volume));
         });
         $("#audio").addEventListener("timeupdate", () => {
@@ -2556,7 +2653,7 @@
                 return;
             }
             toast("Audio could not be played. Check that the file exists and the browser supports its format.");
-            $("#btn_play").textContent = ">";
+            MusicShell.setIcon($("#btn_play"), "play", "Play");
             schedulePlaybackSync();
         });
 
@@ -2579,7 +2676,7 @@
         $("#btn_mute").addEventListener("click", () => {
             const a = $("#audio");
             a.muted = !a.muted;
-            $("#btn_mute").textContent = a.muted ? "m" : "v";
+            syncPlayerIcons();
             $("#btn_mute").classList.toggle("active", a.muted);
         });
 
@@ -2720,7 +2817,7 @@
 
         // Keyboard shortcuts
         window.addEventListener("keydown", (e) => {
-            if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT")) return;
+            if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.target?.closest?.("input,textarea,select,button,[contenteditable=true],[role=separator]")) return;
             if (e.key === " ") {
                 e.preventDefault();
                 togglePlay();
@@ -2742,16 +2839,15 @@
             else $("#audio").volume = 0.22;
             $("#p_vol").value = String(volumeToSlider($("#audio").volume));
         } catch (e) {}
-        try {
-            const hidden = localStorage.getItem("sp_lite_inspector_hidden") === "1";
-            setInspectorHidden(hidden);
-        } catch (e) {}
+        $("#p_thumb").innerHTML = thumbHtml("", "");
+        $("#np_art").innerHTML = thumbHtml("", "");
+        syncPlayerIcons();
         setView("home");
         loadConfiguredImportRoots();
         refresh().then(() => {
             restoreQueueState();
             return initializePlaybackSession();
-        }).catch(err => toast(err));
+        }).catch(err => toast(err.message || err));
     </script>
 </body>
 </html>
