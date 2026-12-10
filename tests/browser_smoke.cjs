@@ -157,8 +157,6 @@ async function main() {
         const smart = await fetch(`${base}/api/smart-playlists`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ name: "Smoke smart", rules: { logic: "and", rules: [], limit: 500 } }) });
         await requireStatus(smart, 201, "smart playlist setup");
         const smartInfo = await smart.json();
-        const pin = await fetch(`${base}/api/smart-playlists/${encodeURIComponent(smartInfo.id)}`, { method: "PATCH", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ pinned: true }) });
-        await requireStatus(pin, 200, "smart playlist pin setup");
 
         browser = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-extensions", "--no-first-run", "--no-default-browser-check",
             "--remote-allow-origins=*", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "about:blank"], { stdio: "ignore" });
@@ -203,6 +201,8 @@ async function main() {
         await waitFor("playlist overview", async () => await cdp.evaluate("!document.querySelector('#view_playlists').hidden && document.querySelectorAll('#playlist_list .list-row').length >= 2"));
         const playlistRows = await cdp.evaluate(`Array.from(document.querySelectorAll('#playlist_list .list-row')).map(row=>row.dataset.playlistId)`);
         assert.ok(playlistRows.length >= 2, "manual and smart playlists should both render");
+        await cdp.evaluate(`document.querySelector('#playlist_list [data-playlist-id="${smartInfo.id}"] .pin-btn').click()`);
+        await waitFor("pinned smart playlist shortcut", async () => await cdp.evaluate(`document.querySelector('#pinned_shortcuts')?.innerText.includes('Smoke smart')`));
         const shortcut = await cdp.evaluate(`document.querySelector('#pinned_shortcuts')?.innerText.includes('Smoke smart')`);
         assert.equal(shortcut, true, "pinned smart playlist should appear in navigation shortcuts");
 
