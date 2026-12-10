@@ -1,0 +1,130 @@
+$ErrorActionPreference = 'Stop'
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$androidRoot = Join-Path $repoRoot 'android'
+$python = Join-Path $repoRoot '.venv\Scripts\python.exe'
+$adb = 'C:\Users\kevin\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+$serial = 'emulator-5554'
+$runnerClass = 'com.kevin.personalmusic.FastApiBackendIntegrationTest'
+$runner = 'com.kevin.personalmusic.qa.test/androidx.test.runner.AndroidJUnitRunner'
+
+foreach ($required in @($python, $adb)) {
+    if (-not (Test-Path -LiteralPath $required)) { throw "Required tool was not found: $required" }
+}
+
+$temporaryRoot = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
+$dataRoot = Join-Path $temporaryRoot 'data'
+$mediaRoot = Join-Path $dataRoot 'songs'
+$certificatePath = Join-Path $temporaryRoot 'server-cert.pem'
+$privateKeyPath = Join-Path $temporaryRoot 'server-key.pem'
+$fixturePath = Join-Path $temporaryRoot 'AVD FastAPI fixture.wav'
+$stdoutPath = Join-Path $temporaryRoot 'uvicorn.stdout.log'
+$stderrPath = Join-Path $temporaryRoot 'uvicorn.stderr.log'
+$serverProcess = $null
+$rsa = $null
+$certificate = $null
+
+try {
+    New-Item -ItemType Directory -Force -Path $temporaryRoot, $dataRoot, $mediaRoot | Out-Null
+
+    $rsa = [System.Security.Cryptography.RSA]::Create(2048)
+    $request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
+        'CN=10.0.2.2', $rsa,
+        [System.Security.Cryptography.HashAlgorithmName]::SHA256,
+        [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    $subjectAltNames = [System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
+    $subjectAltNames.AddIpAddress([System.Net.IPAddress]::Parse('10.0.2.2'))
+    $request.CertificateExtensions.Add($subjectAltNames.Build())
+    $certificate = $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddMinutes(-2), [DateTimeOffset]::UtcNow.AddHours(2))
+    [System.IO.File]::WriteAllText($certificatePath, $certificate.ExportCertificatePem())
+    [System.IO.File]::WriteAllText($privateKeyPath, $rsa.ExportPkcs8PrivateKeyPem())
+
+    $sampleRate = 8000
+    $sampleCount = 8000
+    $dataBytes = $sampleCount * 2
+    $memory = [System.IO.MemoryStream]::new()
+    $writer = [System.IO.BinaryWriter]::new($memory)
+    $writer.Write([System.Text.Encoding]::ASCII.GetBytes('RIFF'))
+    $writer.Write([int](36 + $dataBytes))
+    $writer.Write([System.Text.Encoding]::ASCII.GetBytes('WAVEfmt '))
+    $writer.Write([int]16); $writer.Write([int16]1); $writer.Write([int16]1)
+    $writer.Write([int]$sampleRate); $writer.Write([int]($sampleRate * 2)); $writer.Write([int16]2); $writer.Write([int16]16)
+    $writer.Write([System.Text.Encoding]::ASCII.GetBytes('data')); $writer.Write([int]$dataBytes)
+    for ($index = 0; $index -lt $sampleCount; $index++) {
+        $sample = [int16]([Math]::Sin(2 * [Math]::PI * 440 * $index / $sampleRate) * 5000)
+        $writer.Write($sample)
+    }
+    $writer.Flush()
+    [System.IO.File]::WriteAllBytes($fixturePath, $memory.ToArray())
+    $writer.Dispose(); $memory.Dispose()
+
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $port = $listener.LocalEndpoint.Port
+    $listener.Stop()
+
+    $priorEnv = @{}
+    foreach ($name in @('MODE', 'APP_BIND_HOST', 'APP_PORT', 'DATA_ROOT', 'MEDIA_ROOT', 'BACKUP_ROOT', 'TEMP_ROOT', 'SESSION_SECRET')) {
+        $priorEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    }
+    try {
+        $env:MODE = 'local'
+        $env:APP_BIND_HOST = '127.0.0.1'
+        $env:APP_PORT = [string]$port
+        $env:DATA_ROOT = $dataRoot
+        $env:MEDIA_ROOT = $mediaRoot
+        $env:BACKUP_ROOT = Join-Path $dataRoot 'backups'
+        $env:TEMP_ROOT = Join-Path $dataRoot 'tmp'
+        $env:SESSION_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+        $uvicornArgs = @('-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', [string]$port,
+            '--ssl-certfile', "`"$certificatePath`"", '--ssl-keyfile', "`"$privateKeyPath`"")
+        $serverProcess = Start-Process -FilePath $python -ArgumentList $uvicornArgs -WorkingDirectory $repoRoot `
+            -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+    } finally {
+        foreach ($name in $priorEnv.Keys) { [Environment]::SetEnvironmentVariable($name, $priorEnv[$name], 'Process') }
+    }
+
+    $hostBaseUrl = "https://127.0.0.1:$port"
+    $healthy = $false
+    $lastHealthError = ''
+    for ($attempt = 0; $attempt -lt 60 -and -not $healthy; $attempt++) {
+        if ($serverProcess.HasExited) { throw "Isolated Uvicorn exited early. $([IO.File]::ReadAllText($stderrPath))" }
+        try {
+            Invoke-RestMethod -Uri "$hostBaseUrl/api/health" -SkipCertificateCheck -TimeoutSec 3 | Out-Null
+            $healthy = $true
+        } catch { $lastHealthError = $_.Exception.Message; Start-Sleep -Milliseconds 250 }
+    }
+    if (-not $healthy) { throw "Isolated HTTPS FastAPI server did not become ready. Last client error: $lastHealthError" }
+
+    $username = 'avd' + [guid]::NewGuid().ToString('N').Substring(0, 10)
+    $password = 'qa-' + [guid]::NewGuid().ToString('N') + '-A9!'
+    $setupJson = @{ username = $username; password = $password; confirm_password = $password } | ConvertTo-Json -Compress
+    $setup = Invoke-RestMethod -Uri "$hostBaseUrl/auth/setup" -Method Post -ContentType 'application/json' `
+        -Headers @{ Accept = 'application/json' } -Body $setupJson -SessionVariable hostSession -SkipCertificateCheck
+    if (-not $setup.ok) { throw 'Synthetic FastAPI account setup did not complete.' }
+    $imported = Invoke-RestMethod -Uri "$hostBaseUrl/api/library/import" -Method Post `
+        -Form @{ files = Get-Item -LiteralPath $fixturePath } -WebSession $hostSession -SkipCertificateCheck
+    if ($imported.imported_count -ne 1) { throw "Expected one isolated synthetic track import, received $($imported.imported_count)." }
+
+    $env:JAVA_HOME = 'F:\android_studio\jbr'
+    $env:ANDROID_SERIAL = $serial
+    Push-Location $androidRoot
+    try {
+        $baseUrl = "https://10.0.2.2:$port"
+        $certificateBase64 = [Convert]::ToBase64String($certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+        & .\gradlew.bat :app:connectedQaAndroidTest `
+            "-Pandroid.testInstrumentationRunnerArguments.class=$runnerClass" `
+            "-Pandroid.testInstrumentationRunnerArguments.integrationBaseUrl=$baseUrl" `
+            "-Pandroid.testInstrumentationRunnerArguments.integrationCertificateBase64=$certificateBase64" `
+            "-Pandroid.testInstrumentationRunnerArguments.integrationUsername=$username" `
+            "-Pandroid.testInstrumentationRunnerArguments.integrationPassword=$password"
+        if ($LASTEXITCODE -ne 0) { throw 'Android-to-FastAPI HTTPS integration test failed.' }
+    } finally {
+        Pop-Location
+    }
+} finally {
+    if ($serverProcess -and -not $serverProcess.HasExited) { Stop-Process -Id $serverProcess.Id -Force }
+    if ($certificate) { $certificate.Dispose() }
+    if ($rsa) { $rsa.Dispose() }
+    Remove-Item -LiteralPath $temporaryRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
