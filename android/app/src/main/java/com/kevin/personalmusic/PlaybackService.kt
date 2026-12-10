@@ -1,5 +1,10 @@
 package com.kevin.personalmusic
 
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -14,10 +19,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaSession.ConnectionResult
 import androidx.media3.session.SessionResult
-import android.os.Bundle
-import android.util.Log
-import android.os.SystemClock
 import java.time.Instant
 import java.util.UUID
 
@@ -87,8 +90,32 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         })
+        val sessionActivity = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         session = MediaSession.Builder(this, exoPlayer)
+            .setSessionActivity(sessionActivity)
             .setCallback(object : MediaSession.Callback {
+                override fun onConnect(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): ConnectionResult {
+                    val result = super.onConnect(mediaSession, controller)
+                    Log.i(
+                        TAG,
+                        "controller connected package=${controller.packageName} uid=${controller.uid} " +
+                            "playPause=${exoPlayer.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)} " +
+                            "previous=${exoPlayer.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)} " +
+                            "next=${exoPlayer.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)}",
+                    )
+                    return result
+                }
+
                 @Deprecated("Diagnostic trace for incoming media-session commands")
                 override fun onPlayerCommandRequest(
                     mediaSession: MediaSession,

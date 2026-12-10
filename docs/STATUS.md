@@ -202,3 +202,9 @@ Updated: 2026-12-10
 - Current browser/device registration is bound to the authenticated session; re-registration reuses its valid device ID, and current device/session revocation stops browser audio, clears authorized queue/device state and signs out. Existing device IDs are rebound after a fresh login when supplied by that device.
 - Server settings are read-only and shown only to administrators. The public health endpoint no longer returns absolute paths or host bind details; `/api/system/info` now requires administrator authorization and provides the host paths needed by this page. No server secrets or credential values are displayed.
 - Verification for the current checkpoint: full Python suite, inline JavaScript DOM-stub tests and Gradle/JVM unit tests/build are recorded in `docs/VERIFICATION.md`. A rendered browser-engine run and remaining Pixel acceptance items are still pending; no physical phone was touched.
+
+## Android M5 — Lock-screen investigation checkpoint (2026-12-10)
+
+- Confirmed Media3's default notification derives action buttons from the live Player state and is already being used. Added a valid immutable session-activity `PendingIntent`, activity reconnection to the current session, and controller-connection/available-command diagnostics, without changing queue transitions or playback policy.
+- `:app:assembleDebug :app:testDebugUnitTest --offline` passed after the change; 28 JVM tests pass. No Android emulator image/AVD is installed, and the refreshed APK was not installed on the physical phone.
+- Lock-screen controls, tap-through, Bluetooth controls and server-off playback remain pending physical acceptance. M5 and M6 remain open; the earlier manual Next/background playback result remains confirmed.

@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
         offlineStore = OfflineStore(applicationContext)
         PlaylistSyncScheduler.refresh(applicationContext)
         buildScreen()
+        connectController()
         requestNotificationPermission()
     }
 

@@ -109,3 +109,11 @@ Record status as not run/pass/fail/blocked with revision, command or device obse
 | Rendered browser and physical device | Pending | No browser-engine automation dependency is installed in the workspace; no login was automated through the Windows UI. Physical Pixel checks are consolidated below and remain for the owner. |
 
 Run all application tests with isolated roots. Never point automated integration tests at the owner's live database, music directory or migration backups. `ui/website-shell` remains an open draft PR branch; this checkpoint is not merged to `main`.
+
+## 2026-12-10 — Android MediaSession diagnostic follow-up
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Android build and JVM tests | Pass | `JAVA_HOME=F:\android_studio\jbr; .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline`; Gradle reported `BUILD SUCCESSFUL`. JUnit XML reports 28 tests, 0 failures, 0 skipped. The rebuilt APK is `android/app/build/outputs/apk/debug/app-debug.apk` (ignored). |
+| Android controller diagnostic | Implemented, device observation pending | MediaSession has a valid activity PendingIntent, the activity reconnects to the existing session on launch, and the service logs controller package plus play/pause, previous and next availability on connection. No queue-transition behavior was changed. |
+| Lock-screen/system UI | Pending physical acceptance | No emulator system image/AVD is installed. No ADB/instrumentation run or Pixel install was performed. Tomorrow's check should verify notification and lock-screen controls, tap-through, and inspect `PersonalMusicPlayback` controller-connection logs if controls remain missing. |
