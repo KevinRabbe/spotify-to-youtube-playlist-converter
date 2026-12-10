@@ -58,7 +58,7 @@
                     <select class="select select-sm" id="song_sort" title="Sort">
                         <option value="recent">Recently added</option>
                         <option value="plays">Most played</option>
-                        <option value="az">A-Z</option>
+                        <option value="az">Title A–Z</option><option value="za">Title Z–A</option><option value="artist">Artist A–Z</option><option value="album">Album A–Z</option><option value="oldest">Oldest added</option><option value="least">Least played</option><option value="duration">Shortest first</option><option value="duration_desc">Longest first</option>
                     </select>
                     <select class="select select-sm" id="song_filter" title="Filter">
                         <option value="all">All</option>
@@ -67,6 +67,7 @@
                         <option value="never">Never played</option>
                          <option value="missing">Missing or unavailable</option>
                     </select>
+                    <button class="btn btn-secondary btn-sm" id="library_advanced" type="button">Advanced filters</button><button class="btn btn-secondary btn-sm" id="library_clear_filters" type="button" hidden>Clear filters</button>
                     <button class="btn btn-primary btn-sm" id="btn_import_music" type="button">Import music</button>
                     <input id="import_music_files" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" multiple hidden>
                     <button class="btn btn-secondary btn-sm" id="btn_import_folder" type="button">Import folder</button>
@@ -76,6 +77,7 @@
                 </div>
             </header>
             <div id="library_state_panel" role="status" aria-live="polite">Loading your music library…</div>
+            <div id="import_result" class="import-result" role="status" aria-live="polite" hidden><span id="import_result_text"></span><button class="btn btn-secondary btn-sm" id="import_view_tracks" type="button" hidden>View imported tracks</button><button class="icon-btn icon-btn-xs" id="import_dismiss" type="button" aria-label="Dismiss import status" data-icon="close"></button></div>
 
             <section class="view" id="view_home" hidden>
                 <div class="panel home-welcome">
@@ -99,17 +101,18 @@
             <section class="view" id="view_library" hidden>
                 <div class="panel panel-compact">
                     <div class="panel-header">
-                        <div class="panel-title" id="library_title">Songs</div><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button>
+                        <div class="panel-title" id="library_title">Songs</div><div class="panel-tools"><button class="btn btn-primary btn-sm" id="library_play_all" type="button">Play all</button><button class="btn btn-secondary btn-sm" id="library_select_all" type="button">Select visible</button><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button></div>
                     </div>
 
+                    <div id="library_filter_chips" class="library-filter-chips" aria-label="Active filters" hidden></div>
                     <div class="selection-bar sticky-bar" id="selection_bar" hidden>
                         <div class="sel-left"><strong id="sel_count">0</strong> selected</div>
                         <div class="sel-actions">
-                            <button class="btn btn-secondary btn-sm" type="button" id="sel_add_queue">Add to queue</button>
+                            <button class="btn btn-secondary btn-sm" type="button" id="sel_play">Play selected</button><button class="btn btn-secondary btn-sm" type="button" id="sel_add_queue">Add to queue</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_add_playlist">Add to playlist</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_tags">Edit tags</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_clean">Clean titles</button>
-                            <button class="btn btn-danger btn-sm" type="button" id="sel_delete">Delete selected</button>
+                            <button class="btn btn-danger btn-sm" type="button" id="sel_delete">Remove from library</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_clear">Clear</button>
                         </div>
                     </div>
@@ -348,15 +351,16 @@
             <button class="icon-btn" id="smart_modal_close" type="button" title="Close">x</button>
         </div>
         <div class="modal-body">
-            <div class="field"><label for="smart_name">Name</label><input id="smart_name" class="input" maxlength="100"></div>
+            <div class="field" id="smart_name_field"><label for="smart_name">Name</label><input id="smart_name" class="input" maxlength="100"></div>
             <div id="smart_rules" class="smart-rules"></div>
             <div class="smart-rule-options">
-                <label>Order by<select id="smart_sort" class="select"><option value="">Default order</option><option value="title">Title</option><option value="artist">Artist</option><option value="added_at">Date added</option><option value="play_count">Play count</option><option value="last_played_at">Last played</option></select></label>
+                <label>Order by<select id="smart_sort" class="select"><option value="">Default order</option><option value="title">Title</option><option value="artist">Artist</option><option value="added_at">Date added</option><option value="play_count">Play count</option><option value="last_played_at">Last played</option><option value="album">Album</option><option value="genre">Genre</option><option value="duration_seconds">Duration</option><option value="skip_count">Skip count</option><option value="favorite">Favorite</option><option value="custom_tags">Personal tags</option><option value="playlist_ids">Playlist membership</option></select></label>
                 <label>Direction<select id="smart_direction" class="select"><option value="asc">Ascending</option><option value="desc">Descending</option></select></label>
                 <label>Maximum tracks<input id="smart_limit" class="input" type="number" min="1" max="5000" value="500"></label>
             </div>
         </div>
-        <div class="modal-footer"><button class="btn btn-secondary" id="smart_modal_cancel" type="button">Cancel</button><button class="btn btn-primary" id="smart_modal_save" type="button">Save smart playlist</button></div>
+        <div class="rule-preview" id="smart_preview_result" role="status" aria-live="polite" hidden></div>
+        <div class="modal-footer"><button class="btn btn-secondary" id="smart_preview" type="button">Preview matches</button><button class="btn btn-secondary" id="smart_modal_cancel" type="button">Cancel</button><button class="btn btn-primary" id="smart_modal_save" type="button">Save smart playlist</button></div>
     </div>
 
     <!-- Playerbar (engine + controls) -->
@@ -527,6 +531,9 @@
             homeCollection: null,
             homeRequest: 0,
             editingHomeSectionId: null,
+            ruleEditorMode: "smart", ruleEditorVersion: 0, rulePreviewRequest: 0,
+            libraryRule: null, libraryRuleIds: null, libraryRuleRequest: 0,
+            importedTrackIds: [], importedFilterIds: null, importBusy: false,
             songs: [],
             stats: null,
             selectedPlaylist: null, // { type, id }
@@ -606,16 +613,40 @@
             return await res.json();
         }
 
+        function showImportStatus(message,phase) {
+            const panel=$("#import_result");
+            panel.hidden=false;panel.dataset.phase=phase;
+            setText($("#import_result_text"),message);
+            $("#import_dismiss").disabled=state.importBusy;
+            $("#import_view_tracks").hidden=phase!=="done"||!state.importedTrackIds.length||!state.catalogReady;
+        }
+        async function runMusicImport(url,options,label) {
+            if(state.importBusy)return toast("An import is already running.");
+            state.importBusy=true;state.importedTrackIds=[];
+            for(const id of ["btn_import_music","btn_import_folder","btn_scan_server_folder"])$("#"+id).disabled=true;
+            showImportStatus(label+"… You can continue listening and browsing.","running");
+            try{
+                const response=await fetch(url,options);
+                let payload={};try{payload=await response.json();}catch(_){}
+                if(!response.ok||payload.ok!==true)throw Error(payload.message||payload.detail?.message||"Import was not confirmed by the server.");
+                state.importedTrackIds=(payload.imported||[]).map(row=>row.track_id).filter(Boolean);
+                const summary=(Number(payload.imported_count)||0)+" tracks imported · "+(Number(payload.skipped_duplicates)||0)+" identical duplicates skipped.";
+                try{await refresh();showImportStatus(summary,"done");}
+                catch(_){showImportStatus(summary+" Library refresh failed; retry the connection to see imported tracks.","done");}
+            }catch(error){
+                showImportStatus("Import could not be confirmed: "+(error.message||error)+". Refresh before retrying.","error");
+            }finally{
+                state.importBusy=false;
+                $("#import_dismiss").disabled=false;
+                for(const id of ["btn_import_music","btn_import_folder","btn_scan_server_folder"])$("#"+id).disabled=false;
+            }
+        }
         async function uploadMusicFiles(fileList) {
-            if (!fileList || !fileList.length) return;
-            const form = new FormData();
-            Array.from(fileList).forEach(file => form.append("files", file, file.name));
-            const response = await fetch("/api/library/import", { method: "POST", body: form, headers: { "Accept": "application/json" } });
-            let payload = {};
-            try { payload = await response.json(); } catch (_) {}
-            if (!response.ok) throw new Error(payload.message || payload.detail?.message || "Music import failed.");
-            await refresh();
-            toast(`Imported ${payload.imported_count || 0} track${payload.imported_count === 1 ? "" : "s"}`);
+            if(!fileList||!fileList.length)return;
+            const files=Array.from(fileList);
+            const form=new FormData();
+            for(const file of files)form.append("files",file,file.name);
+            await runMusicImport("/api/library/import",{method:"POST",body:form,headers:{"Accept":"application/json"}},"Importing "+files.length+" files");
         }
 
         async function loadConfiguredImportRoots() {
@@ -635,14 +666,9 @@
         }
 
         async function scanConfiguredImportRoot() {
-            const rootId = $("#import_server_root").value;
-            if (!rootId) return;
-            const response = await fetch(`/api/library/import-folders/${encodeURIComponent(rootId)}`, { method: "POST", headers: { "Accept": "application/json" } });
-            let payload = {};
-            try { payload = await response.json(); } catch (_) {}
-            if (!response.ok) throw new Error(payload.message || payload.detail?.message || "Folder scan failed.");
-            await refresh();
-            toast(`Imported ${payload.imported_count || 0} track${payload.imported_count === 1 ? "" : "s"}`);
+            const rootId=$("#import_server_root").value;
+            if(!rootId)return;
+            await runMusicImport("/api/library/import-folders/"+encodeURIComponent(rootId),{method:"POST",headers:{"Accept":"application/json"}},"Scanning configured music folder");
         }
 
         let toastTimer = null;
@@ -1057,7 +1083,7 @@
         }
 
         function setView(view) {
-            if (view !== state.view) state.homeRequest++;
+            if (view !== state.view) {state.homeRequest++;state.libraryRuleRequest++;}
             state.view = view;
             $("#nav_home").classList.toggle("active", view === "home");
             $("#nav_library").classList.toggle("active", view === "library");
@@ -1107,7 +1133,8 @@
             if (state.view === "library") {
                 if (!state.catalogReady) { setText($("#view_status"), MusicShell.connectionPresentation(state.connectionPhase, false)[0]); return; }
                 const total = (state.songs || []).reduce((sum, s) => sum + (Number(s.duration_seconds) || 0), 0);
-                setText($("#view_status"), `${state.songs.length} songs - ${fmtDuration(total)}`);
+                const visible=state.visibleSongIds.length;
+                setText($("#view_status"), `${visible} of ${state.songs.length} tracks · ${fmtDuration(total)} total library`);
                 return;
             }
             if (state.view === "playlists") {
@@ -1193,6 +1220,12 @@
             renderQueue();
             renderRecent();
             if (state.view === "home") renderHome();
+            if(state.libraryRule){
+                const rule=state.libraryRule,request=++state.libraryRuleRequest;
+                const matched=await apiSend("/api/library/query","POST",rule);
+                if(generation!==refreshGeneration)return;
+                if(request===state.libraryRuleRequest&&state.libraryRule===rule)state.libraryRuleIds=matched.map(row=>row.video_id);
+            }
             if (state.view === "library") {
                 const current = state.homeCollection;
                 if (current && state.homeRules[current.id]) {
@@ -1204,7 +1237,7 @@
             }
             if (state.view === "playlists") renderPlaylistsList();
             if (state.view === "stats") renderStats();
-            updateCommandStatus();
+            if(state.view!=="library")updateCommandStatus();
             if (state.view === "home") setText($("#view_status"), `${state.songs.length} tracks in your library`);
             } catch (error) {
                 if (generation !== refreshGeneration) return;
@@ -1224,6 +1257,7 @@
                     state.selectedPlaylist = null;
                     state.stats = null;
                     state.homeCollection = null;
+                    clearLibraryRule();state.importedFilterIds=null;state.importedTrackIds=[];
                     state.homeDraft = null;
                     state.playbackDeviceId = "";
                     state.playbackSessionInitialized = false;
@@ -1368,6 +1402,7 @@
             if(request !== state.homeRequest || state.view !== "home") return;
             const ids = rows.map(row=>row.video_id);
             if(action==="view") {
+                clearLibraryRule();state.importedFilterIds=null;
                 state.homeCollection = {id,ids};
                 $("#search").value=""; $("#song_filter").value="all"; state.filterMode="all";
                 state.lastClickedIndex=null; state.selectedSongs.clear();
@@ -1856,7 +1891,7 @@
             ["title", "Title"], ["artist", "Artist"], ["album", "Album"], ["genre", "Genre"],
             ["custom_tags", "Personal tag"], ["duration_seconds", "Duration (seconds)"],
             ["added_at", "Date added"], ["play_count", "Play count"], ["skip_count", "Skip count"],
-            ["last_played_at", "Last played"], ["favorite", "Favorite"],
+            ["last_played_at", "Last played"], ["favorite", "Favorite"], ["playlist_ids", "Playlist membership"],
         ];
 
         function addSmartRuleRow(parent, rule = {}) {
@@ -1870,13 +1905,26 @@
             const operator = document.createElement("select");
             operator.className = "select smart-rule-operator";
             operator.setAttribute("aria-label", "Comparison");
-            [["contains", "contains"], ["not_contains", "does not contain"], ["eq", "is"], ["neq", "is not"], ["gt", "greater than"], ["gte", "at least"], ["lt", "less than"], ["lte", "at most"], ["older_than_days", "more than N days ago"]].forEach(([value, label]) => operator.add(new Option(label, value)));
-            operator.value = rule.operator || "contains";
+            const fillOperators = preferred => {
+                operator.replaceChildren();
+                const options = MusicShell.ruleOperators(field.value);
+                options.forEach(([key,label]) => operator.add(new Option(label,key)));
+                if (preferred && !options.some(([key])=>key===preferred)) operator.add(new Option("Unsupported saved comparison: "+preferred,preferred));
+                operator.value = preferred || options[0][0];
+            };
+            fillOperators(rule.operator);
             const value = document.createElement("input");
             value.className = "input smart-rule-value";
             value.setAttribute("aria-label", "Rule value");
             value.placeholder = rule.operator === "older_than_days" ? "Number of days" : "Value";
-            value.value = rule.value == null ? "" : String(rule.value);
+            value.value = rule.value == null ? "" : Array.isArray(rule.value) ? JSON.stringify(rule.value) : String(rule.value);
+            const playlistValue=document.createElement("select");
+            playlistValue.className="select smart-rule-playlist";
+            playlistValue.setAttribute("aria-label","Playlist");
+            playlistValue.add(new Option("Choose a playlist",""));
+            for(const pl of state.playlists)playlistValue.add(new Option(pl.name,pl.id));
+            if(rule.field==="playlist_ids" && typeof rule.value==="string" && rule.value && !state.playlists.some(pl=>pl.id===rule.value))playlistValue.add(new Option("Unavailable saved playlist",rule.value));
+            playlistValue.value=typeof rule.value==="string"?rule.value:"";
             if (rule.field === "favorite") value.placeholder = "true or false";
             const excludeLabel = document.createElement("label");
             excludeLabel.className = "smart-rule-exclude";
@@ -1890,12 +1938,16 @@
             remove.textContent = "x";
             remove.title = "Remove condition";
             remove.addEventListener("click", () => row.remove());
-            field.addEventListener("change", () => {
-                value.placeholder = field.value === "favorite" ? "true or false" : "Value";
-                operator.value = field.value === "favorite" ? "eq" : ["duration_seconds", "play_count", "skip_count"].includes(field.value) ? "gte" : "contains";
-            });
-            operator.addEventListener("change", () => { value.placeholder = operator.value === "older_than_days" ? "Number of days" : field.value === "favorite" ? "true or false" : "Value"; });
-            row.append(field, operator, value, excludeLabel, remove);
+            const updateValueControl=()=>{
+                const list=["in","not_in"].includes(operator.value)||["custom_tags","playlist_ids"].includes(field.value)&&["eq","neq"].includes(operator.value);
+                const pick=field.value==="playlist_ids"&&!list;
+                playlistValue.hidden=!pick; value.hidden=pick;
+                value.placeholder=list?'["Value A","Value B"]':operator.value==="older_than_days"?"Number of days":field.value==="favorite"?"true or false":["added_at","last_played_at"].includes(field.value)?"ISO date or empty for is/is not":"Value";
+            };
+            field.addEventListener("change",()=>{fillOperators();value.value="";playlistValue.value="";updateValueControl();});
+            operator.addEventListener("change",updateValueControl);
+            updateValueControl();
+            row.append(field,operator,value,playlistValue,excludeLabel,remove);
             parent.appendChild(row);
         }
 
@@ -1955,70 +2007,111 @@
             return element;
         }
 
-        function openSmartPlaylistEditor(playlist, homeSectionId = null) {
+        function openSmartPlaylistEditor(playlist, homeSectionId = null, mode = "smart") {
             state.editingHomeSectionId = homeSectionId;
+            state.ruleEditorMode = homeSectionId ? "home" : mode;
+            state.ruleEditorVersion++;
+            $("#smart_preview_result").hidden=true;
+            $("#smart_modal_save").disabled=false;
             state.editingSmartPlaylistId = playlist?.id || null;
             const homeLabel = HOME_SECTIONS.find(([id]) => id === homeSectionId)?.[1];
-            $("#smart_modal_title").textContent = homeSectionId ? `Edit ${homeLabel} rules` : playlist ? "Edit smart playlist" : "New smart playlist";
-            $("#smart_modal_save").textContent = homeSectionId ? "Apply to Home draft" : playlist ? "Save changes" : "Create smart playlist";
+            $("#smart_modal_title").textContent = mode === "library" ? "Advanced Library filters" : homeSectionId ? `Edit ${homeLabel} rules` : playlist ? "Edit smart playlist" : "New smart playlist";
+            $("#smart_modal_save").textContent = mode === "library" ? "Apply filters" : homeSectionId ? "Apply to Home draft" : playlist ? "Save changes" : "Create smart playlist";
             $("#smart_name").value = homeSectionId ? homeLabel : playlist?.name || "";
-            $("#smart_name").disabled = !!homeSectionId;
+            $("#smart_name").disabled = !!homeSectionId || mode === "library";
+            $("#smart_name_field").hidden = mode === "library";
             $("#smart_sort").value = playlist?.rules?.sort?.field || "";
             $("#smart_direction").value = playlist?.rules?.sort?.direction || "asc";
-            $("#smart_limit").value = String(playlist?.rules?.limit || 500);
+            $("#smart_limit").value = String(playlist?.rules?.limit || (mode === "library" ? 5000 : 500));
             const rules = playlist?.rules && Array.isArray(playlist.rules.rules) ? playlist.rules : { logic: "and", rules: [] };
             $("#smart_rules").replaceChildren(createSmartRuleGroup(rules, true));
-            if (!rules.rules.length) addSmartRuleRow($("#smart_rules .smart-rule-children"));
+            if (!rules.rules.length && !playlist?.rules && mode !== "library") addSmartRuleRow($("#smart_rules .smart-rule-children"));
             $("#smart_modal_backdrop").hidden = false;
             $("#smart_modal").hidden = false;
-            if (!homeSectionId) $("#smart_name").focus();
+            if (!homeSectionId && mode !== "library") $("#smart_name").focus();
         }
 
         function closeSmartPlaylistEditor() {
             $("#smart_modal_backdrop").hidden = true;
             $("#smart_modal").hidden = true;
             $("#smart_name").disabled = false;
+            $("#smart_name_field").hidden=false;
+            state.ruleEditorVersion++;
+            state.rulePreviewRequest++;
             state.editingHomeSectionId = null;
+            state.ruleEditorMode="smart";
         }
 
-        async function saveSmartPlaylist() {
-            const name = $("#smart_name").value.trim();
+        function readSmartRuleSet() {
             function readRuleGroup(group) {
-                const rules = Array.from(group.querySelector(".smart-rule-children").children).map(child => {
-                    if (child.classList.contains("smart-rule-group")) return readRuleGroup(child);
-                    const row = child;
-                    const field = row.querySelector(".smart-rule-field").value;
-                    const operator = row.querySelector(".smart-rule-operator").value;
-                    const raw = row.querySelector(".smart-rule-value").value.trim();
-                    const dateField = ["added_at","last_played_at"].includes(field);
-                    if (!raw && !(dateField && ["eq","neq"].includes(operator))) throw new Error("Enter a value for each rule condition.");
-                    let value = raw;
-                    if (operator === "older_than_days") {
-                        value = Number(raw);
-                        if (!dateField || !Number.isInteger(value) || value < 1 || value > 36500) throw new Error("Relative dates require a date field and 1 to 36500 days.");
-                    } else if (["duration_seconds", "play_count", "skip_count"].includes(field)) {
-                        value = Number(raw);
-                        if (!Number.isFinite(value)) throw new Error("Numeric conditions need a valid number.");
-                    } else if (field === "favorite") {
-                        if (!/^(true|false)$/i.test(raw)) throw new Error("Favorite value must be true or false.");
-                        value = raw.toLowerCase() === "true";
-                    }
-                    return { field, operator, value, exclude: row.querySelector(".smart-rule-exclude input").checked };
+                const rules = Array.from(group.querySelector(".smart-rule-children").children).map(row => {
+                    if(row.classList.contains("smart-rule-group")) return readRuleGroup(row);
+                    const field=row.querySelector(".smart-rule-field").value;
+                    const operator=row.querySelector(".smart-rule-operator").value;
+                    const playlist=row.querySelector(".smart-rule-playlist");
+                    const raw=playlist&&!playlist.hidden?playlist.value:row.querySelector(".smart-rule-value").value;
+                    return {field,operator,value:MusicShell.parseRuleValue(field,operator,raw),exclude:row.querySelector(".smart-rule-exclude input").checked};
                 });
-                if (!rules.length) throw new Error("Each rule group needs at least one condition or subgroup.");
-                return { logic: group.querySelector(".smart-rule-logic").value, rules };
+                return {logic:group.querySelector(".smart-rule-logic").value,rules};
             }
-            const homeSectionId = state.editingHomeSectionId;
-            if (!homeSectionId && !name) throw new Error("Give the smart playlist a name.");
-            const sortField = $("#smart_sort").value;
-            const ruleSet = { ...readRuleGroup($("#smart_rules .smart-rule-group")), limit: Number($("#smart_limit").value) || 500 };
-            if (sortField) ruleSet.sort = { field: sortField, direction: $("#smart_direction").value };
+            const limit=Number($("#smart_limit").value);
+            if(!Number.isInteger(limit)||limit<1||limit>5000)throw Error("Maximum tracks must be between 1 and 5000.");
+            const ruleSet={...readRuleGroup($("#smart_rules .smart-rule-group")),limit};
+            const sortField=$("#smart_sort").value;
+            if(sortField)ruleSet.sort={field:sortField,direction:$("#smart_direction").value};
+            return ruleSet;
+        }
+        async function previewSmartRules() {
+            const version=state.ruleEditorVersion, request=++state.rulePreviewRequest, output=$("#smart_preview_result");
+            output.hidden=false;
+            try {
+                const rules=readSmartRuleSet();
+                output.textContent="Checking matching music…";
+                const rows=await apiSend("/api/library/query","POST",rules);
+                if(version!==state.ruleEditorVersion||request!==state.rulePreviewRequest)return;
+                const duration=rows.reduce((sum,row)=>sum+(Number(row.duration_seconds)||0),0);
+                output.textContent=rows.length+" matching tracks · "+fmtDuration(duration)+(rows.length?" · "+rows.slice(0,3).map(row=>row.title||getSongTitle(row.video_id)).join(" / "):"")+". Preview reflects rule results before Library quick filters.";
+            } catch(error) {
+                if(version===state.ruleEditorVersion&&request===state.rulePreviewRequest)output.textContent=error.message||String(error);
+            }
+        }
+        async function applyLibraryRule(rule,editorVersion=null) {
+            const request=++state.libraryRuleRequest;
+            const rows=await apiSend("/api/library/query", "POST",rule);
+            if(request!==state.libraryRuleRequest||editorVersion!==null&&editorVersion!==state.ruleEditorVersion||state.view!=="library"||!state.catalogReady)return false;
+            state.libraryRule=JSON.parse(JSON.stringify(rule));
+            state.libraryRuleIds=rows.map(row=>row.video_id);
+            state.lastClickedIndex=null;
+            renderSongs();
+            return true;
+        }
+        function clearLibraryRule() {
+            state.libraryRuleRequest++;
+            state.libraryRule=null;state.libraryRuleIds=null;
+            state.lastClickedIndex=null;
+        }
+        function clearLibraryFilters() {
+            clearLibraryRule();state.homeCollection=null;state.importedFilterIds=null;
+            $("#search").value="";$("#song_filter").value="all";state.filterMode="all";
+            state.lastClickedIndex=null;state.selectedSongs.clear();
+            setView("library");
+        }
+        async function saveSmartPlaylist() {
+            const name=$("#smart_name").value.trim();
+            const homeSectionId=state.editingHomeSectionId;
+            const mode=state.ruleEditorMode, version=state.ruleEditorVersion;
+            if(mode==="smart"&&!name)throw Error("Give the smart playlist a name.");
+            const ruleSet=readSmartRuleSet();
+            if(mode==="library"){
+                if(await applyLibraryRule(ruleSet,version))closeSmartPlaylistEditor();
+                return;
+            }
             const id = state.editingSmartPlaylistId;
             if (homeSectionId) {
                 if (!state.homeDraft) throw new Error("Open Home customization first.");
                 // Validate with the same server evaluator, without persisting any settings.
                 await apiSend("/api/library/query", "POST", ruleSet);
-                if (!state.homeDraft || state.editingHomeSectionId !== homeSectionId) return;
+                if (!state.homeDraft || state.editingHomeSectionId !== homeSectionId || version!==state.ruleEditorVersion) return;
                 state.homeDraft.rules[homeSectionId] = ruleSet;
                 state.homeDraft.changes[homeSectionId] = ruleSet;
                 closeSmartPlaylistEditor();
@@ -2028,7 +2121,7 @@
             }
             if (id) await apiSend(`/api/smart-playlists/${encodeURIComponent(id)}`, "PATCH", { name, rules: ruleSet });
             else await apiSend("/api/smart-playlists", "POST", { name, rules: ruleSet });
-            closeSmartPlaylistEditor();
+            if(version===state.ruleEditorVersion)closeSmartPlaylistEditor();
             await refresh();
             if (id && state.selectedPlaylist?.type === "smart" && state.selectedPlaylist.id === id) await selectPlaylist("smart", id);
             toast("Smart playlist saved");
@@ -2038,39 +2131,34 @@
             const content = $("#library_content");
             const search = $("#search").value.trim().toLowerCase();
             if (!state.catalogReady) return;
-            let rows = state.songs || [];
-            if (state.homeCollection) {
-                const byId = new Map(rows.map(row=>[row.video_id,row]));
-                rows = state.homeCollection.ids.map(id=>byId.get(id)).filter(Boolean);
-            }
+            const lockedSort=!!(state.homeCollection||state.libraryRule?.sort);
             $("#clear_home_collection").hidden = !state.homeCollection;
-            $("#song_sort").disabled = !!state.homeCollection;
-            $("#song_sort").title = state.homeCollection ? "Collection uses its saved rule order; clear collection to change sorting." : "Sort";
-            if (search) rows = rows.filter(t => [t.title, t.artist, t.album, t.genre, ...(t.tags || [])].some(value => String(value || "").toLowerCase().includes(search)));
-
-            if (state.filterMode === "available") {
-                rows = rows.filter(t => t.health_status === "ok");
-            } else if (state.filterMode === "missing") {
-                rows = rows.filter(t => t.health_status !== "ok");
-            } else if (state.filterMode === "favorites") {
-                rows = rows.filter(t => !!t.favorite);
-            } else if (state.filterMode === "never") {
-                rows = rows.filter(t => (t.play_count || 0) === 0);
-            } else if (state.filterMode === "most") {
-                rows = rows.slice().sort((a, b) => (b.play_count || 0) - (a.play_count || 0));
-            } else if (state.filterMode.startsWith("tag:")) {
-                const tag = decodeURIComponent(state.filterMode.slice(4)).toLowerCase();
-                rows = rows.filter(t => (t.tags || []).some(value => String(value).toLowerCase() === tag));
+            $("#song_sort").disabled=lockedSort;
+            $("#song_sort").title=lockedSort?"Results use the saved rule order. Clear the rule to choose another sort.":"Sort";
+            let rows=MusicShell.libraryRows(state.songs,{
+                search,filter:state.filterMode,sort:state.sortMode,homeIds:state.homeCollection?.ids||null,
+                ruleIds:state.libraryRuleIds,ruleSort:!!state.libraryRule?.sort
+            });
+            if(state.importedFilterIds){
+                const imported=new Set(state.importedFilterIds);rows=rows.filter(row=>imported.has(row.video_id));
             }
-
-            if (!state.homeCollection && state.sortMode === "az") {
-                rows = rows.slice().sort((a, b) => String(a.title || "").localeCompare(String(b.title || "")));
-            } else if (!state.homeCollection && state.sortMode === "plays") {
-                rows = rows.slice().sort((a, b) => (b.play_count || 0) - (a.play_count || 0));
-            }
-
+            const chips=[];
+            if(search)chips.push(["search","Search: "+$("#search").value.trim()]);
+            if(state.filterMode!=="all")chips.push(["quick",$("#song_filter").selectedOptions?.[0]?.textContent||state.filterMode]);
+            if(state.libraryRule)chips.push(["advanced","Advanced rules"]);
+            if(state.homeCollection)chips.push(["collection",homeLabel(state.homeCollection.id)]);
+            if(state.importedFilterIds)chips.push(["import","Imported tracks"]);
+            const chipBox=$("#library_filter_chips");
+            chipBox.hidden=!chips.length;
+            chipBox.innerHTML=chips.map(([kind,label])=>'<button class="filter-chip" type="button" data-clear-filter="'+kind+'" aria-label="Clear '+escapeHtml(label)+'">'+escapeHtml(label)+' '+MusicShell.icon("close")+'</button>').join("");
+            $("#library_clear_filters").hidden=!chips.length;
+            $("#library_play_all").disabled=!rows.some(row=>row.health_status==="ok");
+            $("#library_select_all").disabled=!rows.length;
+            setText($("#view_status"),rows.length+" of "+state.songs.length+" tracks · "+fmtDuration(rows.reduce((sum,row)=>sum+(Number(row.duration_seconds)||0),0)));
             setText($("#library_title"), state.homeCollection ? `${homeLabel(state.homeCollection.id)} (${rows.length})` : `Songs (${rows.length})`);
+            const previousVisible=state.visibleSongIds;
             state.visibleSongIds = rows.map(x => x.video_id);
+            if(previousVisible.length!==state.visibleSongIds.length||previousVisible.some((id,i)=>id!==state.visibleSongIds[i]))state.lastClickedIndex=null;
             const visibleIds = new Set(state.visibleSongIds);
             for (const id of state.selectedSongs) if (!visibleIds.has(id)) state.selectedSongs.delete(id);
             updateSelectionBar();
@@ -2092,7 +2180,8 @@
                             <th style="width: 40px;"><input class="rowcheck" id="select_visible" type="checkbox" title="Select visible"></th>
                             <th style="width: 54px;">Fav</th>
                             <th style="width: 56px;">Play</th>
-                            <th>Title</th>
+                            <th>Title / Artist</th>
+                            <th class="library-album-column">Album</th><th class="library-plays-column">Plays</th>
                             <th style="width: 76px; text-align:right;">Dur</th>
                             <th style="width: 64px;">Actions</th>
                         </tr>
@@ -2103,14 +2192,15 @@
                             const dur = (t.duration_seconds && Number(t.duration_seconds) > 0) ? fmtDuration(t.duration_seconds) : "--";
                             const fav = !!t.favorite;
                             return `
-                            <tr data-index="${idx}">
+                            <tr data-index="${idx}"${state.queue[state.queueIndex]===t.video_id?' class="library-current"':""}>
                                 <td><input class="rowcheck" data-index="${idx}" type="checkbox" ${state.selectedSongs.has(t.video_id) ? "checked" : ""}></td>
                                 <td><button class="icon-btn ${fav ? "active" : ""}" data-action="fav" data-video="${escapeHtml(t.video_id)}" title="${fav ? "Unfavorite" : "Favorite"}">${MusicShell.icon(fav ? "heartFilled" : "heart")}</button></td>
-                                <td><button class="icon-btn" data-action="play" data-index="${idx}" title="Play" aria-label="Play">${MusicShell.icon("play")}</button></td>
+                                <td><button class="icon-btn" data-action="play" data-index="${idx}" title="${t.health_status==="ok"?"Play":"Track unavailable"}" aria-label="Play" ${t.health_status==="ok"?"":"disabled"}>${MusicShell.icon("play")}</button></td>
                                 <td>
                                     <div class="t-title">${escapeHtml(title)}</div>
-                                    <div class="t-sub">${escapeHtml(t.artist || "")}${t.added_at ? " - " + escapeHtml(t.added_at) : ""}${t.tags?.length ? " · Tags: " + escapeHtml(t.tags.join(", ")) : ""} ${songHealthBadge(t.video_id)}</div>
+                                    <div class="t-sub">${escapeHtml(t.artist || "")}${t.tags?.length ? " · " + escapeHtml(t.tags.join(", ")) : ""} ${songHealthBadge(t.video_id)}</div>
                                 </td>
+                                <td class="library-album-column">${escapeHtml(t.album||"—")}</td><td class="library-plays-column">${t.play_count||0}</td>
                                 <td class="dur">${escapeHtml(dur)}</td>
                                 <td class="actions">
                                     <button class="icon-btn" data-action="more" data-video="${escapeHtml(t.video_id)}" data-index="${idx}" title="More actions" aria-label="More actions">${MusicShell.icon("more")}</button>
@@ -2127,7 +2217,7 @@
                     const action = btn.getAttribute("data-action");
                     if (action === "play") {
                         const idx = Number(btn.getAttribute("data-index"));
-                        setQueue("Songs", rows.map(x => x.video_id), idx);
+                        if(rows[idx])playLibraryRows(rows[idx].video_id);
                         return;
                     }
                     if (action === "fav") {
@@ -2171,7 +2261,7 @@
                         else state.selectedSongs.delete(vid);
                     }
                     state.lastClickedIndex = idx;
-                    updateSelectionBar();
+                    if(e.shiftKey)renderSongs(); else updateSelectionBar();
                 });
             });
 
@@ -2179,12 +2269,20 @@
                 row.addEventListener("dblclick", event => {
                     if (event.target.closest("button,input")) return;
                     const idx = Number(row.getAttribute("data-index"));
-                    if (!Number.isNaN(idx)) setQueue("Songs", rows.map(x => x.video_id), idx);
+                    if (rows[idx] && !state.selectedSongs.size) playLibraryRows(rows[idx].video_id);
                 });
             });
             updateSelectionBar();
         }
 
+        function playLibraryRows(startId=null,selectedOnly=false) {
+            const source=selectedOnly?MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs):state.visibleSongIds;
+            const available=new Set(state.songs.filter(row=>row.health_status==="ok").map(row=>row.video_id));
+            const ids=source.filter(id=>available.has(id));
+            const index=startId===null?0:ids.indexOf(startId);
+            if(!ids.length||index<0)return toast("No matching playable tracks.");
+            setQueue(state.homeCollection?homeLabel(state.homeCollection.id):selectedOnly?"Selected tracks":"Library",ids,index);
+        }
         function setQueue(title, videoIds, startIndex) {
             state.queueTitle = title;
             state.queue = (videoIds || []).slice();
@@ -2471,14 +2569,14 @@
         $$("[data-icon]").forEach(element => MusicShell.setIcon(element, element.dataset.icon));
         const shellLayout = MusicShell.createLayout(document, window, layout => { state.inspectorHidden = !layout.queueVisible; });
         $("#nav_favorites").addEventListener("click", () => {
-            state.homeCollection = null;
+            state.homeCollection = null;clearLibraryRule();state.importedFilterIds=null;
             $("#search").value = ""; $("#song_filter").value = "favorites"; state.filterMode = "favorites"; state.lastClickedIndex = null;
             setView("library");
         });
         $("#connection_settings").addEventListener("click", () => { $("#connection_details").open = false; setView("account"); });
         $("#cmd_search_wrap").addEventListener("submit", event => {
             event.preventDefault();
-            if (state.view !== "library" || state.homeCollection) { $("#song_filter").value = "all"; state.filterMode = "all"; }
+            if (state.view !== "library" || state.homeCollection) { $("#song_filter").value = "all"; state.filterMode = "all"; clearLibraryRule();state.importedFilterIds=null; }
             state.homeCollection = null;
             state.lastClickedIndex = null; setView("library");
         });
@@ -2573,6 +2671,10 @@
                 if (String(err.message || err).includes("authentication_required")) window.location.href = "/auth/login";
             }
         });
+        $("#import_dismiss").addEventListener("click",()=>{if(!state.importBusy)$("#import_result").hidden=true;});
+        $("#import_view_tracks").addEventListener("click",()=>{
+            clearLibraryFilters();state.importedFilterIds=state.importedTrackIds.slice();setView("library");
+        });
         $("#btn_import_music").addEventListener("click", () => $("#import_music_files").click());
         $("#import_music_files").addEventListener("change", event => {
             uploadMusicFiles(event.target.files).catch(err => toast(err.message || err)).finally(() => { event.target.value = ""; });
@@ -2635,21 +2737,39 @@
             renderQueue();
         });
 
+        $("#library_advanced").addEventListener("click",()=>openSmartPlaylistEditor({rules:state.libraryRule||{logic:"and",rules:[],limit:5000}},null,"library"));
+        $("#library_clear_filters").addEventListener("click",clearLibraryFilters);
+        $("#library_filter_chips").addEventListener("click",event=>{
+            const kind=event.target.closest("[data-clear-filter]")?.dataset.clearFilter;
+            if(kind==="search")$("#search").value="";
+            else if(kind==="quick"){$("#song_filter").value="all";state.filterMode="all";}
+            else if(kind==="advanced")clearLibraryRule();
+            else if(kind==="collection")state.homeCollection=null;
+            else if(kind==="import")state.importedFilterIds=null;
+            else return;
+            state.lastClickedIndex=null;setView("library");
+        });
+        $("#library_play_all").addEventListener("click",()=>playLibraryRows());
+        $("#library_select_all").addEventListener("click",()=>{for(const id of state.visibleSongIds)state.selectedSongs.add(id);renderSongs();});
+        $("#sel_play").addEventListener("click",()=>playLibraryRows(null,true));
         $("#sel_add_queue").addEventListener("click", () => {
-            for (const vid of state.selectedSongs) state.queue.push(vid);
+            const available=new Set(state.songs.filter(row=>row.health_status==="ok").map(row=>row.video_id));
+            const ids=MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs).filter(id=>available.has(id));
+            if(!ids.length)return toast("No selected playable tracks.");
+            for (const vid of ids) state.queue.push(vid);
             if (state.queueIndex < 0 && state.queue.length) state.queueIndex = 0;
             renderQueue();
             toast("Added to queue");
         });
         $("#sel_add_playlist").addEventListener("click", async () => {
-            const ids = Array.from(state.selectedSongs);
+            const ids = MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs);
             if (!ids.length) return;
             openAddModal(ids[0]);
             state.pendingBatchAdd = ids;
         });
-        $("#sel_tags").addEventListener("click", () => openBulkTagsModal(Array.from(state.selectedSongs)));
+        $("#sel_tags").addEventListener("click", () => openBulkTagsModal(MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs)));
         $("#sel_clean").addEventListener("click", async () => {
-            const ids = Array.from(state.selectedSongs);
+            const ids = MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs);
             if (!ids.length) return;
             try {
                 for (const vid of ids) {
@@ -2666,7 +2786,7 @@
             renderSongs();
         });
         $("#sel_delete").addEventListener("click", () => {
-            const ids = Array.from(state.selectedSongs);
+            const ids = MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs);
             if (!ids.length) return;
             openDeleteSongsModal(ids);
         });
@@ -2816,7 +2936,16 @@
         $("#smart_modal_close").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_cancel").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_backdrop").addEventListener("click", closeSmartPlaylistEditor);
-        $("#smart_modal_save").addEventListener("click", () => saveSmartPlaylist().catch(err => toast(err.message || err)));
+        $("#smart_preview").addEventListener("click",()=>previewSmartRules());
+        $("#smart_modal").addEventListener("input",()=>{state.rulePreviewRequest++;$("#smart_preview_result").hidden=true;});
+        $("#smart_modal").addEventListener("change",()=>{state.rulePreviewRequest++;$("#smart_preview_result").hidden=true;});
+        $("#smart_modal").addEventListener("click",event=>{if(event.target.closest(".smart-rule-group button")){state.rulePreviewRequest++;$("#smart_preview_result").hidden=true;}});
+        $("#smart_modal_save").addEventListener("click",async()=>{
+            const btn=$("#smart_modal_save"),version=state.ruleEditorVersion;
+            if(btn.disabled)return;
+            btn.disabled=true;
+            try{await saveSmartPlaylist();}catch(err){toast(err.message||err);}finally{if(version===state.ruleEditorVersion)btn.disabled=false;}
+        });
         $("#home_section_options").addEventListener("click", event => {
             const button = event.target.closest("button");
             if (!button || !state.homeDraft) return;

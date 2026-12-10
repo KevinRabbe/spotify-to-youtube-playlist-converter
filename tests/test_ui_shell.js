@@ -99,14 +99,15 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     let writes=0;
     const fetch=async (url,options={})=>{
         if(failed)throw new TypeError("network disconnected");
-        if(url==="/api/library/query")return {ok:true,json:async()=>Object.entries(songs).filter(([id,song])=>song.favorite).map(([video_id])=>({video_id}))};
+        if(url==="/api/library/query"){const rule=JSON.parse(options.body),condition=rule.rules[0];return {ok:true,json:async()=>Object.entries(songs).filter(([id,song])=>!condition||condition.field==="favorite"&&song.favorite===condition.value||condition.field==="artist"&&song.artist===condition.value).map(([video_id,song])=>({video_id,...song}))};}
+        if(url==="/api/library/import")return {ok:true,json:async()=>({ok:true,imported_count:2,skipped_duplicates:1,imported:[{track_id:"track-0"},{track_id:"track-1"}]})};
         if(url==="/api/preferences" && options.method==="PUT") { writes++;const patch=JSON.parse(options.body);payloads[url]={...payloads[url],home_sections:patch.home_sections};return {ok:true,json:async()=>payloads[url]}; }
         if(!(url in payloads))throw Error("Unexpected request "+url);
         return {ok:true,status:200,redirected:false,json:async()=>payloads[url]};
     };
     const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
-    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>"test-event"});
+    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>"test-event"});
     return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes};
 }
 async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}
@@ -208,4 +209,50 @@ test("Home customization cancel performs no writes; save persists chosen order",
     await a.app.saveHomePreferences();
     assert.equal(a.writes(),1);
     assert.deepEqual(a.app.state.homeSections,["favorites","recently_played"]);
+});
+
+test("typed rule values preserve relative dates, empty equality and list values",()=>{
+    assert.equal(ui.parseRuleValue("favorite","eq","false"),false);
+    assert.equal(ui.parseRuleValue("last_played_at","eq",""),"");
+    assert.equal(ui.parseRuleValue("last_played_at","older_than_days","90"),90);
+    assert.deepEqual(ui.parseRuleValue("genre","in",'["Jazz","Rock"]'),["Jazz","Rock"]);
+    assert.equal(ui.parseRuleValue("playlist_ids","contains","lp_evening"),"lp_evening");
+    assert.throws(()=>ui.parseRuleValue("custom_tags","gt","warm"));
+    assert.throws(()=>ui.parseRuleValue("play_count","gte",""));
+    assert.throws(()=>ui.parseRuleValue("last_played_at","older_than_days","0"));
+});
+test("Library combines rule, quick and search filters and respects sorted result order",()=>{
+    const songs=[{video_id:"a",title:"A",favorite:true,album:"Blue",health_status:"ok"},{video_id:"b",title:"B",favorite:false,album:"Blue",health_status:"ok"},{video_id:"c",title:"C",favorite:true,album:"Green",health_status:"ok"}];
+    assert.deepEqual(ui.libraryRows(songs,{ruleIds:["c","a","b"],ruleSort:true,filter:"favorites"}).map(r=>r.video_id),["c","a"]);
+    assert.deepEqual(ui.libraryRows(songs,{search:"blue",ruleIds:["c","a"],filter:"favorites"}).map(r=>r.video_id),["a"]);
+    assert.deepEqual(ui.libraryRows(songs,{sort:"za"}).map(r=>r.video_id),["c","b","a"]);
+    assert.deepEqual(ui.orderedSelection(["c","a","b"],new Set(["a","c","hidden"])),["c","a"]);
+});
+test("Advanced Library filters compose with search, prune hidden selections and preserve playback",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.get("nav_library").emit("click");
+    a.app.state.selectedSongs.add("track-1");a.app.state.selectedSongs.add("track-0");
+    const rule={logic:"and",rules:[{field:"favorite",operator:"eq",value:true}],limit:5000};
+    assert.equal(await a.app.applyLibraryRule(rule),true);
+    assert.equal(a.app.state.visibleSongIds.length,30);
+    assert.deepEqual([...a.app.state.selectedSongs],["track-0"]);
+    a.get("search").value="Album 3";a.get("search").emit("input");
+    assert.equal(a.app.state.visibleSongIds.length,6);
+    assert.equal(a.app.state.selectedSongs.size,0);
+    assert.equal(a.get("audio").playCalls,0);
+    a.app.clearLibraryFilters();
+    assert.equal(a.app.state.visibleSongIds.length,120);
+    assert.equal(a.app.state.libraryRule,null);
+    assert.equal(a.get("library_clear_filters").hidden,true);
+});
+test("confirmed import reports duplicates and exposes imported tracks without starting playback",async()=>{
+    const a=createHarness(html,ui);await settle();
+    await a.app.runMusicImport("/api/library/import",{},"Importing 3 files");
+    assert.match(a.get("import_result_text").textContent,/2 tracks imported · 1 identical duplicates skipped/);
+    assert.equal(a.get("import_view_tracks").hidden,false);
+    a.get("import_view_tracks").emit("click");
+    assert.deepEqual(a.app.state.visibleSongIds,["track-0","track-1"]);
+    assert.equal(a.get("audio").playCalls,0);
+    a.app.clearLibraryFilters();
+    assert.equal(a.app.state.visibleSongIds.length,120);
 });

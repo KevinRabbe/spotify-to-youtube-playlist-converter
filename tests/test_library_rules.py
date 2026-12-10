@@ -58,6 +58,11 @@ class LibraryRuleTests(unittest.TestCase):
             with self.assertRaises(RuleValidationError):
                 validate_rules({"rules": [{"field": field, "operator": "older_than_days", "value": value}]})
 
+    def test_incompatible_ordering_and_nonfinite_numeric_values_are_rejected(self):
+        for field, operator, value in (("custom_tags", "gt", "warm"), ("playlist_ids", "lt", "lp_one"), ("favorite", "gte", True), ("play_count", "eq", float("inf")), ("duration_seconds", "gte", float("nan"))):
+            with self.subTest(field=field, operator=operator), self.assertRaises(RuleValidationError):
+                validate_rules({"logic": "and", "rules": [{"field": field, "operator": operator, "value": value}]})
+
     def test_rejects_excessive_depth_and_limits(self):
         rules = {"logic": "and", "rules": []}
         for _ in range(8):

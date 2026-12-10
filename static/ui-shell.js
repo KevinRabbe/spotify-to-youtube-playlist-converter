@@ -185,5 +185,56 @@
         reset.changes=Object.fromEntries(Object.keys(rules).map(id=>[id,null]));
         return reset;
     }
-    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft};
+    const numericFields=["duration_seconds","play_count","skip_count"];
+    const dateFields=["added_at","last_played_at"];
+    const listFields=["custom_tags","playlist_ids"];
+    const comparisonLabels={eq:"is",neq:"is not",contains:"contains",not_contains:"does not contain",gt:"greater than",gte:"at least",lt:"less than",lte:"at most",in:"is one of",not_in:"is not one of",older_than_days:"more than N days ago"};
+    function ruleOperators(field) {
+        const keys=field==="favorite"?["eq","neq"]:numericFields.includes(field)?["eq","neq","gt","gte","lt","lte"]:dateFields.includes(field)?["eq","neq","gt","gte","lt","lte","older_than_days","contains","not_contains","in","not_in"]:listFields.includes(field)?["contains","not_contains","eq","neq"]:["contains","not_contains","eq","neq","gt","gte","lt","lte","in","not_in"];
+        return keys.map(key=>[key,comparisonLabels[key]]);
+    }
+    function parseRuleValue(field,operator,raw) {
+        raw=String(raw??"").trim();
+        if(!ruleOperators(field).some(([op])=>op===operator))throw Error("This comparison is not valid for the selected property.");
+        if(operator==="older_than_days"){
+            const n=Number(raw);
+            if(!raw||!Number.isInteger(n)||n<1||n>36500)throw Error("Enter 1 to 36500 days.");
+            return n;
+        }
+        if(numericFields.includes(field)){
+            const n=Number(raw);
+            if(!raw||!Number.isFinite(n))throw Error("Enter a valid number.");
+            return n;
+        }
+        if(field==="favorite"){
+            if(!/^(true|false)$/i.test(raw))throw Error("Choose true or false.");
+            return raw.toLowerCase()==="true";
+        }
+        if(["in","not_in"].includes(operator)||listFields.includes(field)&&["eq","neq"].includes(operator)){
+            let values;
+            try{values=JSON.parse(raw);}catch(_){throw Error("Enter a JSON list of text values, for example [\"Jazz\",\"Rock\"].");}
+            if(!Array.isArray(values)||values.some(v=>typeof v!=="string"))throw Error("Enter a list of text values.");
+            return values;
+        }
+        if(!raw&&!["eq","neq"].includes(operator))throw Error("Enter a comparison value.");
+        return raw;
+    }
+    function libraryRows(songs,{search="",filter="all",sort="recent",homeIds=null,ruleIds=null,ruleSort=false}={}) {
+        const byId=new Map(songs.map(row=>[row.video_id,row]));
+        let rows=(homeIds||ruleIds&&ruleSort)?(homeIds||ruleIds).map(id=>byId.get(id)).filter(Boolean):songs.slice();
+        if(ruleIds){const allowed=new Set(ruleIds);rows=rows.filter(row=>allowed.has(row.video_id));}
+        const q=search.trim().toLowerCase();
+        if(q)rows=rows.filter(row=>[row.title,row.artist,row.album,row.genre,...(row.tags||[])].some(value=>String(value||"").toLowerCase().includes(q)));
+        if(filter==="available")rows=rows.filter(row=>row.health_status==="ok");
+        else if(filter==="missing")rows=rows.filter(row=>row.health_status!=="ok");
+        else if(filter==="favorites")rows=rows.filter(row=>row.favorite);
+        else if(filter==="never")rows=rows.filter(row=>!row.play_count);
+        else if(filter.startsWith("tag:")){const tag=decodeURIComponent(filter.slice(4)).toLowerCase();rows=rows.filter(row=>(row.tags||[]).some(v=>String(v).toLowerCase()===tag));}
+        if(homeIds||ruleSort)return rows;
+        const compareText=(a,b)=>String(a||"").localeCompare(String(b||""),undefined,{sensitivity:"base"});
+        const comparators={recent:(a,b)=>compareText(b.added_at,a.added_at),oldest:(a,b)=>compareText(a.added_at,b.added_at),az:(a,b)=>compareText(a.title,b.title),za:(a,b)=>compareText(b.title,a.title),artist:(a,b)=>compareText(a.artist,b.artist)||compareText(a.title,b.title),album:(a,b)=>compareText(a.album,b.album)||compareText(a.title,b.title),plays:(a,b)=>(b.play_count||0)-(a.play_count||0),most:(a,b)=>(b.play_count||0)-(a.play_count||0),least:(a,b)=>(a.play_count||0)-(b.play_count||0),duration:(a,b)=>(a.duration_seconds||0)-(b.duration_seconds||0),duration_desc:(a,b)=>(b.duration_seconds||0)-(a.duration_seconds||0)};
+        return rows.sort(comparators[sort]||comparators.recent);
+    }
+    function orderedSelection(visible,selected){return visible.filter(id=>selected.has(id));}
+    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection};
 });

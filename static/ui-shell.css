@@ -190,3 +190,17 @@ body.app-console {
 .app-console .home-section-option label { display:flex;align-items:center;gap:7px;min-width:0; }
 .app-console .home-order-actions { display:flex;align-items:center;gap:3px;flex:none; }
 .app-console #home_preferences_modal .modal-footer { flex-wrap:wrap; }
+
+.app-console .library-filter-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.app-console .filter-chip{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:5px 8px;border:1px solid #46635d;border-radius:4px;background:#263b39;color:#c4e7de;cursor:pointer;font-size:12px}
+.app-console .filter-chip .ui-icon{width:13px;height:13px}
+.app-console .library-current{background:#263b39}
+.app-console .library-plays-column{width:58px;text-align:right;font-variant-numeric:tabular-nums;color:var(--text-secondary)}
+.app-console .library-album-column{max-width:180px;overflow-wrap:anywhere;color:var(--text-secondary);font-size:12px}
+.app-console .rule-preview{margin-top:12px;border:1px solid #46635d;background:#263b39;padding:10px;border-radius:5px;font-size:13px;line-height:1.5}
+.app-console .smart-rule-row .smart-rule-playlist{min-width:120px;flex:2 1 180px}
+.app-console .import-result{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 16px;border-bottom:1px solid var(--panel-border);background:#263b39;font-size:13px}
+.app-console .import-result span{flex:1}
+.app-console .import-result[data-phase=error]{background:#392b2d}
+@media(max-width:1100px){.app-console .library-album-column{display:none}}
+@media(max-width:650px){.app-console .library-plays-column{display:none}}

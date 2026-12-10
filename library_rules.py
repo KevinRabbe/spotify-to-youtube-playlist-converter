@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+import math
 from datetime import datetime, timedelta, timezone
 
 
@@ -67,7 +68,9 @@ def _validate_group(group: dict[str, Any], depth: int, count: list[int]) -> None
             if field not in {"added_at", "last_played_at"} or not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 36500:
                 raise RuleValidationError("Relative date comparisons require a date field and 1 to 36500 days.")
             continue
-        if field in NUMBER_FIELDS and (not isinstance(value, (int, float)) or isinstance(value, bool)):
+        if operator in {"gt", "gte", "lt", "lte"} and field in LIST_FIELDS | {"favorite"}:
+            raise RuleValidationError("Ordering comparisons require text, dates or numbers.")
+        if field in NUMBER_FIELDS and (not isinstance(value, (int, float)) or isinstance(value, bool) or isinstance(value, float) and not math.isfinite(value)):
             raise RuleValidationError(f"{field} comparisons require a number.")
         if field == "favorite" and not isinstance(value, bool):
             raise RuleValidationError("Favorite comparisons require a boolean.")
