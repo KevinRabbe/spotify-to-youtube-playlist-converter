@@ -313,10 +313,11 @@
                         <option value="duration_seconds">Duration (seconds)</option><option value="added_at">Date added</option>
                         <option value="play_count">Play count</option><option value="skip_count">Skip count</option>
                         <option value="last_played_at">Last played</option><option value="favorite">Favorite</option>
-                        <option value="playlist_ids">Manual playlist membership</option>
+                        <option value="playlist_ids">Playlist membership</option>
                     </select>
                     <select class="select" id="builder_rule_operator" aria-label="Filter comparison"></select>
                     <input class="input" id="builder_rule_value" aria-label="Filter value" placeholder="Value">
+                    <select class="select" id="builder_playlist_value" aria-label="Choose playlist" hidden></select>
                     <button class="btn btn-secondary btn-sm" id="builder_rule_apply" type="button">Apply filter</button>
                     <button class="btn btn-secondary btn-sm" id="builder_rule_clear" type="button">Clear</button>
                 </div>
@@ -1570,14 +1571,24 @@
             $("#builder_rule_operator").innerHTML = operators.map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
             $("#builder_rule_operator").value = ["duration_seconds", "play_count", "skip_count"].includes(field) ? "gte" : field === "favorite" ? "eq" : "contains";
             const input = $("#builder_rule_value");
+            const playlistInput = $("#builder_playlist_value");
+            const playlistField = field === "playlist_ids";
+            input.hidden = playlistField;
+            playlistInput.hidden = !playlistField;
+            if (playlistField) {
+                const options = (state.playlists || []).map(playlist =>
+                    `<option value="${escapeHtml(playlist.id)}">${escapeHtml(playlist.name)}</option>`
+                ).join("");
+                playlistInput.innerHTML = `<option value="">Choose a playlist</option>${options}`;
+            }
             input.type = ["duration_seconds", "play_count", "skip_count"].includes(field) ? "number" : ["added_at", "last_played_at"].includes(field) ? "date" : "text";
-            input.placeholder = field === "favorite" ? "true or false" : field === "playlist_ids" ? "Playlist ID" : "Value";
+            input.placeholder = field === "favorite" ? "true or false" : "Value";
         }
 
         function applyBuilderRule() {
             const field = $("#builder_rule_field").value;
             const operator = $("#builder_rule_operator").value;
-            const rawValue = $("#builder_rule_value").value.trim();
+            const rawValue = (field === "playlist_ids" ? $("#builder_playlist_value").value : $("#builder_rule_value").value).trim();
             if (!rawValue) return toast("Enter a filter value");
             let value = rawValue;
             if (["duration_seconds", "play_count", "skip_count"].includes(field)) {

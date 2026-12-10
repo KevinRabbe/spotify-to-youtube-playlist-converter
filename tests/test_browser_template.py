@@ -28,6 +28,7 @@ class BrowserTemplateTests(unittest.TestCase):
             'data-builder-remove',
             'addBuilderSelection()',
             'builder_rule_field',
+            'builder_playlist_value',
             'state.builderRule = { field, operator, value }',
         ):
             with self.subTest(expected=expected):
