@@ -107,6 +107,7 @@
                         <div class="sel-actions">
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_add_queue">Add to queue</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_add_playlist">Add to playlist</button>
+                            <button class="btn btn-secondary btn-sm" type="button" id="sel_tags">Edit tags</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_clean">Clean titles</button>
                             <button class="btn btn-danger btn-sm" type="button" id="sel_delete">Delete selected</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_clear">Clear</button>
@@ -438,6 +439,14 @@
         </div>
         <div class="modal-body">
             <div class="confirm-text" id="tags_modal_track"></div>
+            <div class="field" id="tags_modal_mode_field" hidden>
+                <label for="tags_modal_mode">Bulk tag action</label>
+                <select id="tags_modal_mode" class="select">
+                    <option value="add">Add tags to selected tracks</option>
+                    <option value="remove">Remove these tags from selected tracks</option>
+                    <option value="replace">Replace all tags on selected tracks</option>
+                </select>
+            </div>
             <div class="field" style="margin-top: .8rem;">
                 <label for="tags_modal_input">Comma-separated tags</label>
                 <input id="tags_modal_input" class="input" maxlength="2048" placeholder="road trip, mellow, live">
@@ -492,6 +501,9 @@
             currentPlaylistData: null,
             builderPlaylistId: null,
             builderData: null,
+            builderAvailableTracks: [],
+            builderSearchTimer: null,
+            builderSearchRequestId: 0,
             builderSelectedTracks: new Set(),
             queue: [],
             queueTitle: "",
@@ -521,6 +533,7 @@
             pendingCreateFromQueue: false,
             deleteSongTarget: null,
             pendingTagVideoId: null,
+            pendingTagVideoIds: [],
             inspectorHidden: false,
             visibleSongIds: [],
             queueFlashVideoId: null,
@@ -748,8 +761,24 @@
         function openTagsModal(videoId) {
             const tags = state.library?.track_tags?.[videoId] || [];
             state.pendingTagVideoId = videoId;
+            state.pendingTagVideoIds = [videoId];
+            $("#tags_modal_mode_field").hidden = true;
+            $("#tags_modal_mode").value = "replace";
             setText($("#tags_modal_track"), getSongTitle(videoId));
             $("#tags_modal_input").value = Array.isArray(tags) ? tags.join(", ") : "";
+            $("#tags_modal_backdrop").hidden = false;
+            $("#tags_modal").hidden = false;
+            $("#tags_modal_input").focus();
+        }
+
+        function openBulkTagsModal(videoIds) {
+            state.pendingTagVideoId = null;
+            state.pendingTagVideoIds = [...new Set(videoIds)];
+            if (!state.pendingTagVideoIds.length) return;
+            $("#tags_modal_mode_field").hidden = false;
+            $("#tags_modal_mode").value = "add";
+            setText($("#tags_modal_track"), `${state.pendingTagVideoIds.length} selected tracks`);
+            $("#tags_modal_input").value = "";
             $("#tags_modal_backdrop").hidden = false;
             $("#tags_modal").hidden = false;
             $("#tags_modal_input").focus();
@@ -759,6 +788,7 @@
             $("#tags_modal_backdrop").hidden = true;
             $("#tags_modal").hidden = true;
             state.pendingTagVideoId = null;
+            state.pendingTagVideoIds = [];
         }
 
         function getSongTitle(videoId) {
@@ -1463,6 +1493,25 @@
             if (!state.builderPlaylistId) return;
             state.builderData = await apiGet(`/api/playlist/local/${encodeURIComponent(state.builderPlaylistId)}`);
             state.currentPlaylistData = state.builderData;
+            await updatePlaylistBuilderFilter();
+        }
+
+        async function updatePlaylistBuilderFilter() {
+            const requestId = ++state.builderSearchRequestId;
+            const query = $("#builder_search").value.trim();
+            if (!query) {
+                state.builderAvailableTracks = state.songs || [];
+                renderPlaylistBuilder();
+                return;
+            }
+            const fields = ["title", "artist", "album", "genre", "custom_tags"];
+            const rows = await apiSend("/api/library/query", "POST", {
+                logic: "or",
+                rules: fields.map(field => ({ field, operator: "contains", value: query })),
+                limit: 5000,
+            });
+            if (requestId !== state.builderSearchRequestId) return;
+            state.builderAvailableTracks = rows;
             renderPlaylistBuilder();
         }
 
@@ -1471,12 +1520,7 @@
             if (!playlist) return;
             const tracks = playlist.tracks || [];
             const currentIds = new Set(tracks.map(track => String(track.video_id)));
-            const query = $("#builder_search").value.trim().toLowerCase();
-            const available = (state.songs || []).filter(track => {
-                if (!query) return true;
-                return [track.title, track.artist, track.album, ...(track.tags || [])]
-                    .some(value => String(value || "").toLowerCase().includes(query));
-            });
+            const available = state.builderAvailableTracks || state.songs || [];
             $("#builder_available_count").textContent = `${available.length} tracks · ${state.builderSelectedTracks.size} selected`;
             $("#builder_available").innerHTML = available.map(track => {
                 const id = String(track.video_id);
@@ -1509,6 +1553,8 @@
         }
 
         function closePlaylistBuilder() {
+            clearTimeout(state.builderSearchTimer);
+            state.builderSearchRequestId++;
             $("#playlist_builder_backdrop").hidden = true;
             $("#playlist_builder").hidden = true;
             if (state.builderData) renderPlaylistTracks(state.builderData);
@@ -2279,6 +2325,7 @@
             openAddModal(ids[0]);
             state.pendingBatchAdd = ids;
         });
+        $("#sel_tags").addEventListener("click", () => openBulkTagsModal(Array.from(state.selectedSongs)));
         $("#sel_clean").addEventListener("click", async () => {
             const ids = Array.from(state.selectedSongs);
             if (!ids.length) return;
@@ -2451,7 +2498,10 @@
         $("#playlist_builder_close").addEventListener("click", closePlaylistBuilder);
         $("#playlist_builder_done").addEventListener("click", closePlaylistBuilder);
         $("#playlist_builder_backdrop").addEventListener("click", closePlaylistBuilder);
-        $("#builder_search").addEventListener("input", renderPlaylistBuilder);
+        $("#builder_search").addEventListener("input", () => {
+            clearTimeout(state.builderSearchTimer);
+            state.builderSearchTimer = setTimeout(() => updatePlaylistBuilderFilter().catch(err => toast(err.message || err)), 180);
+        });
         $("#builder_add_selected").addEventListener("click", () => addBuilderSelection().catch(err => toast(err.message || err)));
         $("#builder_available").addEventListener("change", event => {
             const checkbox = event.target.closest("input[data-builder-select]");
@@ -2481,13 +2531,18 @@
         }));
         $("#tags_modal_save").addEventListener("click", async () => {
             const videoId = state.pendingTagVideoId;
-            if (!videoId) return closeTagsModal();
+            const videoIds = state.pendingTagVideoIds.slice();
+            if (!videoIds.length) return closeTagsModal();
             const tags = $("#tags_modal_input").value.split(",").map(tag => tag.trim()).filter(Boolean);
             try {
-                await apiSend(`/api/songs/${encodeURIComponent(videoId)}/tags`, "PUT", { tags });
+                if (videoId && videoIds.length === 1) {
+                    await apiSend(`/api/songs/${encodeURIComponent(videoId)}/tags`, "PUT", { tags });
+                } else {
+                    await apiSend("/api/songs/tags/bulk", "PUT", { video_ids: videoIds, tags, mode: $("#tags_modal_mode").value });
+                }
                 closeTagsModal();
                 await refresh();
-                toast("Personal tags saved");
+                toast(videoId ? "Personal tags saved" : `Tags updated on ${videoIds.length} tracks`);
             } catch (err) {
                 toast(err);
             }

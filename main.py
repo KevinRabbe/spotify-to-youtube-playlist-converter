@@ -1375,7 +1375,22 @@ def api_list_tags(request: Request):
 def api_set_song_tags(request: Request, video_id: str, payload: dict = Body(...)):
     if not VIDEO_ID_RE.fullmatch(video_id):
         _raise_bad_request(request, "invalid_video_id", "Invalid video id", {"video_id": video_id})
-    tags = (payload or {}).get("tags")
+    tags = _normalize_personal_tags(request, (payload or {}).get("tags"))
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    if video_id not in (lib.get("songs") or {}):
+        _raise_not_found(request, "song_not_found", "Song not found", {"video_id": video_id})
+    values = lib.get("track_tags") if isinstance(lib.get("track_tags"), dict) else {}
+    lib["track_tags"] = values
+    if tags:
+        values[video_id] = tags
+    else:
+        values.pop(video_id, None)
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"video_id": video_id, "tags": tags})
+
+
+def _normalize_personal_tags(request: Request, tags: object) -> list[str]:
     if not isinstance(tags, list) or len(tags) > 50:
         _raise_bad_request(request, "invalid_tags", "Provide up to 50 tags.")
     normalized = []
@@ -1390,17 +1405,56 @@ def api_set_song_tags(request: Request, video_id: str, payload: dict = Body(...)
         if key not in seen:
             normalized.append(tag)
             seen.add(key)
+    return normalized
+
+
+@app.put("/api/songs/tags/bulk")
+def api_set_songs_tags_bulk(request: Request, payload: dict = Body(...)):
+    values = payload or {}
+    video_ids = values.get("video_ids")
+    if not isinstance(video_ids, list) or not video_ids or len(video_ids) > 5000:
+        _raise_bad_request(request, "invalid_video_ids", "Select between 1 and 5,000 tracks.")
+    if any(not isinstance(video_id, str) or not VIDEO_ID_RE.fullmatch(video_id) for video_id in video_ids):
+        _raise_bad_request(request, "invalid_video_ids", "One or more track identifiers are invalid.")
+    video_ids = list(dict.fromkeys(video_ids))
+    mode = values.get("mode")
+    if not isinstance(mode, str) or mode not in {"add", "remove", "replace"}:
+        _raise_bad_request(request, "invalid_tag_mode", "Choose add, remove, or replace.")
+    tags = _normalize_personal_tags(request, values.get("tags"))
+    if mode in {"add", "remove"} and not tags:
+        _raise_bad_request(request, "invalid_tags", "Add or remove requires at least one tag.")
+
     user_id = _effective_user_id(request)
     lib = CatalogService.load_user_library(user_id)
-    if video_id not in (lib.get("songs") or {}):
-        _raise_not_found(request, "song_not_found", "Song not found", {"video_id": video_id})
-    values = lib.setdefault("track_tags", {})
-    if normalized:
-        values[video_id] = normalized
-    else:
-        values.pop(video_id, None)
+    songs = lib.get("songs") or {}
+    unknown = [video_id for video_id in video_ids if video_id not in songs]
+    if unknown:
+        _raise_not_found(request, "song_not_found", "One or more tracks are not in your library.", {"video_ids": unknown[:20]})
+    tags_by_track = lib.get("track_tags") if isinstance(lib.get("track_tags"), dict) else {}
+    lib["track_tags"] = tags_by_track
+    for video_id in video_ids:
+        current = tags_by_track.get(video_id, [])
+        current = current if isinstance(current, list) else []
+        if mode == "replace":
+            updated = list(tags)
+        elif mode == "add":
+            updated = list(current)
+            seen = {tag.casefold() for tag in updated if isinstance(tag, str)}
+            for tag in tags:
+                if tag.casefold() not in seen:
+                    updated.append(tag)
+                    seen.add(tag.casefold())
+        else:
+            remove = {tag.casefold() for tag in tags}
+            updated = [tag for tag in current if isinstance(tag, str) and tag.casefold() not in remove]
+        if len(updated) > 50:
+            _raise_bad_request(request, "invalid_tags", "A track can have at most 50 personal tags.")
+        if updated:
+            tags_by_track[video_id] = updated
+        else:
+            tags_by_track.pop(video_id, None)
     CatalogService.save_user_library(lib, user_id)
-    return JSONResponse({"video_id": video_id, "tags": normalized})
+    return JSONResponse({"updated": len(video_ids), "video_ids": video_ids, "mode": mode})
 
 
 @app.get("/api/preferences")

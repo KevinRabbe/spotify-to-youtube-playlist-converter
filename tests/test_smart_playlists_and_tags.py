@@ -51,6 +51,52 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         self.assertEqual(guest.get("/api/tags").json(), [])
         self.assertEqual(guest.get("/api/smart-playlists").json(), [])
 
+    def test_bulk_tags_add_remove_replace_and_validate_selection_atomically(self):
+        response = self.client.put("/api/songs/tags/bulk", json={
+            "video_ids": ["track01", "track02", "track01"],
+            "tags": ["  Road   trip ", "road trip"],
+            "mode": "add",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["updated"], 2)
+        library = self.client.get("/api/library").json()
+        self.assertEqual(library["track_tags"]["track01"], ["Road trip"])
+        self.assertEqual(library["track_tags"]["track02"], ["Road trip"])
+
+        removed = self.client.put("/api/songs/tags/bulk", json={
+            "video_ids": ["track01"], "tags": ["ROAD TRIP"], "mode": "remove",
+        })
+        self.assertEqual(removed.status_code, 200, removed.text)
+        library = self.client.get("/api/library").json()
+        self.assertNotIn("track01", library["track_tags"])
+        self.assertEqual(library["track_tags"]["track02"], ["Road trip"])
+
+        replaced = self.client.put("/api/songs/tags/bulk", json={
+            "video_ids": ["track02"], "tags": [], "mode": "replace",
+        })
+        self.assertEqual(replaced.status_code, 200, replaced.text)
+        self.assertNotIn("track02", self.client.get("/api/library").json()["track_tags"])
+
+        invalid = self.client.put("/api/songs/tags/bulk", json={
+            "video_ids": ["track01", "missing1"], "tags": ["untouched"], "mode": "add",
+        })
+        self.assertEqual(invalid.status_code, 404)
+        self.assertEqual(self.client.get("/api/library").json()["track_tags"], {})
+        malformed_mode = self.client.put("/api/songs/tags/bulk", json={
+            "video_ids": ["track01"], "tags": ["tag"], "mode": [],
+        })
+        self.assertEqual(malformed_mode.status_code, 400)
+
+        existing = [f"tag-{index}" for index in range(50)]
+        self.assertEqual(self.client.put("/api/songs/track02/tags", json={"tags": existing}).status_code, 200)
+        overflow = self.client.put("/api/songs/tags/bulk", json={
+            "video_ids": ["track01", "track02"], "tags": ["extra"], "mode": "add",
+        })
+        self.assertEqual(overflow.status_code, 400)
+        library = self.client.get("/api/library").json()
+        self.assertNotIn("track01", library["track_tags"])
+        self.assertEqual(library["track_tags"]["track02"], existing)
+
     def test_smart_playlist_evaluates_converts_edits_and_deletes(self):
         rules = {"logic": "and", "rules": [
             {"field": "artist", "operator": "contains", "value": "aster"},

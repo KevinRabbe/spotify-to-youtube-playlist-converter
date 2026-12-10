@@ -16,6 +16,21 @@ class BrowserTemplateTests(unittest.TestCase):
         missing = sorted(set(selectors) - set(ids))
         self.assertEqual(missing, [], f"JavaScript references missing HTML IDs: {missing}")
 
+    def test_playlist_builder_uses_shared_rule_filter_and_wires_all_actions(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "templates" / "library.html").read_text(encoding="utf-8")
+        for expected in (
+            'apiSend("/api/library/query", "POST"',
+            'addEventListener("input"',
+            'addEventListener("change"',
+            'data-builder-preview',
+            'data-builder-move',
+            'data-builder-remove',
+            'addBuilderSelection()',
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, html)
+
 
 if __name__ == "__main__":
     unittest.main()
