@@ -67,6 +67,23 @@ class AndroidUiTest {
     }
 
     @Test
+    fun smartRuleValuePolicyHandlesNumbersBooleansAndRelativeDates() {
+        assertEquals(4L, RuleEditorPolicy.parseValue("play_count", "gte", "4"))
+        assertEquals(true, RuleEditorPolicy.parseValue("favorite", "eq", "TRUE"))
+        assertEquals(90, RuleEditorPolicy.parseValue("last_played_at", "older_than_days", "90"))
+        assertEquals("Jazz", RuleEditorPolicy.parseValue("artist", "contains", " Jazz "))
+        assertEquals(true, RuleEditorPolicy.valueIsList("custom_tags", "eq"))
+        assertEquals(listOf("eq", "neq"), RuleEditorPolicy.operators("favorite"))
+    }
+
+    @Test
+    fun smartRuleValuePolicyRejectsInvalidComparisonsAndLists() {
+        assertEquals(false, runCatching { RuleEditorPolicy.parseValue("favorite", "gt", "1") }.isSuccess)
+        assertEquals(false, runCatching { RuleEditorPolicy.parseValue("play_count", "gte", "many") }.isSuccess)
+        assertEquals(false, runCatching { RuleEditorPolicy.parseValue("added_at", "older_than_days", "0") }.isSuccess)
+    }
+
+    @Test
     fun queueInsertPolicyAddsNextAfterCurrentAndAppendAtTail() {
         assertEquals(0, PlaybackQueuePolicy.insertionIndex(0, -1, true))
         assertEquals(3, PlaybackQueuePolicy.insertionIndex(5, 2, true))

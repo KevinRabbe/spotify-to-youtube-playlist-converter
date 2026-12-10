@@ -435,8 +435,9 @@ class MainActivity : ComponentActivity() {
         }
         if (section == "smart_playlists") {
             addSectionTitle(body, "Smart playlists")
-            if (homeSmartPlaylists.isEmpty()) body.addView(emptyState("No smart playlists yet", "Create smart playlists in the browser playlist builder."))
-            homeSmartPlaylists.take(6).forEach { playlist ->
+            val pinnedSmartPlaylists = homeSmartPlaylists.filter { it.pinned }
+            if (pinnedSmartPlaylists.isEmpty()) body.addView(emptyState("No smart playlists pinned", "Pin a saved smart playlist from Playlists to show it here."))
+            pinnedSmartPlaylists.take(6).forEach { playlist ->
                 val card = AndroidUi.card(this)
                 card.addView(AndroidUi.label(this, playlist.name, 15f, bold = true))
                 card.addView(AndroidUi.label(this, "${playlist.count} matching tracks", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
@@ -624,7 +625,7 @@ class MainActivity : ComponentActivity() {
                 if (generation == homeRequestGeneration && owner == accountId) homeError = error.message ?: "Could not load your Home collections."
             } finally {
                 if (generation == homeRequestGeneration) homeLoadingFor = null
-                if (generation == homeRequestGeneration && appShellVisible && activeDestination in setOf("home", "customize_home") && owner == accountId) renderDestination(activeDestination)
+                if (generation == homeRequestGeneration && appShellVisible && activeDestination in setOf("home", "customize_home", "playlists") && owner == accountId) renderDestination(activeDestination)
             }
         }
     }
@@ -688,13 +689,17 @@ class MainActivity : ComponentActivity() {
 
     private fun renderPlaylists(body: LinearLayout) {
         body.addView(AndroidUi.label(this, "${playlists.size} collections", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 0, 0, 8.dp) })
-        if (!offlineMode) body.addView(AndroidUi.action(this, "+ Create playlist", primary = true) { promptCreatePlaylist() }.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10.dp }
-        })
-        if (playlists.isEmpty()) {
-            body.addView(emptyState("No playlists yet", "Create a playlist here or use the browser playlist builder."))
-            return
+        if (!offlineMode && homePreferencesAccountId != accountId && homeLoadingFor != accountId) loadHomeData()
+        if (!offlineMode) {
+            val create = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            create.addView(AndroidUi.action(this, "+ Manual", primary = true) { promptCreatePlaylist() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            create.addView(AndroidUi.action(this, "+ Smart", primary = true) { openSmartPlaylistEditor(null) }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 7.dp }
+            })
+            body.addView(create)
         }
+        addSectionTitle(body, "Manual playlists", "${playlists.count { it.kind == "manual" }} playlists")
+        if (playlists.isEmpty()) body.addView(emptyState("No manual playlists", "Create one here or use an imported playlist from your library."))
         playlists.sortedBy { it.name.lowercase() }.forEach { playlist ->
             val ordered = playlist.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
             val selected = selectedPlaylistId == playlist.id
@@ -722,6 +727,100 @@ class MainActivity : ComponentActivity() {
                 else ordered.forEach { track -> card.addView(trackRow(track, showDownload = false) { playTracks(ordered, track.id, playlist.name) }) }
             }
             body.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10.dp })
+        }
+        if (!offlineMode) {
+            addSectionTitle(body, "Smart playlists", "Saved account rules")
+            when {
+                homeLoadingFor == accountId && homePreferencesAccountId != accountId -> body.addView(emptyState("Loading smart playlists", "Loading your saved rules from the server."))
+                homeError != null && homePreferencesAccountId != accountId -> {
+                    body.addView(emptyState("Smart playlists unavailable", homeError.orEmpty()))
+                    body.addView(AndroidUi.action(this, "Retry") { loadHomeData(force = true) })
+                }
+                homeSmartPlaylists.isEmpty() -> body.addView(emptyState("No smart playlists yet", "Create a smart playlist from a nested rule set."))
+                else -> homeSmartPlaylists.sortedBy { it.name.lowercase() }.forEach { smart ->
+                    val card = AndroidUi.card(this)
+                    card.addView(AndroidUi.label(this, smart.name, 16f, bold = true))
+                    card.addView(AndroidUi.label(this, "${smart.count} matching tracks${if (smart.pinned) " · pinned on Home" else ""}", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
+                    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    actions.addView(AndroidUi.action(this, "Play", primary = true) { openSmartPlaylist(smart, play = true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    actions.addView(AndroidUi.action(this, "View") { openSmartPlaylist(smart, play = false) }.apply {
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp }
+                    })
+                    actions.addView(AndroidUi.action(this, "Edit") { openSmartPlaylistEditor(smart) }.apply {
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp }
+                    })
+                    actions.addView(AndroidUi.action(this, "More") { showSmartPlaylistActions(smart) }.apply {
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp }
+                    })
+                    card.addView(actions)
+                    body.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 9.dp })
+                }
+            }
+        }
+    }
+
+    private fun openSmartPlaylistEditor(playlist: SmartPlaylistSummary?) {
+        if (offlineMode) return
+        val initialRules = playlist?.rules ?: JSONObject().put("logic", "and").put("rules", org.json.JSONArray()).put("limit", 500)
+        runCatching {
+            NativeSmartRuleEditorDialog(this, playlists, playlist?.name.orEmpty(), initialRules) { name, rules ->
+                val owner = accountId
+                val server = api.serverUrl()
+                status.text = if (playlist == null) "Creating smart playlist…" else "Saving smart playlist…"
+                lifecycleScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            if (playlist == null) api.createSmartPlaylist(name, rules)
+                            else api.updateSmartPlaylist(playlist.id, name, rules)
+                        }
+                        if (owner != accountId || server != api.serverUrl()) return@launch
+                        status.text = if (playlist == null) "Created $name." else "Saved $name."
+                        loadHomeData(force = true)
+                    } catch (error: Exception) {
+                        if (owner == accountId && server == api.serverUrl()) status.text = error.message ?: "Could not save smart playlist."
+                    }
+                }
+            }.show()
+        }.onFailure { error -> status.text = error.message ?: "Could not open smart playlist rules." }
+    }
+
+    private fun showSmartPlaylistActions(playlist: SmartPlaylistSummary) {
+        val actions = arrayOf(if (playlist.pinned) "Unpin from Home" else "Pin on Home", "Delete")
+        AlertDialog.Builder(this).setTitle(playlist.name).setItems(actions) { _, index ->
+            when (index) {
+                0 -> updateSmartPlaylistPin(playlist, !playlist.pinned)
+                1 -> AlertDialog.Builder(this).setTitle("Delete smart playlist?")
+                    .setMessage("This deletes the saved rules from your account. It does not delete any tracks or audio files.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Delete") { _, _ -> deleteSmartPlaylist(playlist) }
+                    .show()
+            }
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun updateSmartPlaylistPin(playlist: SmartPlaylistSummary, pinned: Boolean) {
+        val owner = accountId
+        val server = api.serverUrl()
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.setSmartPlaylistPinned(playlist.id, pinned) }
+                if (owner != accountId || server != api.serverUrl()) return@launch
+                status.text = if (pinned) "Pinned ${playlist.name} on Home." else "Unpinned ${playlist.name}."
+                loadHomeData(force = true)
+            } catch (error: Exception) { if (owner == accountId && server == api.serverUrl()) status.text = error.message ?: "Could not update smart playlist." }
+        }
+    }
+
+    private fun deleteSmartPlaylist(playlist: SmartPlaylistSummary) {
+        val owner = accountId
+        val server = api.serverUrl()
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.deleteSmartPlaylist(playlist.id) }
+                if (owner != accountId || server != api.serverUrl()) return@launch
+                status.text = "Deleted ${playlist.name}."
+                loadHomeData(force = true)
+            } catch (error: Exception) { if (owner == accountId && server == api.serverUrl()) status.text = error.message ?: "Could not delete smart playlist." }
         }
     }
 

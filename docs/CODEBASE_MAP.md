@@ -13,6 +13,7 @@ Navigation aid based on the `ui/website-shell` implementation (2026-12-10), inco
 | Browser player | `templates/library.html` (inline JavaScript), `static/style.css` | backend/API checks plus browser automation |
 | Legacy JSON CLI helper | `playlist_manager.py` | not the active persistence layer |
 | Android screen, queue construction and interaction | `android/app/src/main/java/com/kevin/personalmusic/MainActivity.kt` | Android UI tests |
+| Android smart-playlist editor and rule policy | `NativeSmartRuleEditorDialog.kt`, `RuleEditorModel.kt` in the Android package | `AndroidUiTest.kt`; backend smart-playlist contract tests |
 | Android playback | `PlaybackService.kt` in the same package | Media3/session instrumentation |
 | Android API, parsing and transfer requests | `ServerApi.kt`, `ResumableDownload.kt` | parser, HTTP contract and OkHttp range-resume integration tests |
 | Android credentials | `SecureStore.kt` | Keystore/device tests |

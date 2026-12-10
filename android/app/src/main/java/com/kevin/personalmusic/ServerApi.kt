@@ -38,7 +38,13 @@ data class Track(
 
 data class MusicPlaylist(val id: String, val name: String, val trackIds: List<String>, val kind: String)
 data class MusicCollection(val id: String, val name: String, val sourceIds: Set<String>)
-data class SmartPlaylistSummary(val id: String, val name: String, val count: Int)
+data class SmartPlaylistSummary(
+    val id: String,
+    val name: String,
+    val count: Int,
+    val rules: JSONObject = JSONObject().put("logic", "and").put("rules", JSONArray()),
+    val pinned: Boolean = false,
+)
 data class LibrarySnapshot(val userId: String, val tracks: List<Track>, val playlists: List<MusicPlaylist>, val collections: List<MusicCollection> = emptyList())
 data class PendingListeningEvent(val id: String, val trackId: String, val listenedMs: Long, val occurredAt: String, val eventType: String = "played")
 data class ListeningSyncReport(val accepted: Set<String>, val rejected: Set<String>)
@@ -249,9 +255,39 @@ class ServerApi(context: Context) {
             val rows = JSONArray(it.body?.string().orEmpty())
             return List(rows.length()) { index ->
                 val row = rows.optJSONObject(index) ?: JSONObject()
-                SmartPlaylistSummary(row.optString("id"), row.optString("name"), row.optInt("count"))
+                SmartPlaylistSummary(
+                    row.optString("id"), row.optString("name"), row.optInt("count"),
+                    row.optJSONObject("rules") ?: JSONObject().put("logic", "and").put("rules", JSONArray()),
+                    row.optBoolean("pinned"),
+                )
             }
         }
+    }
+
+    fun createSmartPlaylist(name: String, rules: JSONObject): String {
+        val payload = JSONObject().put("name", name).put("rules", rules).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/smart-playlists")).post(payload).build()).execute()
+        response.use {
+            if (!it.isSuccessful) throw IOException("Could not create smart playlist (${it.code}).")
+            return JSONObject(it.body?.string().orEmpty()).getString("id")
+        }
+    }
+
+    fun updateSmartPlaylist(playlistId: String, name: String, rules: JSONObject) {
+        val payload = JSONObject().put("name", name).put("rules", rules).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/smart-playlists/${Uri.encode(playlistId)}")).patch(payload).build()).execute()
+        response.use { if (!it.isSuccessful) throw IOException("Could not update smart playlist (${it.code}).") }
+    }
+
+    fun setSmartPlaylistPinned(playlistId: String, pinned: Boolean) {
+        val payload = JSONObject().put("pinned", pinned).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/smart-playlists/${Uri.encode(playlistId)}")).patch(payload).build()).execute()
+        response.use { if (!it.isSuccessful) throw IOException("Could not update smart playlist (${it.code}).") }
+    }
+
+    fun deleteSmartPlaylist(playlistId: String) {
+        val response = client.newCall(Request.Builder().url(url("api/smart-playlists/${Uri.encode(playlistId)}")).delete().build()).execute()
+        response.use { if (!it.isSuccessful) throw IOException("Could not delete smart playlist (${it.code}).") }
     }
 
     fun loadSmartPlaylistTrackIds(playlistId: String): List<String> {

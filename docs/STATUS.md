@@ -338,3 +338,9 @@ Updated: 2026-12-10
 
 - Android now parses only the authorized collection entries already returned by the authenticated `/api/library` response and offers an All accessible music / collection selector above the Library modes. Scope composes with existing search, favorite/offline filters, sort and artist/album/tag browsing; it resets on account/server/offline context changes.
 - Added JVM coverage for membership filtering, empty collections and composition with favorites while retaining the current sort order. Android build/JVM suite passes with 47 tests, 0 failures/errors/skips. The related backend account/collection authorization suite passes 11/11. No emulator is installed; the collection picker and actual API JSON-to-view flow remain acceptance pending.
+
+### Android smart-playlist editor follow-up
+
+- The Playlists destination now separates manual and saved smart playlists. Android can create and edit the server's recursive AND/OR rule tree, add nested groups and exclusions, choose supported library fields/operators, set sort and result limit, and view/play matching tracks. Account-scoped pin/unpin and confirmed delete actions use the existing authenticated server routes; only pinned rules appear in Home's smart-playlist section.
+- Rule-value policy has JVM coverage for numeric, text, boolean and relative-date values and rejects invalid comparisons. The debug APK assembles and all Android JVM tests pass (49 total, 0 failures/errors/skips). The isolated backend smart-playlist/tag suite passes 10/10, including account isolation, nested rule evaluation, edits, pinning and deletion.
+- Native visual interaction, actual authenticated Android API round trips, accessibility and save/reopen behavior remain pending emulator/physical acceptance. No AVD is installed; the Pixel was not accessed or updated. M8 remains partial.

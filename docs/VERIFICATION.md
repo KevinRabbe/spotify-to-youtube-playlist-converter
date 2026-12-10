@@ -271,6 +271,16 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 - Android: `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 47 tests, 0 failures, 0 errors, 0 skips. APK: `android/app/build/outputs/apk/debug/app-debug.apk` (ignored).
 - Physical/emulator acceptance remains pending: no emulator system image/AVD is installed and the Pixel was not accessed. Android UI presentation, the Android 17 lock-screen controls, and audible/device-specific audio behavior remain unverified.
 
+## 2026-12-10 — Android smart-playlist editor
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Android build and JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 49 tests, 0 failures, 0 errors, 0 skips. |
+| Smart-playlist API contract | Backend pass | `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -p test_smart_playlists_and_tags.py -v` — 10/10 passed; covers nested rules, create/update/delete, pin state and user isolation. |
+| Native rule editing | Implemented; UI acceptance pending | Added native recursive AND/OR rule editor and Playlists actions for create, edit, pin/unpin, view/play and confirmed delete. Kotlin value-policy tests cover supported value kinds and invalid comparisons. No emulator AVD is installed; no Android UI automation or authenticated app-to-server round trip was run. |
+| APK | Built | `android/app/build/outputs/apk/debug/app-debug.apk` (ignored build output; do not commit). |
+| Physical device | Pending | Pixel was not accessed or updated. Tomorrow's consolidated acceptance session should include create/edit/reopen a nested smart playlist, pin/unpin Home visibility, play/view matching tracks, and delete confirmation. |
+
 ## 2026-12-10 — Android Library browse modes
 
 | Area | Result | Evidence |
