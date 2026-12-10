@@ -567,7 +567,11 @@ class MainActivity : ComponentActivity() {
         }
         val title = homeSectionTitle(section)
         val total = statistics?.optJSONObject("home_collection_counts")?.optInt(section, items.size) ?: items.size
-        val featured = section == "forgotten_favorites"
+        if (HomeSectionPresentation.usesTrackList(section)) {
+            renderHomeTrackList(body, section, title, total, items)
+            return
+        }
+        val featured = HomeSectionPresentation.isFeatured(section)
         val card = AndroidUi.card(this, if (featured) AndroidUi.ACTIVE else AndroidUi.CONTENT)
         card.addView(AndroidUi.label(this, title, 17f, bold = true))
         card.addView(AndroidUi.label(this, "$total tracks in your collection", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
@@ -583,6 +587,48 @@ class MainActivity : ComponentActivity() {
             items.take(3).forEach { track -> card.addView(trackRow(track, showDownload = false) { playTracks(items, track.id, title) }) }
         }
         body.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 9.dp })
+    }
+
+    private fun renderHomeTrackList(body: LinearLayout, section: String, title: String, total: Int, items: List<Track>) {
+        val card = AndroidUi.card(this, AndroidUi.CONTENT)
+        card.addView(AndroidUi.label(this, title, 17f, bold = true))
+        card.addView(AndroidUi.label(this, "$total tracks in your collection", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 7.dp) })
+        if (items.isEmpty()) card.addView(AndroidUi.label(this, homeSectionEmptyMessage(section), 13f, AndroidUi.SECONDARY_TEXT))
+        else items.take(5).forEachIndexed { index, track ->
+            card.addView(homeTrackRow(track, items, title))
+            if (index < minOf(items.size, 5) - 1) card.addView(AndroidUi.divider(this))
+        }
+        if (items.isNotEmpty()) {
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            actions.addView(AndroidUi.action(this, "Play mix", primary = true) { playTracks(items, null, title) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            actions.addView(AndroidUi.action(this, "View all") { openHomeCollection(title, items) }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8.dp }
+            })
+            card.addView(actions)
+        }
+        body.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 9.dp })
+    }
+
+    private fun homeTrackRow(track: Track, collection: List<Track>, collectionTitle: String): LinearLayout {
+        val playing = controller?.currentMediaItem?.mediaId == track.id
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(6.dp, 7.dp, 2.dp, 7.dp)
+            background = AndroidUi.rounded(if (playing) AndroidUi.CURRENT else AndroidUi.CONTENT, 8.dp.toFloat())
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Play ${track.title} by ${track.artist} from $collectionTitle"
+            setOnClickListener { playTracks(collection, track.id, collectionTitle) }
+            val text = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            text.addView(AndroidUi.label(this@MainActivity, track.title.ifBlank { "Untitled track" }, 14f, bold = true))
+            text.addView(AndroidUi.label(this@MainActivity, track.artist.ifBlank { "Unknown artist" }, 12f, AndroidUi.SECONDARY_TEXT))
+            addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(AndroidUi.label(this@MainActivity, AndroidUi.duration(track.durationSeconds), 11f, AndroidUi.SECONDARY_TEXT).apply { setPadding(3.dp, 0, 5.dp, 0) })
+            addView(AndroidUi.action(this@MainActivity, "More") { showTrackActions(track) { playTracks(collection, track.id, collectionTitle) } }.apply {
+                minHeight = 38.dp; setPadding(7.dp, 4.dp, 7.dp, 4.dp)
+            })
+        }
     }
 
     private fun fallbackHomeTracks(section: String): List<Track> = when (section) {

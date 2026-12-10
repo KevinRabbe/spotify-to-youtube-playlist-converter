@@ -13,7 +13,7 @@ Navigation aid based on the `ui/website-shell` implementation (2026-12-10), inco
 | Browser player | `templates/library.html` (inline JavaScript), `static/style.css` | backend/API checks plus browser automation |
 | Legacy JSON CLI helper | `playlist_manager.py` | not the active persistence layer |
 | Android screen, queue construction and interaction | `android/app/src/main/java/com/kevin/personalmusic/MainActivity.kt` | Android UI tests |
-| Android Home shortcut, section and rule customization | `MainActivity.kt`, `HomeRuleDraft.kt`, `HomeSectionSelection.kt`, `HomeShortcutSelection.kt`, `ServerApi.kt`, `/api/preferences` in `main.py` | `AndroidUiTest.kt`, `HomeShortcutSelectionTest.kt`; `tests/test_smart_playlists_and_tags.py` |
+| Android Home shortcut, section presentation and rule customization | `MainActivity.kt`, `HomeRuleDraft.kt`, `HomeSectionSelection.kt`, `HomeShortcutSelection.kt`, `HomeSectionPresentation.kt`, `ServerApi.kt`, `/api/preferences` in `main.py` | `AndroidUiTest.kt`, `HomeShortcutSelectionTest.kt`, `HomeSectionPresentationTest.kt`; `tests/test_smart_playlists_and_tags.py` |
 | Android smart-playlist editor and rule policy | `NativeSmartRuleEditorDialog.kt`, `RuleEditorModel.kt` in the Android package | `AndroidUiTest.kt`; backend smart-playlist contract tests |
 | Android Library filtering and browse policy | `LibraryBrowserModel.kt` in the Android package | `AndroidUiTest.kt`; backend library-rule contract tests |
 | Android Global Search matching | `GlobalSearchModel.kt` in the Android package | `AndroidUiTest.kt` |
