@@ -374,5 +374,25 @@
         }
         return {enqueue,flush,pending:()=>records(scope()).length};
     }
-    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,moveItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox};
+    function statDuration(ms){
+        const seconds=Math.max(0,Math.floor((Number(ms)||0)/1000));
+        const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60);
+        return hours?hours+" h "+minutes+" min":minutes?minutes+" min "+seconds%60+" s":seconds+" s";
+    }
+    function statBuckets(anchor,unit,values){
+        const date=new Date(anchor+"T00:00:00Z");
+        if(!Number.isFinite(date.getTime()))return [];
+        const daily=unit==="day",count=daily?30:12;
+        const byBucket=new Map((values||[]).map(row=>[row.bucket,Math.max(0,Number(row.listened_ms)||0)]));
+        const result=[];
+        for(let i=count-1;i>=0;i--){
+            const d=new Date(date.getTime());
+            if(daily)d.setUTCDate(d.getUTCDate()-i);
+            else{d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()-i);}
+            const bucket=d.toISOString().slice(0,daily?10:7);
+            result.push({bucket,listened_ms:byBucket.get(bucket)||0});
+        }
+        return result;
+    }
+    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,moveItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox,statDuration,statBuckets};
 });

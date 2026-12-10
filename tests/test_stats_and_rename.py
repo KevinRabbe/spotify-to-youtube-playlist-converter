@@ -107,6 +107,32 @@ class StatsAndRenameTests(unittest.TestCase):
         self.assertEqual(updated["play_count"], 1)
         self.assertEqual(self.client.get("/api/stats").json()["total_plays"], 1)
 
+    def test_activity_periods_keep_legacy_counters_separate(self):
+        from datetime import datetime, timedelta, timezone
+        self._write_lib({"songs": {
+            "abcDEF_1": {"title": "Recent", "artist": "Artist A", "duration_seconds": 120, "play_count": 50},
+            "abcDEF_2": {"title": "Older", "artist": "Artist B", "duration_seconds": 120, "play_count": 100},
+        }, "playlists": {}, "local_playlists": {}})
+        self.client.get("/api/library")
+        now = datetime.now(timezone.utc)
+        events = [
+            {"id": "c" * 32, "track_id": "abcDEF_1", "event_type": "played", "listened_ms": 45000, "occurred_at": now.isoformat()},
+            {"id": "d" * 32, "track_id": "abcDEF_1", "event_type": "skipped", "listened_ms": 5000, "occurred_at": now.isoformat()},
+            {"id": "e" * 32, "track_id": "abcDEF_2", "event_type": "played", "listened_ms": 90000, "occurred_at": (now - timedelta(days=60)).isoformat()},
+        ]
+        result = self.client.post("/api/listening-events", json={"events": events})
+        self.assertEqual(len(result.json()["accepted"]), 3)
+        recent = self.client.get("/api/stats/activity?period=30d").json()
+        self.assertEqual(recent["totals"], {"sessions": 2, "listened_ms": 50000, "skips": 1, "plays": 1, "meaningful_plays": 1})
+        self.assertEqual(recent["top_tracks"]["listened_ms"][0]["video_id"], "abcDEF_1")
+        self.assertEqual(sum(row["listened_ms"] for row in recent["trend"]), 50000)
+        all_time = self.client.get("/api/stats/activity?period=all").json()
+        self.assertEqual(all_time["totals"]["listened_ms"], 140000)
+        self.assertEqual(all_time["top_tracks"]["listened_ms"][0]["video_id"], "abcDEF_2")
+        self.assertEqual(self.client.get("/api/stats/activity?period=12m").json()["totals"]["plays"], 2)
+        self.assertEqual(self.client.get("/api/stats/activity?period=invalid").status_code, 400)
+        self.assertEqual(self.client.get("/api/stats").json()["total_plays"], 150)
+
     def test_song_favorite_default_and_patch(self):
         lib = {
             "songs": {

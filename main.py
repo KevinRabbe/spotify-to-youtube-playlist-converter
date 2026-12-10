@@ -1954,6 +1954,42 @@ def api_song_played(request: Request, video_id: str):
     return JSONResponse({"ok": True})
 
 
+@app.get("/api/stats/activity")
+def api_stats_activity(request: Request, period: str = "30d"):
+    if period not in {"30d", "12m", "all"}:
+        raise HTTPException(status_code=400, detail="Choose 30d, 12m or all.")
+    user_id = _effective_user_id(request)
+    songs = CatalogService.songs(CatalogService.load_user_library(user_id))
+    activity = database.listening_activity(_database_path(), user_id, period)
+    tracks = []
+    artists: dict[str, dict] = {}
+    metrics = ("sessions", "listened_ms", "plays", "skips", "meaningful_plays")
+    for row in activity.pop("tracks"):
+        ids = [source for source in row["source_ids"] if isinstance(songs.get(source), dict)]
+        if not ids:
+            continue
+        track_id = ids[0]
+        song = songs[track_id]
+        artist = str(song.get("artist") or "").strip() or "Unknown artist"
+        title = str(song.get("title_override") or song.get("title") or track_id)
+        item = {"video_id": track_id, "title": title, "artist": artist,
+                "last_played_at": row["last_played_at"],
+                **{metric: row[metric] for metric in metrics}}
+        tracks.append(item)
+        aggregate = artists.setdefault(artist, {"artist": artist, **dict.fromkeys(metrics, 0)})
+        for metric in metrics:
+            aggregate[metric] += row[metric]
+    def rankings(rows):
+        return {metric: sorted((row for row in rows if row[metric] > 0),
+                               key=lambda row: (-row[metric], str(row.get("title") or row["artist"]).casefold()))[:10]
+                for metric in ("listened_ms", "meaningful_plays", "plays")}
+    activity["top_tracks"] = rankings(tracks)
+    activity["top_artists"] = rankings(list(artists.values()))
+    activity["recent"] = sorted((row for row in tracks if row["last_played_at"]),
+                                key=lambda row: row["last_played_at"], reverse=True)[:20]
+    return JSONResponse(activity)
+
+
 @app.get('/api/stats')
 def api_stats(request: Request):
     user_id = _effective_user_id(request)

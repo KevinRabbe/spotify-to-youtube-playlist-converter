@@ -100,6 +100,10 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     let writes=0;const listeningRequests=[];let uuidCounter=0;
     const fetch=async (url,options={})=>{
         if(failed)throw new TypeError("network disconnected");
+        if(url.startsWith("/api/stats/activity?period=")){
+            const period=url.split("=")[1],row={video_id:"track-0",title:"Synthetic track 0",artist:"Artist 0",listened_ms:3600000,plays:3,meaningful_plays:2,skips:1,last_played_at:"2026-12-10"};
+            return {ok:true,json:async()=>({period,anchor:"2026-12-10",start:period==="30d"?"2026-11-11":null,totals:{sessions:4,listened_ms:period==="all"?7200000:3600000,plays:3,meaningful_plays:2,skips:1},trend_unit:period==="30d"?"day":"month",trend:[{bucket:period==="30d"?"2026-12-10":"2026-12",listened_ms:3600000}],top_tracks:{listened_ms:[row],meaningful_plays:[row],plays:[row]},top_artists:{listened_ms:[row],meaningful_plays:[row],plays:[row]},recent:[row]})};
+        }
         if(url==="/api/listening-events"){const body=JSON.parse(options.body);listeningRequests.push(body);return {ok:true,json:async()=>({accepted:body.events.map(e=>e.id),rejected:[]})};}
         if(url.endsWith("/played"))throw Error("Legacy event endpoint must not be used by browser");
         if(url==="/api/library/query"){
@@ -123,7 +127,7 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     };
     const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
-    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")});
+    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox,loadStatsActivity,openStatsFocus,renderStats};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")});
     return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;},listeningRequests};
 }
 async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}
@@ -394,4 +398,39 @@ test("short plays become one skip, unplayed tracks create no event, and unload p
     a.app.setQueue("Test",["track-2"],0);
     a.app.finishListeningEvent(false);
     assert.equal(a.listeningRequests.length,1);
+});
+
+test("statistics buckets fill zero activity days and months across year boundary",()=>{
+    const days=ui.statBuckets("2026-01-03","day",[{bucket:"2026-01-03",listened_ms:3600000}]);
+    assert.equal(days.length,30);assert.equal(days[0].bucket,"2025-12-05");assert.equal(days[0].listened_ms,0);assert.equal(days[29].listened_ms,3600000);
+    const months=ui.statBuckets("2026-01-31","month",[]);
+    assert.equal(months[0].bucket,"2025-02");assert.equal(months[11].bucket,"2026-01");
+    assert.equal(ui.statDuration(3660000),"1 h 1 min");
+});
+test("statistics scope changes use recorded time, separate collection counters, and never play music",async()=>{
+    const a=createHarness(html,ui);await settle();a.app.setView("stats");await settle();
+    assert.equal(a.get("stat_listening_time").textContent,"1 h 0 min");
+    assert.equal(a.get("stat_legacy_plays").textContent,"100");
+    assert.equal(a.get("stat_total_plays").textContent,"3");
+    assert.match(a.get("stat_daily_listening").innerHTML,/2026-12-10: 1 h 0 min/);
+    a.get("stat_period").value="all";a.get("stat_period").emit("change");await settle();
+    assert.equal(a.get("stat_listening_time").textContent,"2 h 0 min");
+    assert.match(a.get("stat_trend_title").textContent,/last 12 months/);
+    assert.equal(a.get("audio").playCalls,0);
+});
+test("statistics drilldown opens exact artist or track filter without changing playback",async()=>{
+    const a=createHarness(html,ui);await settle();a.app.setView("stats");await settle();
+    a.app.state.queue=["track-1","track-2"];a.app.state.queueIndex=1;
+    a.app.openStatsFocus("artist","Artist 0");
+    assert.equal(a.app.state.visibleSongIds.length,15);
+    a.app.openStatsFocus("track","track-0");
+    assert.deepEqual(a.app.state.visibleSongIds,["track-0"]);
+    a.app.clearLibraryFilters();assert.equal(a.app.state.visibleSongIds.length,120);
+    assert.deepEqual(a.app.state.queue,["track-1","track-2"]);assert.equal(a.get("audio").playCalls,0);
+});
+test("failed statistics period change does not display previous period totals",async()=>{
+    const a=createHarness(html,ui);await settle();a.app.setView("stats");await settle();
+    a.setFailure(true);a.get("stat_period").value="12m";a.get("stat_period").emit("change");await settle();
+    assert.equal(a.get("stat_listening_time").textContent,"—");assert.match(a.get("stat_activity_status").textContent,/Could not load/);
+    a.setFailure(false);await a.app.loadStatsActivity();assert.equal(a.get("stat_listening_time").textContent,"1 h 0 min");
 });

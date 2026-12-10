@@ -163,56 +163,34 @@
 
             <!-- Stats view -->
             <section class="view" id="view_stats" hidden>
-                <div class="panel">
-                    <div class="panel-header">
-                        <div class="panel-title">Stats</div>
+                <section class="panel stat-activity">
+                    <div class="panel-header"><div><div class="panel-title">Listening activity</div><div id="stat_scope_label" class="stat-sub"></div></div><div class="panel-tools"><select class="select select-sm" id="stat_period" aria-label="Listening period"><option value="30d">Last 30 days</option><option value="12m">Last 12 months</option><option value="all">All time</option></select><button class="btn btn-secondary btn-sm" id="stat_refresh" type="button">Refresh</button></div></div>
+                    <div id="stat_activity_status" class="stat-status" role="status" aria-live="polite"></div>
+                    <div class="stats-grid activity-grid">
+                        <div class="stat-card"><div class="stat-label">Listening time</div><div class="stat-value" id="stat_listening_time">—</div></div>
+                        <div class="stat-card"><div class="stat-label">Recorded plays</div><div class="stat-value" id="stat_total_plays">—</div></div>
+                        <div class="stat-card"><div class="stat-label">Meaningful plays</div><div class="stat-value" id="stat_meaningful_plays">—</div></div>
+                        <div class="stat-card"><div class="stat-label">Skips</div><div class="stat-value" id="stat_skip_count">—</div></div>
                     </div>
-                    <div class="stats-grid">
-                        <div class="stat-card">
-                            <div class="stat-label">Total Songs</div>
-                            <div class="stat-value" id="stat_total_songs">0</div>
-                        </div>
-                        <div class="stat-card">
-                            <div class="stat-label">Track Starts</div>
-                            <div class="stat-value" id="stat_total_plays">0</div>
-                        </div>
-                        <div class="stat-card">
-                            <div class="stat-label">Total Length</div>
-                            <div class="stat-value" id="stat_total_length">0:00</div>
-                        </div>
-                        <div class="stat-card">
-                            <div class="stat-label">Favorite Songs</div>
-                            <div class="stat-value" id="stat_favorite_songs">0</div>
-                        </div>
-                        <div class="stat-card">
-                            <div class="stat-label">Listening Time</div>
-                            <div class="stat-value" id="stat_listening_time">0:00</div>
-                        </div>
-                        <div class="stat-card">
-                            <div class="stat-label">Meaningful Plays</div>
-                            <div class="stat-value" id="stat_meaningful_plays">0</div>
-                        </div>
-                        <div class="stat-card">
-                            <div class="stat-label">Skips</div>
-                            <div class="stat-value" id="stat_skip_count">0</div>
-                        </div>
-                    </div>
-
-                    <div class="stats-cols">
-                        <div class="stats-col">
-                            <div class="stats-title">Top Songs</div>
-                            <div class="stats-list" id="stat_top_songs"></div>
-                        </div>
-                        <div class="stats-col">
-                            <div class="stats-title">Top Artists</div>
-                            <div class="stats-list" id="stat_top_artists"></div>
-                        </div>
-                    </div>
-                    <div class="stats-title" style="margin-top: 1.2rem;">Listening trend · last 30 days</div>
-                    <div class="stats-list" id="stat_daily_listening"></div>
-                    <div class="stats-title" style="margin-top: 1.2rem;">Listening history · last 12 months</div>
-                    <div class="stats-list stats-monthly" id="stat_monthly_listening"></div>
+                    <details class="stat-explanation"><summary>How listening activity is measured</summary><p>Recorded plays are events classified as played, not every press of Play. A meaningful play requires the smaller of 30 seconds or half the track duration, with a minimum threshold of one second. Short abandoned listens count as skips. Paused time and seek jumps do not count as listening. Older imported play counters cannot establish actual listening time. Rankings include only currently accessible tracks. Periods use UTC dates and include the current partial day or month.</p></details>
+                </section>
+                <section class="panel"><div class="panel-header"><div><div class="panel-title" id="stat_trend_title">Listening trend</div><div class="stat-sub">Recorded listening time · hours · UTC</div></div></div>
+                    <div id="stat_daily_listening" class="stat-trend"></div>
+                    <div id="stat_monthly_listening" hidden></div>
+                </section>
+                <div class="stat-rankings">
+                    <div class="panel-header"><div class="panel-title">Your most played music</div><select class="select select-sm" id="stat_metric" aria-label="Rank by"><option value="listened_ms">Listening time</option><option value="meaningful_plays">Meaningful plays</option><option value="plays">Recorded plays</option></select></div>
+                    <div class="stats-cols"><section class="panel"><div class="stats-title">Top tracks</div><div class="stats-list" id="stat_top_songs"></div></section><section class="panel"><div class="stats-title">Top artists</div><div class="stats-list" id="stat_top_artists"></div></section></div>
                 </div>
+                <section class="panel"><div class="panel-header"><div class="panel-title">Recently played in this period</div></div><div id="stat_recent" class="stats-list"></div></section>
+                <section class="panel"><div class="panel-header"><div><div class="panel-title">Your library</div><div class="stat-sub">Current collection · not restricted to the selected period</div></div></div>
+                    <div class="stats-grid library-stat-grid">
+                        <div class="stat-card"><div class="stat-label">Tracks</div><div class="stat-value" id="stat_total_songs">—</div></div>
+                        <div class="stat-card"><div class="stat-label">Collection duration</div><div class="stat-value" id="stat_total_length">—</div></div>
+                        <div class="stat-card"><div class="stat-label">Favorites</div><div class="stat-value" id="stat_favorite_songs">—</div></div>
+                        <div class="stat-card"><div class="stat-label">All-time track counter</div><div class="stat-value" id="stat_legacy_plays">—</div><div class="stat-sub">Includes historical counters</div></div>
+                    </div>
+                </section>
             </section>
 
             <section class="view" id="view_account" hidden>
@@ -547,6 +525,7 @@
             importedTrackIds: [], importedFilterIds: null, importBusy: false,
             songs: [],
             stats: null,
+            statsActivity:null,statsPeriod:"30d",statsMetric:"listened_ms",statsRequest:0,statsPhase:"idle",statsFocus:null,
             selectedPlaylist: null, // { type, id }
             playlistRequest: 0, playlistPlayRequest: 0,
             currentPlaylistData: null,
@@ -1109,7 +1088,7 @@
         }
 
         function setView(view) {
-            if (view !== state.view) {state.homeRequest++;state.libraryRuleRequest++;state.playlistRequest++;state.playlistPlayRequest++;}
+            if (view !== state.view) {state.homeRequest++;state.libraryRuleRequest++;state.playlistRequest++;state.playlistPlayRequest++;state.statsRequest++;}
             state.view = view;
             $("#nav_home").classList.toggle("active", view === "home");
             $("#nav_library").classList.toggle("active", view === "library");
@@ -1146,8 +1125,8 @@
                 }
             } else if (view === "stats") {
                 setText($("#view_title"), "Statistics");
-                setText($("#view_status"), "All time");
                 renderStats();
+                loadStatsActivity();
             } else {
                 setText($("#view_title"), "Settings");
                 setText($("#view_status"), "Sessions and devices");
@@ -1262,7 +1241,7 @@
                 renderSongs();
             }
             if (state.view === "playlists") renderPlaylistsList();
-            if (state.view === "stats") renderStats();
+            if (state.view === "stats") {renderStats();loadStatsActivity();}
             if(state.view!=="library")updateCommandStatus();
             if (state.view === "home") setText($("#view_status"), `${state.songs.length} tracks in your library`);
             } catch (error) {
@@ -1281,7 +1260,7 @@
                     state.selectedSongs.clear();
                     state.currentPlaylistData = null;
                     state.selectedPlaylist = null;
-                    state.stats = null;
+                    state.stats = null;state.statsActivity=null;state.statsRequest++;state.statsFocus=null;state.statsPhase="idle";
                     previewController.stop(false);
                     state.builderSession++;state.builderSearchRequestId++;state.builderPlaylistId=null;state.builderData=null;state.builderBusy=false;
                     $("#playlist_builder").hidden=true;$("#playlist_builder_backdrop").hidden=true;closeSmartPlaylistEditor();
@@ -1299,52 +1278,65 @@
             }
         }
 
-        function renderStats() {
-            const s = state.stats;
-            if (!s) {
-                $("#stat_top_songs").innerHTML = `<div class="empty">No stats yet.</div>`;
-                $("#stat_top_artists").innerHTML = `<div class="empty">No stats yet.</div>`;
-                return;
+        async function loadStatsActivity(){
+            if(!state.catalogReady||state.view!=="stats")return false;
+            const request=++state.statsRequest,period=state.statsPeriod,user=state.library?.context?.user_id;
+            state.statsPhase="loading";renderStats();
+            try{
+                const result=await apiGet("/api/stats/activity?period="+encodeURIComponent(period));
+                if(request!==state.statsRequest||state.view!=="stats"||state.statsPeriod!==period||state.library?.context?.user_id!==user)return false;
+                if(result.period!==period)throw Error("Unexpected statistics period.");
+                state.statsActivity=result;state.statsPhase="ready";renderStats();return true;
+            }catch(error){
+                if(request===state.statsRequest&&state.view==="stats"){state.statsPhase="error";renderStats();}
+                return false;
             }
-            setText($("#stat_total_songs"), s.total_songs);
-            setText($("#stat_total_plays"), s.total_plays);
-            setText($("#stat_total_length"), fmtDuration(s.total_duration_seconds));
-            setText($("#stat_favorite_songs"), Number(s.favorite_songs) || 0);
-            setText($("#stat_listening_time"), fmtDuration((Number(s.total_listening_ms) || 0) / 1000));
-            setText($("#stat_meaningful_plays"), Number(s.meaningful_play_count) || 0);
-            setText($("#stat_skip_count"), Number(s.skip_count) || 0);
-            $("#stat_daily_listening").innerHTML = (s.daily_listening || []).map(day => `
-                <div class="stat-row"><div class="stat-main"><div class="stat-name">${escapeHtml(day.date)}</div><div class="stat-sub">${fmtDuration((Number(day.listened_ms) || 0) / 1000)}</div></div></div>
-            `).join("") || `<div class="empty">Listening trends appear after playback has been recorded.</div>`;
-            const months = s.monthly_listening || [];
-            const maxMonthlyMs = Math.max(1, ...months.map(row => Number(row.listened_ms) || 0));
-            $("#stat_monthly_listening").innerHTML = months.map(row => {
-                const monthDate = new Date(`${row.month}-01T00:00:00Z`);
-                const label = Number.isNaN(monthDate.getTime()) ? row.month : monthDate.toLocaleDateString(undefined, { month: "short", year: "numeric", timeZone: "UTC" });
-                const listenedMs = Math.max(0, Number(row.listened_ms) || 0);
-                const percent = Math.min(100, listenedMs / maxMonthlyMs * 100);
-                return `<div class="stat-row"><div class="stat-main"><div class="stat-month-heading"><span class="stat-name">${escapeHtml(label)}</span><span class="stat-sub">${fmtDuration(listenedMs / 1000)}</span></div><div class="stat-month-bar" role="img" aria-label="${escapeHtml(label)}: ${fmtDuration(listenedMs / 1000)} listened"><span style="width:${percent}%"></span></div></div></div>`;
-            }).join("") || `<div class="empty">Monthly listening history appears after playback has been recorded.</div>`;
-
-            $("#stat_top_songs").innerHTML = (s.top_songs || []).map((x, i) => `
-                <div class="stat-row">
-                    <div class="stat-rank">${i + 1}</div>
-                    <div class="stat-main">
-                        <div class="stat-name">${escapeHtml(x.title)}</div>
-                        <div class="stat-sub">${x.play_count} starts · ${Number(x.meaningful_plays) || 0} meaningful plays · ${fmtDuration((Number(x.listened_ms) || 0) / 1000)} listened</div>
-                    </div>
-                </div>
-            `).join("") || `<div class="empty">Play songs to build stats.</div>`;
-
-            $("#stat_top_artists").innerHTML = (s.top_artists || []).map((x, i) => `
-                <div class="stat-row">
-                    <div class="stat-rank">${i + 1}</div>
-                    <div class="stat-main">
-                        <div class="stat-name">${escapeHtml(x.artist)}</div>
-                        <div class="stat-sub">${x.play_count} starts · ${Number(x.meaningful_plays) || 0} meaningful plays · ${fmtDuration((Number(x.listened_ms) || 0) / 1000)} listened</div>
-                    </div>
-                </div>
-            `).join("") || `<div class="empty">Play songs to build stats.</div>`;
+        }
+        function openStatsFocus(kind,value){
+            if(!state.catalogReady)return;
+            const ids=kind==="track"?state.songs.filter(row=>row.video_id===value).map(row=>row.video_id):
+                state.songs.filter(row=>(String(row.artist||"").trim()||"Unknown artist")===value).map(row=>row.video_id);
+            clearLibraryRule();state.homeCollection=null;state.importedFilterIds=null;
+            $("#search").value="";$("#song_filter").value="all";state.filterMode="all";
+            state.selectedSongs.clear();state.lastClickedIndex=null;
+            state.statsFocus={label:kind==="track"?getSongTitle(value):value,ids};
+            setView("library");
+        }
+        function renderStats(){
+            const s=state.stats;
+            const current=state.statsActivity?.period===state.statsPeriod?state.statsActivity:null;
+            const periodLabel={"30d":"Last 30 days","12m":"Last 12 months",all:"All time"}[state.statsPeriod];
+            $("#stat_period").value=state.statsPeriod;$("#stat_metric").value=state.statsMetric;
+            setText($("#view_status"),periodLabel+" · recorded activity");
+            setText($("#stat_scope_label"),current?(current.start?current.start+" – "+current.anchor:"Through "+current.anchor):periodLabel);
+            setText($("#stat_activity_status"),state.statsPhase==="loading"?(current?"Refreshing recorded activity…":"Loading recorded activity…"):state.statsPhase==="error"?(current?"Refresh failed. Showing last loaded results.":"Could not load this period. Select Refresh to retry."):!current?"Activity has not been loaded.":!current.totals.sessions?"No recorded listening events in this period.":"");
+            const totals=current?.totals;
+            for(const [id,value] of [
+                ["stat_total_songs",s?.total_songs],["stat_total_length",s?fmtDuration(s.total_duration_seconds):null],
+                ["stat_favorite_songs",s?.favorite_songs],["stat_legacy_plays",s?.total_plays],
+                ["stat_listening_time",totals?MusicShell.statDuration(totals.listened_ms):null],
+                ["stat_total_plays",totals?.plays],["stat_meaningful_plays",totals?.meaningful_plays],["stat_skip_count",totals?.skips]
+            ])setText($("#"+id),value??"—");
+            const chart=$("#stat_daily_listening");
+            setText($("#stat_trend_title"),state.statsPeriod==="30d"?"Daily listening · last 30 days":"Monthly listening · last 12 months");
+            const trend=current?MusicShell.statBuckets(current.anchor,current.trend_unit,current.trend):[];
+            if(!trend.length){chart.innerHTML='<div class="empty">Listening trend unavailable.</div>';}
+            else{
+                const max=Math.max(3600000,...trend.map(row=>row.listened_ms));
+                const ceiling=Math.ceil(max/3600000)*3600000;
+                chart.innerHTML='<div class="stat-chart-scale"><span>'+MusicShell.statDuration(ceiling)+'</span><span>'+MusicShell.statDuration(ceiling/2)+'</span><span>0</span></div><div class="stat-chart-plot" style="--bucket-count:'+trend.length+'">'+trend.map((row,index)=>{
+                    const label=row.bucket+": "+MusicShell.statDuration(row.listened_ms);
+                    const tick=current.trend_unit==="month"?row.bucket.slice(5):index%5===0||index===trend.length-1?row.bucket.slice(5):"";
+                    return '<div class="stat-chart-column"><button type="button" class="stat-chart-bar" style="--bar-height:'+Math.min(100,row.listened_ms/ceiling*100)+'%" title="'+escapeHtml(label)+'" aria-label="'+escapeHtml(label)+'" data-stat-bucket="'+escapeHtml(label)+'"></button><span class="stat-chart-tick">'+escapeHtml(tick)+'</span></div>';
+                }).join("")+'</div><div class="stat-chart-detail" id="stat_chart_detail" aria-live="polite">Select a bar for its exact value.</div>';
+            }
+            const rank=(rows,artist=false)=>rows.map((row,i)=>{
+                const name=artist?row.artist:row.title,key=artist?row.artist:row.video_id;
+                return '<div class="stat-row"><span class="stat-rank">'+(i+1)+'</span><button type="button" class="stat-link" data-stat-kind="'+(artist?"artist":"track")+'" data-stat-value="'+escapeHtml(key)+'"><strong>'+escapeHtml(name)+'</strong><small>'+(!artist?escapeHtml(row.artist)+" · ":"")+MusicShell.statDuration(row.listened_ms)+' · '+row.plays+' plays · '+row.meaningful_plays+' meaningful</small></button>'+(!artist&&isPlayable(key)?'<button class="icon-btn icon-btn-xs" type="button" data-stat-play="'+escapeHtml(key)+'" aria-label="Play '+escapeHtml(name)+'">'+MusicShell.icon("play")+'</button>':"")+'</div>';
+            }).join("")||'<div class="empty">'+(current?"No matching recorded activity.":"Activity unavailable.")+'</div>';
+            $("#stat_top_songs").innerHTML=rank(current?.top_tracks?.[state.statsMetric]||[]);
+            $("#stat_top_artists").innerHTML=rank(current?.top_artists?.[state.statsMetric]||[],true);
+            $("#stat_recent").innerHTML=(current?.recent||[]).map(row=>'<div class="stat-row"><button type="button" class="stat-link" data-stat-kind="track" data-stat-value="'+escapeHtml(row.video_id)+'"><strong>'+escapeHtml(row.title)+'</strong><small>'+escapeHtml(row.artist)+' · '+escapeHtml(row.last_played_at.slice(0,10))+'</small></button>'+(isPlayable(row.video_id)?'<button class="icon-btn icon-btn-xs" type="button" data-stat-play="'+escapeHtml(row.video_id)+'" aria-label="Play '+escapeHtml(row.title)+'">'+MusicShell.icon("play")+'</button>':"")+'</div>').join("")||'<div class="empty">No recently played tracks in this period.</div>';
         }
 
         function homeLabel(id) { return HOME_SECTIONS.find(([key]) => key === id)?.[1] || "Collection"; }
@@ -1431,7 +1423,7 @@
             if(request !== state.homeRequest || state.view !== "home") return;
             const ids = rows.map(row=>row.video_id);
             if(action==="view") {
-                clearLibraryRule();state.importedFilterIds=null;
+                clearLibraryRule();state.importedFilterIds=null;state.statsFocus=null;
                 state.homeCollection = {id,ids};
                 $("#search").value=""; $("#song_filter").value="all"; state.filterMode="all";
                 state.lastClickedIndex=null; state.selectedSongs.clear();
@@ -2150,7 +2142,7 @@
             state.lastClickedIndex=null;
         }
         function clearLibraryFilters() {
-            clearLibraryRule();state.homeCollection=null;state.importedFilterIds=null;
+            clearLibraryRule();state.homeCollection=null;state.importedFilterIds=null;state.statsFocus=null;
             $("#search").value="";$("#song_filter").value="all";state.filterMode="all";
             state.lastClickedIndex=null;state.selectedSongs.clear();
             setView("library");
@@ -2205,7 +2197,9 @@
             if(state.importedFilterIds){
                 const imported=new Set(state.importedFilterIds);rows=rows.filter(row=>imported.has(row.video_id));
             }
+            if(state.statsFocus){const ids=new Set(state.statsFocus.ids);rows=rows.filter(row=>ids.has(row.video_id));}
             const chips=[];
+            if(state.statsFocus)chips.push(["stats",state.statsFocus.label]);
             if(search)chips.push(["search","Search: "+$("#search").value.trim()]);
             if(state.filterMode!=="all")chips.push(["quick",$("#song_filter").selectedOptions?.[0]?.textContent||state.filterMode]);
             if(state.libraryRule)chips.push(["advanced","Advanced rules"]);
@@ -2629,7 +2623,7 @@
         $$("[data-icon]").forEach(element => MusicShell.setIcon(element, element.dataset.icon));
         const shellLayout = MusicShell.createLayout(document, window, layout => { state.inspectorHidden = !layout.queueVisible; });
         $("#nav_favorites").addEventListener("click", () => {
-            state.homeCollection = null;clearLibraryRule();state.importedFilterIds=null;
+            state.homeCollection = null;clearLibraryRule();state.importedFilterIds=null;state.statsFocus=null;
             $("#search").value = ""; $("#song_filter").value = "favorites"; state.filterMode = "favorites"; state.lastClickedIndex = null;
             setView("library");
         });
@@ -2637,16 +2631,26 @@
         $("#cmd_search_wrap").addEventListener("submit", event => {
             event.preventDefault();
             if (state.view !== "library" || state.homeCollection) { $("#song_filter").value = "all"; state.filterMode = "all"; clearLibraryRule();state.importedFilterIds=null; }
-            state.homeCollection = null;
+            state.homeCollection = null;state.statsFocus=null;
             state.lastClickedIndex = null; setView("library");
         });
         $("#playlist_search").addEventListener("input", () => { if (state.currentPlaylistData) renderPlaylistTracks(state.currentPlaylistData); });
         $("#nav_home").addEventListener("click", () => setView("home"));
-        $("#nav_library").addEventListener("click", () => { state.homeCollection = null; setView("library"); });
+        $("#nav_library").addEventListener("click", () => { state.homeCollection = null;state.statsFocus=null; setView("library"); });
         $("#nav_playlists").addEventListener("click", () => setView("playlists"));
         $("#nav_stats").addEventListener("click", () => setView("stats"));
+        $("#stat_period").addEventListener("change",()=>{const period=$("#stat_period").value;if(!["30d","12m","all"].includes(period))return;state.statsPeriod=period;loadStatsActivity();});
+        $("#stat_metric").addEventListener("change",()=>{const metric=$("#stat_metric").value;if(!["listened_ms","meaningful_plays","plays"].includes(metric))return;state.statsMetric=metric;renderStats();});
+        $("#stat_refresh").addEventListener("click",()=>loadStatsActivity());
+        $("#view_stats").addEventListener("click",event=>{
+            const button=event.target.closest("button");if(!button)return;
+            const d=button.dataset;
+            if(d.statKind)return openStatsFocus(d.statKind,d.statValue);
+            if(d.statPlay&&isPlayable(d.statPlay))return setQueue("Statistics",[d.statPlay],0);
+            if(d.statBucket)setText($("#stat_chart_detail"),d.statBucket);
+        });
         $("#nav_account").addEventListener("click", () => setView("account"));
-        $("#home_open_library").addEventListener("click", () => { state.homeCollection=null; setView("library"); });
+        $("#home_open_library").addEventListener("click", () => { state.homeCollection=null;state.statsFocus=null; setView("library"); });
         $("#clear_home_collection").addEventListener("click",()=>{state.homeCollection=null;setView("library");});
         $("#home_configure").addEventListener("click", openHomePreferences);
         $("#home_preferences_close").addEventListener("click", closeHomePreferences);
@@ -2798,6 +2802,7 @@
             else if(kind==="quick"){$("#song_filter").value="all";state.filterMode="all";}
             else if(kind==="advanced")clearLibraryRule();
             else if(kind==="collection")state.homeCollection=null;
+            else if(kind==="stats")state.statsFocus=null;
             else if(kind==="import")state.importedFilterIds=null;
             else return;
             state.lastClickedIndex=null;setView("library");
@@ -3017,7 +3022,7 @@
             if (sectionId) openSmartPlaylistEditor({name:homeLabel(sectionId),rules:state.homeDraft.rules[sectionId]},sectionId);
         });
         $("#btn_build_playlist").addEventListener("click", () => openPlaylistBuilder().catch(err => toast(err.message || err)));
-        const listeningOutbox=MusicShell.createListeningOutbox({storage:localStorage,scope:()=>state.library?.context?.user_id||null,send:(user,events)=>apiSend("/api/listening-events","POST",{expected_user_id:user,events}),onStatus:label=>setText($("#listening_sync_status"),label),onAccepted:()=>{const user=state.library?.context?.user_id;apiGet("/api/stats").then(stats=>{if(state.library?.context?.user_id!==user)return;state.stats=stats;if(state.view==="home")renderHome();if(state.view==="stats")renderStats();}).catch(()=>{});}});
+        const listeningOutbox=MusicShell.createListeningOutbox({storage:localStorage,scope:()=>state.library?.context?.user_id||null,send:(user,events)=>apiSend("/api/listening-events","POST",{expected_user_id:user,events}),onStatus:label=>setText($("#listening_sync_status"),label),onAccepted:()=>{const user=state.library?.context?.user_id;apiGet("/api/stats").then(stats=>{if(state.library?.context?.user_id!==user)return;state.stats=stats;if(state.view==="home")renderHome();if(state.view==="stats"){renderStats();loadStatsActivity();}}).catch(()=>{});}});
         const previewController=MusicShell.createPreviewController($("#audio"),$("#builder_preview_audio"),{
             onState:id=>{ $("#builder_preview_status").hidden=!id;setText($("#builder_preview_label"),id?"Previewing "+getSongTitle(id):""); },
             onError:message=>toast(message),

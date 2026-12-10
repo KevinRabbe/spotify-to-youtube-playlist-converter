@@ -626,6 +626,58 @@ def listening_summary(path: str | os.PathLike[str], user_id: str) -> dict[str, A
     }
 
 
+def listening_activity(path: str | os.PathLike[str], user_id: str, period: str) -> dict[str, Any]:
+    """Account-owned recorded activity grouped by canonical track ID and UTC date."""
+    if period not in {"30d", "12m", "all"}:
+        raise ValueError("Invalid activity period")
+    initialize(path)
+    with connection(path) as conn:
+        anchor = str(conn.execute("SELECT date('now')").fetchone()[0])
+        month_start = str(conn.execute("SELECT date(?, 'start of month', '-11 months')", (anchor,)).fetchone()[0])
+        day_start = str(conn.execute("SELECT date(?, '-29 days')", (anchor,)).fetchone()[0])
+        start = {"30d": day_start, "12m": month_start, "all": None}[period]
+        where = "e.user_id=? AND date(e.occurred_at)<=?"
+        args = [user_id, anchor]
+        if start is not None:
+            where += " AND date(e.occurred_at)>=?"
+            args.append(start)
+        rows = conn.execute(
+            "SELECT e.track_id, COUNT(*) AS sessions, SUM(e.listened_ms) AS listened_ms, "
+            "SUM(CASE WHEN e.event_type='skipped' THEN 1 ELSE 0 END) AS skips, "
+            "SUM(CASE WHEN e.event_type='played' THEN 1 ELSE 0 END) AS plays, "
+            "SUM(CASE WHEN e.event_type='played' AND e.listened_ms >= "
+            "CASE WHEN t.duration_seconds>0 THEN MIN(30000,MAX(1000,t.duration_seconds*500)) ELSE 30000 END "
+            "THEN 1 ELSE 0 END) AS meaningful_plays, "
+            "MAX(CASE WHEN e.event_type='played' THEN e.occurred_at ELSE '' END) AS last_played_at "
+            "FROM listening_events e JOIN tracks t ON t.id=e.track_id WHERE " + where +
+            " GROUP BY e.track_id", args
+        ).fetchall()
+        sources = conn.execute(
+            "SELECT DISTINCT s.track_id,s.source_id FROM track_source_ids s "
+            "JOIN listening_events e ON e.track_id=s.track_id "
+            "WHERE s.source='legacy' AND e.user_id=? ORDER BY s.source_id", (user_id,)
+        ).fetchall()
+        aliases: dict[str, list[str]] = {}
+        for source in sources:
+            aliases.setdefault(str(source["track_id"]), []).append(str(source["source_id"]))
+        metrics = ("sessions", "listened_ms", "skips", "plays", "meaningful_plays")
+        totals = {metric: sum(int(row[metric] or 0) for row in rows) for metric in metrics}
+        tracks = [{**{metric: int(row[metric] or 0) for metric in metrics},
+                   "source_ids": aliases.get(str(row["track_id"]), []),
+                   "last_played_at": str(row["last_played_at"] or "")} for row in rows]
+        daily = period == "30d"
+        bucket = "date(e.occurred_at)" if daily else "strftime('%Y-%m',e.occurred_at)"
+        trend = conn.execute(
+            "SELECT " + bucket + " AS bucket,SUM(e.listened_ms) AS listened_ms "
+            "FROM listening_events e WHERE e.user_id=? AND date(e.occurred_at)>=? "
+            "AND date(e.occurred_at)<=? GROUP BY bucket ORDER BY bucket",
+            (user_id, day_start if daily else month_start, anchor)
+        ).fetchall()
+    return {"period": period, "anchor": anchor, "start": start, "totals": totals, "tracks": tracks,
+            "trend": [{"bucket": str(row["bucket"]), "listened_ms": int(row["listened_ms"] or 0)} for row in trend],
+            "trend_unit": "day" if daily else "month"}
+
+
 def track_skip_counts(path: str | os.PathLike[str], user_id: str) -> dict[str, int]:
     """Return skipped-event counts keyed by the legacy IDs exposed to clients."""
     initialize(path)
