@@ -136,6 +136,7 @@ Do not repeatedly interrupt the owner. Automate where feasible and collect remai
 
 Pending for the Pixel:
 
+- Background playlist sync shows a changing progress percentage, and a failed background sync displays its account-scoped retry warning on reconnect or when opening downloaded music offline.
 - Lock-screen media card and controls appear and respond on Android 17; global lock-screen notification visibility may need checking if diagnostics show it relevant.
 - Bluetooth transport controls and real audible behavior, if not already demonstrated.
 - Playback while the PC server is fully shut down, if automated testing cannot establish it.
