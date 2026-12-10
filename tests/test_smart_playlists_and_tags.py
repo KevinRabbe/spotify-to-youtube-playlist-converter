@@ -189,6 +189,12 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         monthly = {row["month"]: row["listened_ms"] for row in stats["monthly_listening"]}
         self.assertEqual(monthly[now[:7]], 49000)
         self.assertEqual(monthly[prior_month[:7]], 45000)
+        top_track = next(row for row in stats["top_songs"] if row["video_id"] == "track01")
+        self.assertEqual(top_track["meaningful_plays"], 2)
+        self.assertEqual(top_track["listened_ms"], 90000)
+        top_artist = next(row for row in stats["top_artists"] if row["artist"] == "Aster")
+        self.assertEqual(top_artist["meaningful_plays"], 2)
+        self.assertEqual(top_artist["listened_ms"], 90000)
         songs = self.client.get("/api/library").json()["songs"]
         self.assertEqual(songs["track01"]["skip_count"], 0)
         self.assertEqual(songs["track02"]["skip_count"], 1)
@@ -199,6 +205,7 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         guest_stats = guest.get("/api/stats").json()
         self.assertEqual(guest_stats["total_listening_ms"], 0)
         self.assertEqual(guest_stats["monthly_listening"], [])
+        self.assertTrue(all(row["listened_ms"] == 0 and row["meaningful_plays"] == 0 for row in guest_stats["top_songs"]))
 
     def test_home_preferences_persist_and_are_account_private(self):
         sections = ["favorites", "smart_playlists"]

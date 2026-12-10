@@ -1900,6 +1900,8 @@ def api_stats(request: Request):
 
     top_songs = []
     artist_counts = {}
+    artist_listening = {}
+    event_stats = database.track_listening_stats(_database_path(), user_id)
 
     for vid, data in songs.items():
         if not isinstance(data, dict):
@@ -1917,6 +1919,8 @@ def api_stats(request: Request):
             "video_id": str(vid),
             "title": title,
             "play_count": pc,
+            "listened_ms": event_stats.get(str(vid), {}).get("listened_ms", 0),
+            "meaningful_plays": event_stats.get(str(vid), {}).get("meaningful_plays", 0),
         })
 
         artist = str(data.get("artist") or "").strip()
@@ -1926,11 +1930,14 @@ def api_stats(request: Request):
             if " - " in title:
                 artist = title.split(" - ", 1)[0].strip() or "Unknown"
         artist_counts[artist] = artist_counts.get(artist, 0) + pc
+        artist_metrics = artist_listening.setdefault(artist, {"listened_ms": 0, "meaningful_plays": 0})
+        artist_metrics["listened_ms"] += event_stats.get(str(vid), {}).get("listened_ms", 0)
+        artist_metrics["meaningful_plays"] += event_stats.get(str(vid), {}).get("meaningful_plays", 0)
 
     top_songs.sort(key=lambda x: x["play_count"], reverse=True)
     top_songs = top_songs[:10]
 
-    top_artists = [{"artist": k, "play_count": v} for k, v in artist_counts.items()]
+    top_artists = [{"artist": k, "play_count": v, **artist_listening.get(k, {})} for k, v in artist_counts.items()]
     top_artists.sort(key=lambda x: (x["play_count"], x["artist"]), reverse=True)
     top_artists = top_artists[:10]
 

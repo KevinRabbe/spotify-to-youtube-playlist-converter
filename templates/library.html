@@ -1142,7 +1142,7 @@
                     <div class="stat-rank">${i + 1}</div>
                     <div class="stat-main">
                         <div class="stat-name">${escapeHtml(x.title)}</div>
-                        <div class="stat-sub">${x.play_count} starts</div>
+                        <div class="stat-sub">${x.play_count} starts · ${Number(x.meaningful_plays) || 0} meaningful plays · ${fmtDuration((Number(x.listened_ms) || 0) / 1000)} listened</div>
                     </div>
                 </div>
             `).join("") || `<div class="empty">Play songs to build stats.</div>`;
@@ -1152,7 +1152,7 @@
                     <div class="stat-rank">${i + 1}</div>
                     <div class="stat-main">
                         <div class="stat-name">${escapeHtml(x.artist)}</div>
-                <div class="stat-sub">${x.play_count} starts</div>
+                        <div class="stat-sub">${x.play_count} starts · ${Number(x.meaningful_plays) || 0} meaningful plays · ${fmtDuration((Number(x.listened_ms) || 0) / 1000)} listened</div>
                     </div>
                 </div>
             `).join("") || `<div class="empty">Play songs to build stats.</div>`;
