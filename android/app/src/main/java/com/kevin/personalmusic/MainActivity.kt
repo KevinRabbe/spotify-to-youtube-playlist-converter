@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var searchInput: EditText
     private lateinit var filters: LinearLayout
     private lateinit var librarySummary: TextView
+    private lateinit var libraryActions: LinearLayout
     private lateinit var appRoot: LinearLayout
     private lateinit var appPage: LinearLayout
     private lateinit var appStatus: TextView
@@ -70,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private var librarySortAscending = true
     private var selectedTag: String? = null
     private var selectedLibraryGroup: LibraryEntityGroup? = null
+    private val selectedTrackIds = linkedSetOf<String>()
     private var selectedPlaylistId: String? = null
     private var accountId = ""
     private var offlineMode = false
@@ -640,16 +642,10 @@ class MainActivity : ComponentActivity() {
         body.addView(searchInput, matchWrap())
         filters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 8.dp, 0, 8.dp) }
         body.addView(filters, matchWrap())
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(AndroidUi.action(this, "Play all") { playTracks(visibleTracks, null, "Library") }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        actions.addView(AndroidUi.action(this, "Shuffle") { showSmartShuffle() }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp }
-        })
-        actions.addView(AndroidUi.action(this, "Sort") { showLibrarySortOptions() }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp }
-        })
-        body.addView(actions)
+        libraryActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        body.addView(libraryActions)
         body.addView(songs, matchWrap())
+        showLibraryActions()
         showFilters()
         showTracks()
     }
@@ -916,16 +912,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun trackRow(track: Track, showDownload: Boolean = true, onPlay: () -> Unit): LinearLayout {
+        val selected = track.id in selectedTrackIds
+        val selectionMode = selectedTrackIds.isNotEmpty()
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(10.dp, 7.dp, 6.dp, 7.dp)
-            background = AndroidUi.rounded(if (controller?.currentMediaItem?.mediaId == track.id) AndroidUi.CURRENT else AndroidUi.CONTENT, 10.dp.toFloat())
+            background = AndroidUi.rounded(if (selected) AndroidUi.ACTIVE else if (controller?.currentMediaItem?.mediaId == track.id) AndroidUi.CURRENT else AndroidUi.CONTENT, 10.dp.toFloat())
         }
-        val titleBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true; isFocusable = true; contentDescription = "Play ${track.title} by ${track.artist}"; setOnClickListener { onPlay() } }
+        val titleBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; isClickable = true; isFocusable = true
+            contentDescription = if (selectionMode) "Select ${track.title} by ${track.artist}" else "Play ${track.title} by ${track.artist}"
+            setOnClickListener { if (selectedTrackIds.isNotEmpty()) toggleTrackSelection(track.id) else onPlay() }
+            setOnLongClickListener { toggleTrackSelection(track.id); true }
+        }
         titleBlock.addView(AndroidUi.label(this, track.title.ifBlank { "Untitled track" }, 14f, bold = true))
         titleBlock.addView(AndroidUi.label(this, track.artist.ifBlank { "Unknown artist" }, 12f, AndroidUi.SECONDARY_TEXT))
         row.addView(titleBlock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (selectionMode) {
+            row.addView(CheckBox(this).apply {
+                isChecked = selected
+                buttonTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+                contentDescription = if (selected) "Deselect ${track.title}" else "Select ${track.title}"
+                setOnCheckedChangeListener { _, _ -> toggleTrackSelection(track.id) }
+            })
+        } else {
         row.addView(AndroidUi.label(this, AndroidUi.duration(track.durationSeconds), 11f, AndroidUi.SECONDARY_TEXT).apply { setPadding(4.dp, 0, 7.dp, 0) })
         row.addView(AndroidUi.action(this, "Play", primary = true, onClick = onPlay).apply { minHeight = 38.dp; setPadding(10.dp, 4.dp, 10.dp, 4.dp) })
         row.addView(AndroidUi.action(this, "More") { showTrackActions(track, onPlay) }.apply {
@@ -935,6 +946,7 @@ class MainActivity : ComponentActivity() {
         if (showDownload) row.addView(AndroidUi.action(this, if (offlineStore.isManuallyDownloaded(accountId, track.id)) "Saved" else "Download") {
             downloadTrack(track)
         }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 6.dp }; minHeight = 38.dp; setPadding(9.dp, 4.dp, 9.dp, 4.dp) })
+        }
         row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 5.dp }
         return row
     }
@@ -964,18 +976,22 @@ class MainActivity : ComponentActivity() {
         }.setNegativeButton("Close", null).show()
     }
 
-    private fun enqueueTrack(track: Track, playNext: Boolean) {
+    private fun enqueueTrack(track: Track, playNext: Boolean) = enqueueTracks(listOf(track), playNext)
+
+    private fun enqueueTracks(tracksToAdd: List<Track>, playNext: Boolean) {
+        val playable = tracksToAdd.filter { !offlineMode || it.id in verifiedOfflineTrackIds }
+        if (playable.isEmpty()) { status.text = "No playable selected tracks are available."; return }
         val player = controller ?: run { status.text = "The playback service is still connecting."; return }
-        val item = PlaybackService.mediaItems(api, offlineStore, accountId, listOf(track)).single()
+        val items = PlaybackService.mediaItems(api, offlineStore, accountId, playable)
         if (player.mediaItemCount == 0) {
-            player.setMediaItem(item)
+            player.setMediaItems(items)
             player.prepare()
             if (playNext) player.play()
         } else {
             val index = PlaybackQueuePolicy.insertionIndex(player.mediaItemCount, player.currentMediaItemIndex, playNext)
-            player.addMediaItem(index, item)
+            player.addMediaItems(index, items)
         }
-        status.text = if (playNext) "${track.title} will play next." else "Added ${track.title} to the queue."
+        status.text = if (playNext) "${playable.size} selected track(s) will play next." else "Added ${playable.size} selected track(s) to the queue."
     }
 
     private fun showTrackDetails(track: Track) {
@@ -992,6 +1008,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showPlaylistPicker(track: Track) {
+        showPlaylistPicker(listOf(track))
+    }
+
+    private fun showPlaylistPicker(selectedTracks: List<Track>) {
         val manual = playlists.filter { it.kind == "manual" }
         if (manual.isEmpty()) {
             status.text = "There are no manual playlists yet. Create one in the browser playlist builder."
@@ -1001,11 +1021,11 @@ class MainActivity : ComponentActivity() {
             val playlist = manual[index]
             lifecycleScope.launch {
                 try {
-                    withContext(Dispatchers.IO) { api.addTrackToPlaylist(playlist.id, track.id) }
+                    withContext(Dispatchers.IO) { api.addTracksToPlaylist(playlist.id, selectedTracks.map { it.id }) }
                     playlists = playlists.map { current ->
-                        if (current.id == playlist.id) current.copy(trackIds = (current.trackIds + track.id).distinct()) else current
+                        if (current.id == playlist.id) current.copy(trackIds = (current.trackIds + selectedTracks.map { it.id }).distinct()) else current
                     }
-                    status.text = "Added ${track.title} to ${playlist.name}."
+                    status.text = "Added ${selectedTracks.size} track(s) to ${playlist.name}."
                     if (activeDestination == "playlists" || activeDestination == "home") renderDestination(activeDestination)
                 } catch (error: Exception) { status.text = error.message ?: "Could not update the playlist." }
             }
@@ -1234,6 +1254,7 @@ class MainActivity : ComponentActivity() {
             controller?.release()
             controller = null
             tracks = emptyList()
+            selectedTrackIds.clear()
             accountId = ""
             playlists = emptyList()
             offlineMode = false
@@ -1267,9 +1288,11 @@ class MainActivity : ComponentActivity() {
     private fun showTracks() {
         songs.removeAllViews()
         visibleTracks = visibleLibraryTracks()
+        showLibraryActions()
         if (::librarySummary.isInitialized) {
             val seconds = visibleTracks.sumOf { it.durationSeconds }
-            librarySummary.text = "${visibleTracks.size} tracks · ${formatDuration(seconds)} · sorted by $librarySortField ${if (librarySortAscending) "↑" else "↓"}"
+            val selectedText = if (selectedTrackIds.isEmpty()) "" else " · ${selectedTrackIds.size} selected (${TrackSelectionPolicy.visibleCount(selectedTrackIds, visibleTracks.map { it.id })} visible)"
+            librarySummary.text = "${visibleTracks.size} tracks · ${formatDuration(seconds)} · sorted by $librarySortField ${if (librarySortAscending) "↑" else "↓"}$selectedText"
         }
         if (visibleTracks.isEmpty()) {
             songs.addView(emptyState(if (tracks.isEmpty()) "Your library is empty" else "No tracks match these filters", if (tracks.isEmpty()) "Connect to the server and import music from the browser." else "Clear a filter or search for a different title or artist."))
@@ -1296,6 +1319,109 @@ class MainActivity : ComponentActivity() {
             }
             else -> visibleTracks.forEach { track -> songs.addView(trackRow(track, showDownload = !offlineMode) { playTracks(visibleTracks, track.id, "Library") }) }
         }
+    }
+
+    private fun showLibraryActions() {
+        if (!::libraryActions.isInitialized) return
+        libraryActions.removeAllViews()
+        if (selectedTrackIds.isEmpty()) {
+            libraryActions.addView(AndroidUi.action(this, "Play all") { playTracks(visibleTracks, null, "Library") }, weightedAction())
+            libraryActions.addView(AndroidUi.action(this, "Shuffle") { showSmartShuffle() }.apply { layoutParams = weightedAction(5.dp) })
+            libraryActions.addView(AndroidUi.action(this, "Sort") { showLibrarySortOptions() }.apply { layoutParams = weightedAction(5.dp) })
+            libraryActions.addView(AndroidUi.action(this, "Select") { selectVisibleTracks() }.apply { layoutParams = weightedAction(5.dp) })
+            return
+        }
+        val selected = AndroidUi.label(this, "${selectedTrackIds.size} selected", 12f, AndroidUi.ACCENT, bold = true).apply { gravity = Gravity.CENTER; contentDescription = "${selectedTrackIds.size} tracks selected" }
+        libraryActions.addView(selected, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        libraryActions.addView(AndroidUi.action(this, "Select visible") { selectVisibleTracks() }.apply { layoutParams = weightedAction(5.dp) })
+        libraryActions.addView(AndroidUi.action(this, "Actions") { showSelectedActions() }.apply { layoutParams = weightedAction(5.dp) })
+        libraryActions.addView(AndroidUi.action(this, "Done") { clearTrackSelection() }.apply { layoutParams = weightedAction(5.dp) })
+    }
+
+    private fun weightedAction(leftMargin: Int = 0) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (leftMargin > 0) this.leftMargin = leftMargin }
+
+    private fun selectVisibleTracks() {
+        val updated = TrackSelectionPolicy.selectVisible(selectedTrackIds, visibleTracks.map { it.id })
+        selectedTrackIds.clear()
+        selectedTrackIds.addAll(updated)
+        showTracks()
+    }
+
+    private fun toggleTrackSelection(id: String) {
+        val updated = TrackSelectionPolicy.toggle(selectedTrackIds, id)
+        selectedTrackIds.clear()
+        selectedTrackIds.addAll(updated)
+        showTracks()
+    }
+
+    private fun clearTrackSelection() {
+        selectedTrackIds.clear()
+        showTracks()
+    }
+
+    private fun showSelectedActions() {
+        val selected = tracks.filter { it.id in selectedTrackIds }
+        if (selected.isEmpty()) { clearTrackSelection(); return }
+        val actions = mutableListOf("Play selected", "Play next", "Add to queue")
+        if (!offlineMode) actions.addAll(listOf("Add to playlist", "Add to favorites", "Replace personal tags"))
+        AlertDialog.Builder(this).setTitle("${selected.size} selected tracks").setItems(actions.toTypedArray()) { _, index ->
+            when (actions[index]) {
+                "Play selected" -> playTracks(selected, null, "Selected tracks")
+                "Play next" -> enqueueTracks(selected, playNext = true)
+                "Add to queue" -> enqueueTracks(selected, playNext = false)
+                "Add to playlist" -> showPlaylistPicker(selected)
+                "Add to favorites" -> favoriteSelected(selected)
+                "Replace personal tags" -> editSelectedTags(selected)
+            }
+        }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun favoriteSelected(selected: List<Track>) {
+        if (offlineMode) return
+        val updatedIds = mutableListOf<String>()
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    selected.filterNot { it.favorite }.forEach { track -> api.setFavorite(track.id, true); updatedIds.add(track.id) }
+                }
+                if (updatedIds.isNotEmpty()) replaceTracks(updatedIds) { it.copy(favorite = true) }
+                invalidateAccountDerivedData()
+                status.text = "Added ${updatedIds.size} tracks to favorites."
+            } catch (error: Exception) {
+                if (updatedIds.isNotEmpty()) {
+                    replaceTracks(updatedIds) { it.copy(favorite = true) }
+                    invalidateAccountDerivedData()
+                }
+                status.text = "Updated ${updatedIds.size} of ${selected.size} favorites. ${error.message.orEmpty()}"
+            }
+        }
+    }
+
+    private fun editSelectedTags(selected: List<Track>) {
+        if (offlineMode) return
+        val input = EditText(this).apply { hint = "One tag per line"; minLines = 3; maxLines = 8; setTextColor(AndroidUi.PRIMARY_TEXT); setHintTextColor(AndroidUi.SECONDARY_TEXT) }
+        AlertDialog.Builder(this).setTitle("Replace tags on ${selected.size} tracks").setMessage("This replaces personal tags for each selected track.")
+            .setView(input).setPositiveButton("Save") { _, _ ->
+                val tags = input.text.toString().lineSequence().map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }.toList()
+                lifecycleScope.launch {
+                    try {
+                        val changed = withContext(Dispatchers.IO) { api.replaceTrackTags(selected.map { it.id }, tags) }
+                        replaceTracks(changed) { it.copy(tags = tags) }
+                        invalidateAccountDerivedData()
+                        status.text = "Saved tags on ${changed.size} tracks."
+                    } catch (error: Exception) { status.text = error.message ?: "Could not save tags." }
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun replaceTracks(ids: Set<String>, update: (Track) -> Track) = replaceTracks(ids.toList(), update)
+
+    private fun replaceTracks(ids: List<String>, update: (Track) -> Track) {
+        val idSet = ids.toSet()
+        tracks = tracks.map { if (it.id in idSet) update(it) else it }
+        selectedLibraryGroup = selectedLibraryGroup?.let { group -> group.copy(tracks = group.tracks.map { if (it.id in idSet) update(it) else it }) }
+        homeCollectionTracks = homeCollectionTracks.map { if (it.id in idSet) update(it) else it }
+        if (appShellVisible && activeDestination == "library") showTracks()
     }
 
     private fun addLibraryGroup(group: LibraryEntityGroup) {
@@ -1371,6 +1497,7 @@ class MainActivity : ComponentActivity() {
         selectedPlaylistId = null
         selectedLibraryGroup = null
         selectedTag = null
+        selectedTrackIds.clear()
         verifiedOfflineTrackIds.clear()
         offlineAvailabilityReady = false
         offlineAvailabilityLoading = false

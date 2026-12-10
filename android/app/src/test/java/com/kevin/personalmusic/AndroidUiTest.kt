@@ -60,4 +60,14 @@ class AndroidUiTest {
         assertEquals(5, PlaybackQueuePolicy.insertionIndex(5, 2, false))
         assertEquals(0, PlaybackQueuePolicy.insertionIndex(-2, -1, false))
     }
+
+    @Test
+    fun selectionSurvivesFiltersAndSelectVisibleAddsWithoutDuplicates() {
+        val selected = TrackSelectionPolicy.toggle(emptySet(), "a")
+        val afterFilter = TrackSelectionPolicy.selectVisible(selected, listOf("a", "b"))
+        assertEquals(setOf("a", "b"), afterFilter)
+        assertEquals(1, TrackSelectionPolicy.visibleCount(afterFilter, listOf("b", "c")))
+        assertEquals(setOf("b"), TrackSelectionPolicy.toggle(afterFilter, "a"))
+        assertEquals(emptySet<String>(), TrackSelectionPolicy.clear())
+    }
 }

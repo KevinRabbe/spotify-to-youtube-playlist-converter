@@ -226,13 +226,22 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Android build and JVM suite | Pass | `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 40 tests, 0 failures, 0 errors, 0 skipped. |
 | UI automation | Pending | No emulator AVD/system image is installed. No physical phone was targeted. |
 
+## 2026-12-10 — Android Library multi-select
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Selection behavior | Pass | JVM tests cover toggle, additive Select visible, retaining hidden selections, and visible-count reporting. Long-press and row-checkbox rendering compile; selection suppresses accidental play actions while active. |
+| Bulk server operations | Backend pass; Android end-to-end pending | Existing server tests cover bulk tag replacement and local playlist membership; favorite updates are individually authorized. Android applies local updates only after successful responses. |
+| Android build and JVM suite | Pass | `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 43 tests, 0 failures, 0 errors, 0 skipped. |
+| Emulator / phone UI | Pending | No emulator AVD/system image is installed. No physical phone was targeted. |
+
 ## 2026-12-10 — Android Library browse modes
 
 | Area | Result | Evidence |
 | --- | --- | --- |
 | Library filter/group logic | Pass | JVM tests cover case-insensitive search across title/metadata, favorites and offline filters, title ordering, artist grouping, normalized tag grouping and group membership. |
 | Native Library build | Pass | `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 41 tests, 0 failures, 0 errors, 0 skipped. |
-| Emulator / phone UI | Pending | No emulator image/AVD is installed; the Pixel was not accessed or updated. Multi-select, advanced filters and playlist-builder workflows are not implemented yet. |
+| Emulator / phone UI | Pending | No emulator image/AVD is installed; the Pixel was not accessed or updated. Advanced filters and playlist-builder workflows are not implemented yet. |
 
 ## 2026-12-10 — Android contextual track actions
 

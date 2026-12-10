@@ -268,11 +268,27 @@ class ServerApi(context: Context) {
         }
     }
 
-    fun addTrackToPlaylist(playlistId: String, trackId: String) {
-        val body = JSONObject().put("video_ids", JSONArray().put(trackId)).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+    fun replaceTrackTags(trackIds: List<String>, tags: List<String>): Set<String> {
+        val body = JSONObject()
+            .put("video_ids", JSONArray(trackIds))
+            .put("tags", JSONArray(tags))
+            .put("mode", "replace")
+            .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/songs/tags/bulk")).put(body).build()).execute()
+        response.use {
+            if (!it.isSuccessful) throw IOException("Could not save tags (${it.code}).")
+            val saved = JSONObject(it.body?.string().orEmpty()).optJSONArray("video_ids") ?: JSONArray()
+            return buildSet { repeat(saved.length()) { index -> add(saved.optString(index)) } }
+        }
+    }
+
+    fun addTracksToPlaylist(playlistId: String, trackIds: List<String>) {
+        val body = JSONObject().put("video_ids", JSONArray(trackIds)).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val response = client.newCall(Request.Builder().url(url("api/local-playlists/${Uri.encode(playlistId)}/tracks")).post(body).build()).execute()
         response.use { if (!it.isSuccessful) throw IOException("Could not add the track to the playlist (${it.code}).") }
     }
+
+    fun addTrackToPlaylist(playlistId: String, trackId: String) = addTracksToPlaylist(playlistId, listOf(trackId))
 
     fun audioUrl(trackId: String): String = url("library/song/${Uri.encode(trackId)}")
 
