@@ -1,6 +1,11 @@
 package com.kevin.personalmusic
 
 import android.util.Base64
+import android.content.ComponentName
+import android.os.SystemClock
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import okhttp3.tls.HandshakeCertificates
@@ -18,6 +23,11 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.util.UUID
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
+import java.security.SecureRandom
 
 /** End-to-end Android -> emulator host bridge -> isolated FastAPI server coverage. */
 @RunWith(AndroidJUnit4::class)
@@ -82,6 +92,11 @@ class FastApiBackendIntegrationTest {
         offlineStore = store
         store.setWifiOnly(false)
         store.saveSnapshot(accountId, playlistSnapshot)
+
+        val remoteFileBeforeDownload = store.localFile(accountId, track.id, track.contentSha256, track.byteSize)
+        assertEquals("The initial integration stream must use the server before offline sync", null, remoteFileBeforeDownload)
+        playAuthorizedRemoteTrackThroughMediaSession(client, store, accountId, track, certificate)
+
         store.setPlaylistSync(accountId, playlist, true)
         val report = store.syncSelectedPlaylists(client, accountId, playlistSnapshot)
         assertEquals(1, report.downloaded)
@@ -120,5 +135,57 @@ class FastApiBackendIntegrationTest {
         val unauthorizedAfterLogout = runCatching { client.loadLibrary() }.exceptionOrNull()
         assertTrue("Server must reject library access after logout", unauthorizedAfterLogout is IOException)
         assertFalse("Logout should clear the device's saved account", client.savedAccountId().isNotBlank())
+    }
+
+    private fun playAuthorizedRemoteTrackThroughMediaSession(
+        client: ServerApi,
+        store: OfflineStore,
+        accountId: String,
+        track: Track,
+        certificate: java.security.cert.X509Certificate,
+    ) {
+        val onlyTrustedCertificate = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) = Unit
+            override fun checkServerTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {
+                check(chain.any { it == certificate }) { "Media3 received a certificate other than the isolated FastAPI test certificate." }
+            }
+            override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = arrayOf(certificate)
+        }
+        val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(onlyTrustedCertificate), SecureRandom()) }
+        val previousSocketFactory = HttpsURLConnection.getDefaultSSLSocketFactory()
+        HttpsURLConnection.setDefaultSSLSocketFactory(ssl.socketFactory)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        var controller: MediaController? = null
+        try {
+            controller = future.get(15, TimeUnit.SECONDS)
+            val item = PlaybackService.mediaItems(client, store, accountId, listOf(track)).single()
+            assertTrue("The test must exercise an HTTPS server stream", item.localConfiguration?.uri?.scheme == "https")
+            instrumentation.runOnMainSync {
+                controller!!.setMediaItem(item)
+                controller!!.prepare()
+                controller!!.play()
+            }
+
+            val deadline = SystemClock.elapsedRealtime() + 15_000
+            var readyAndPlaying = false
+            while (SystemClock.elapsedRealtime() < deadline && !readyAndPlaying) {
+                instrumentation.runOnMainSync {
+                    readyAndPlaying = controller?.playbackState == Player.STATE_READY && controller?.isPlaying == true &&
+                        controller?.currentMediaItem?.mediaId == track.id
+                }
+                if (!readyAndPlaying) SystemClock.sleep(50)
+            }
+            assertTrue("Media3 must stream the authenticated FastAPI audio URI through the production MediaSession", readyAndPlaying)
+        } finally {
+            controller?.let { player ->
+                instrumentation.runOnMainSync {
+                    runCatching { player.pause(); player.clearMediaItems() }
+                    MediaController.releaseFuture(future)
+                }
+            }
+            HttpsURLConnection.setDefaultSSLSocketFactory(previousSocketFactory)
+        }
     }
 }
