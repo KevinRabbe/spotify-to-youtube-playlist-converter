@@ -6,7 +6,8 @@
 
 - Isolated baseline before the change: full Python suite passed 65 tests with one Windows symlink fixture skipped; `node --test tests/test_ui_shell.js` passed 35 DOM-stub tests.
 - After the change: full isolated Python suite passed 66 tests with the same Windows symlink fixture skipped; browser DOM-stub suite passed 36/36, including smart pinning, named conversion and updated-time order; Python `py_compile` and `git diff --check` passed. Offline Gradle `:app:assembleDebug :app:testDebugUnitTest --rerun-tasks` executed all 41 tasks successfully; JUnit XML reports 28 passed, 0 failures, 0 skipped.
-- This verifies migration and request/UI behavior with isolated synthetic fixtures. A rendered browser run and Pixel acceptance remain pending. The Pixel was not accessed or updated.
+- Added and ran `node tests/browser_smoke.cjs` using installed headless Chrome, Node's built-in WebSocket/CDP client, and a fresh isolated FastAPI data root. The test created a temporary account, imported 12 generated WAV fixtures, and verified Home renders 8 recent additions, Library renders 12 rows, manual/smart playlist overview and a pinned smart shortcut render, named conversion opens the builder with all 12 tracks, 1366×768 desktop and 390×844 mobile layouts have no horizontal overflow, and the browser reports no JavaScript exceptions. It closes the temporary browser/server and removes only its generated temp folder. This is rendered-browser smoke coverage, not human visual or audio quality review.
+- Pixel acceptance remains pending; the Pixel was not accessed or updated.
 
 ## Prior recorded M4–M9 verification — 2026-12-10
 
@@ -68,8 +69,12 @@ Backend from repository root (Windows):
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m py_compile main.py database.py config.py security.py
+node --test tests/test_ui_shell.js
+node tests/browser_smoke.cjs
 git diff --check
 ```
+
+`tests/browser_smoke.cjs` requires Node.js 22+, the repository `.venv` (or `PYTHON`), and Chrome/Edge (or `CHROME_PATH`). It uses temporary accounts, audio, browser profile and database; it never signs into the owner's normal browser profile.
 
 For new test runners, set isolated `DATA_ROOT`, `MEDIA_ROOT`, `BACKUP_ROOT` and `TEMP_ROOT` before importing the application. Inspect fixtures; never point them at live downloads. Extract the actual inline JavaScript from `templates/library.html` for syntax checking until it is modularized.
 

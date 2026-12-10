@@ -1,0 +1,240 @@
+"use strict";
+
+// Dependency-free rendered-browser smoke test. Requires the repository's Python
+// venv and an installed Chrome/Chromium binary; uses a temporary app data root.
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const net = require("node:net");
+
+const root = path.resolve(__dirname, "..");
+const python = process.env.PYTHON || path.join(root, ".venv", "Scripts", "python.exe");
+const chromeCandidates = [
+    process.env.CHROME_PATH,
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+];
+const chrome = chromeCandidates.find(candidate => candidate && fs.existsSync(candidate));
+
+function freePort() {
+    return new Promise((resolve, reject) => {
+        const server = net.createServer();
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", () => {
+            const port = server.address().port;
+            server.close(error => error ? reject(error) : resolve(port));
+        });
+    });
+}
+
+function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+
+async function waitFor(description, check, timeoutMs = 20000) {
+    const deadline = Date.now() + timeoutMs;
+    let lastError;
+    while (Date.now() < deadline) {
+        try {
+            const result = await check();
+            if (result) return result;
+        } catch (error) { lastError = error; }
+        await sleep(100);
+    }
+    throw new Error(`Timed out waiting for ${description}${lastError ? `: ${lastError.message}` : ""}`);
+}
+
+async function stopProcess(child) {
+    if (!child || child.exitCode !== null) return;
+    const exited = new Promise(resolve => child.once("exit", resolve));
+    child.kill();
+    await Promise.race([exited, sleep(3000)]);
+}
+
+async function requireStatus(response, expected, description) {
+    if (response.status !== expected) throw new Error(`${description}: HTTP ${response.status}: ${await response.text()}`);
+}
+
+function wavFixture(seed) {
+    const samples = 4096;
+    const data = Buffer.alloc(samples * 2);
+    for (let index = 0; index < samples; index++) data.writeInt16LE(((index * 37 + seed * 101) % 12000) - 6000, index * 2);
+    const header = Buffer.alloc(44);
+    header.write("RIFF", 0); header.writeUInt32LE(36 + data.length, 4); header.write("WAVE", 8);
+    header.write("fmt ", 12); header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20);
+    header.writeUInt16LE(1, 22); header.writeUInt32LE(8000, 24); header.writeUInt32LE(16000, 28);
+    header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34); header.write("data", 36); header.writeUInt32LE(data.length, 40);
+    return Buffer.concat([header, data]);
+}
+
+class DevTools {
+    constructor(url) {
+        this.socket = new WebSocket(url);
+        this.sequence = 0;
+        this.pending = new Map();
+        this.exceptions = [];
+        this.loaded = [];
+        this.ready = new Promise((resolve, reject) => {
+            this.socket.addEventListener("open", resolve, { once: true });
+            this.socket.addEventListener("error", reject, { once: true });
+        });
+        this.socket.addEventListener("message", event => {
+            const message = JSON.parse(event.data);
+            if (message.id) {
+                const pending = this.pending.get(message.id);
+                if (!pending) return;
+                this.pending.delete(message.id);
+                if (message.error) pending.reject(new Error(message.error.message));
+                else pending.resolve(message.result || {});
+            } else if (message.method === "Runtime.exceptionThrown") {
+                this.exceptions.push(message.params.exceptionDetails.text || "JavaScript exception");
+            } else if (message.method === "Page.loadEventFired") this.loaded.push(Date.now());
+        });
+    }
+
+    async send(method, params = {}) {
+        await this.ready;
+        const id = ++this.sequence;
+        const response = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+        this.socket.send(JSON.stringify({ id, method, params }));
+        return response;
+    }
+
+    async evaluate(expression) {
+        const result = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+        if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+        return result.result?.value;
+    }
+
+    close() { try { this.socket.close(); } catch (_) {} }
+}
+
+async function main() {
+    if (!chrome) throw new Error("Chrome/Edge was not found. Set CHROME_PATH to its executable.");
+    if (!fs.existsSync(python)) throw new Error(`Python venv not found at ${python}. Set PYTHON to the project's Python executable.`);
+    if (typeof WebSocket !== "function") throw new Error("Use Node.js 22 or newer for its built-in WebSocket client.");
+
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "personal-music-browser-"));
+    const dataRoot = path.join(temp, "data");
+    const chromeProfile = path.join(temp, "chrome-profile");
+    const port = await freePort();
+    const base = `http://127.0.0.1:${port}`;
+    let server;
+    let browser;
+    let cdp;
+    try {
+        fs.mkdirSync(dataRoot, { recursive: true });
+        server = spawn(python, ["-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", String(port)], {
+            cwd: root,
+            stdio: "ignore",
+            env: { ...process.env, MODE: "local", APP_BIND_HOST: "127.0.0.1", DATA_ROOT: dataRoot,
+                MEDIA_ROOT: path.join(dataRoot, "songs"), BACKUP_ROOT: path.join(dataRoot, "backups"), TEMP_ROOT: path.join(dataRoot, "tmp") },
+        });
+        server.once("error", error => { throw error; });
+        await waitFor("isolated FastAPI health", async () => (await fetch(`${base}/api/health`)).ok);
+
+        const setup = await fetch(`${base}/auth/setup`, {
+            method: "POST", headers: { "content-type": "application/json", accept: "application/json" },
+            body: JSON.stringify({ username: "browser-test", password: "browser-test-password", confirm_password: "browser-test-password" }),
+        });
+        await requireStatus(setup, 200, "initial account setup");
+        const cookie = (setup.headers.getSetCookie?.() || []).find(value => value.startsWith("session="))?.split(";", 1)[0];
+        assert.ok(cookie, "setup should create an authenticated test session");
+
+        const form = new FormData();
+        for (let index = 0; index < 12; index++) {
+            form.append("files", new Blob([wavFixture(index)], { type: "audio/wav" }), `Browser Fixture ${String(index + 1).padStart(2, "0")}.wav`);
+        }
+        const imported = await fetch(`${base}/api/library/import`, { method: "POST", headers: { cookie, accept: "application/json" }, body: form });
+        await requireStatus(imported, 200, "synthetic audio import");
+        assert.equal(JSON.parse(await imported.text()).imported_count, 12);
+        const apiLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
+        const apiStats = await (await fetch(`${base}/api/stats`, { headers: { cookie } })).json();
+        assert.equal(Object.keys(apiLibrary.songs || {}).length, 12, "isolated server should expose the 12 imported tracks");
+        const manual = await fetch(`${base}/api/local-playlists`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ name: "Smoke manual" }) });
+        await requireStatus(manual, 200, "manual playlist setup");
+        const smart = await fetch(`${base}/api/smart-playlists`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ name: "Smoke smart", rules: { logic: "and", rules: [], limit: 500 } }) });
+        await requireStatus(smart, 201, "smart playlist setup");
+        const smartInfo = await smart.json();
+        const pin = await fetch(`${base}/api/smart-playlists/${encodeURIComponent(smartInfo.id)}`, { method: "PATCH", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ pinned: true }) });
+        await requireStatus(pin, 200, "smart playlist pin setup");
+
+        browser = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-extensions", "--no-first-run", "--no-default-browser-check",
+            "--remote-allow-origins=*", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "about:blank"], { stdio: "ignore" });
+        browser.once("error", error => { throw error; });
+        const activeFile = path.join(chromeProfile, "DevToolsActivePort");
+        const activePort = await waitFor("headless Chrome DevTools", () => {
+            if (browser.exitCode !== null) throw new Error(`Chrome exited with code ${browser.exitCode}`);
+            if (!fs.existsSync(activeFile)) return false;
+            return Number(fs.readFileSync(activeFile, "utf8").split(/\r?\n/)[0]) || false;
+        });
+        const newPage = await fetch(`http://127.0.0.1:${activePort}/json/new?about:blank`, { method: "PUT" });
+        await requireStatus(newPage, 200, "Chrome DevTools page creation");
+        const target = await newPage.json();
+        cdp = new DevTools(target.webSocketDebuggerUrl);
+        await cdp.ready;
+        await cdp.send("Page.enable");
+        await cdp.send("Runtime.enable");
+        await cdp.send("Network.enable");
+        const separator = cookie.indexOf("=");
+        const name = cookie.slice(0, separator);
+        const value = cookie.slice(separator + 1);
+        const cookieSet = await cdp.send("Network.setCookie", { name, value, url: base, httpOnly: true, sameSite: "Lax" });
+        assert.equal(cookieSet.success, true);
+        await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
+        await cdp.send("Page.navigate", { url: base });
+        await waitFor("authenticated Home render", async () => await cdp.evaluate("document.querySelector('#nav_home') && document.querySelector('#view_home') && !document.querySelector('#view_home').hidden"));
+        await waitFor("catalog and Home data load", async () => await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelectorAll('#home_added .home-song-row').length>0"));
+
+        const home = await cdp.evaluate(`(() => ({title:document.querySelector('#view_title')?.textContent.trim(), addedTracks:document.querySelectorAll('#home_added .home-song-row').length, width:document.body.scrollWidth, viewport:innerWidth}))()`);
+        assert.equal(home.title, "Home");
+        assert.ok(home.addedTracks > 0, "Home should render imported synthetic tracks");
+        assert.ok(home.width <= home.viewport + 1, `desktop page overflows horizontally: ${JSON.stringify(home)}`);
+
+        await cdp.evaluate("document.querySelector('#nav_library').click()");
+        await waitFor("Library navigation", async () => await cdp.evaluate("!document.querySelector('#view_library').hidden"));
+        const library = await cdp.evaluate(`(() => ({title:document.querySelector('#view_title')?.textContent.trim(), rows:document.querySelectorAll('#library_content tbody tr').length, overflow:document.body.scrollWidth-innerWidth}))()`);
+        assert.equal(library.title, "Library");
+        assert.equal(library.rows, 12, "Library table should render all imported tracks");
+        assert.ok(library.overflow <= 1, `Library page overflows horizontally: ${JSON.stringify(library)}`);
+
+        await cdp.evaluate("document.querySelector('#nav_playlists').click()");
+        await waitFor("playlist overview", async () => await cdp.evaluate("!document.querySelector('#view_playlists').hidden && document.querySelectorAll('#playlist_list .list-row').length >= 2"));
+        const playlistRows = await cdp.evaluate(`Array.from(document.querySelectorAll('#playlist_list .list-row')).map(row=>row.dataset.playlistId)`);
+        assert.ok(playlistRows.length >= 2, "manual and smart playlists should both render");
+        const shortcut = await cdp.evaluate(`document.querySelector('#pinned_shortcuts')?.innerText.includes('Smoke smart')`);
+        assert.equal(shortcut, true, "pinned smart playlist should appear in navigation shortcuts");
+
+        await cdp.evaluate(`document.querySelector('#playlist_list [data-playlist-id="${smartInfo.id}"] .list-item').click()`);
+        await waitFor("selected smart playlist", async () => await cdp.evaluate("document.querySelector('#playlist_title')?.textContent.trim()==='Smoke smart'"));
+        await cdp.evaluate("document.querySelector('#btn_convert_smart_playlist').click()");
+        await waitFor("manual-copy naming dialog", async () => await cdp.evaluate("!document.querySelector('#modal').hidden"));
+        await cdp.evaluate(`(() => {const field=document.querySelector('#modal_name');field.value='Browser named copy';document.querySelector('#modal_save').click()})()`);
+        await waitFor("named manual playlist builder", async () => await cdp.evaluate("!document.querySelector('#playlist_builder').hidden && document.querySelector('#playlist_title')?.textContent.trim()==='Browser named copy'"));
+        const builder = await cdp.evaluate("({title:document.querySelector('#playlist_title').textContent.trim(), tracks:document.querySelectorAll('#builder_current .builder-current-row').length})");
+        assert.equal(builder.title, "Browser named copy");
+        assert.equal(builder.tracks, 12);
+        await cdp.evaluate("document.querySelector('#playlist_builder_close').click()");
+
+        await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+        await sleep(250);
+        const mobile = await cdp.evaluate(`({width:document.body.scrollWidth,viewport:innerWidth,rail:document.querySelector('#navigation_rail')?.getBoundingClientRect().width,player:document.querySelector('#playback_bar')?.getBoundingClientRect().width})`);
+        assert.ok(mobile.width <= mobile.viewport + 1, `mobile page overflows horizontally: ${JSON.stringify(mobile)}`);
+        assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
+
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, library, playlistRows, builder, mobile, exceptions: cdp.exceptions.length }, null, 2));
+    } finally {
+        if (cdp) {
+            try { await cdp.send("Browser.close"); } catch (_) {}
+        }
+        if (cdp) cdp.close();
+        await stopProcess(browser);
+        await stopProcess(server);
+        const resolvedTemp = path.resolve(temp);
+        const tempPrefix = path.resolve(os.tmpdir()) + path.sep;
+        if (resolvedTemp.startsWith(tempPrefix)) fs.rmSync(resolvedTemp, { recursive: true, force: true });
+    }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });
