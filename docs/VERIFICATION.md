@@ -162,3 +162,13 @@ Run all application tests with isolated roots. Never point automated integration
 | Android build and JVM tests | Pass | `JAVA_HOME=F:\android_studio\jbr; .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline`; Gradle reported `BUILD SUCCESSFUL`. JUnit XML reports 28 tests, 0 failures, 0 skipped. The rebuilt APK is `android/app/build/outputs/apk/debug/app-debug.apk` (ignored). |
 | Android controller diagnostic | Implemented, device observation pending | MediaSession has a valid activity PendingIntent, the activity reconnects to the existing session on launch, and the service logs controller package plus play/pause, previous and next availability on connection. No queue-transition behavior was changed. |
 | Lock-screen/system UI | Pending physical acceptance | No emulator system image/AVD is installed. No ADB/instrumentation run or Pixel install was performed. Tomorrow's check should verify notification and lock-screen controls, tap-through, and inspect `PersonalMusicPlayback` controller-connection logs if controls remain missing. |
+
+## 2026-12-10 — Rendered manual playlist builder verification
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Rendered playlist builder workflow | Pass | On the current `ui/website-shell` source checkpoint (`0c0159a` plus the uncommitted smoke-test extension), `node tests/browser_smoke.cjs` used isolated temporary server data and headless Chrome to search two distinct same-title recordings, clear the filter, select/add two tracks, reorder them, remove one, and verify persisted server order/membership. Zero browser JavaScript exceptions and no desktop/mobile horizontal overflow. |
+| Browser test syntax | Pass | `node --check tests/browser_smoke.cjs`. |
+| Backend and browser regression | Pass | Isolated backend: `python -m unittest discover -s tests -q` — 68 tests, one Windows symlink fixture skipped. `node --test tests/test_ui_shell.js` — 37/37. |
+| Android build/JVM regression | Pass | `JAVA_HOME=F:\android_studio\jbr; .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline` — build successful; JUnit XML reports 30 tests, 0 failures, 0 skipped. APK remains ignored at `android/app/build/outputs/apk/debug/app-debug.apk`. |
+| Physical device and human visual review | Pending | No Pixel or normal browser profile was accessed. |

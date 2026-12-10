@@ -274,6 +274,42 @@ async function main() {
         assert.equal(builder.tracks, 13, "the builder should include the kept distinct same-name recording");
         await cdp.evaluate("document.querySelector('#playlist_builder_close').click()");
 
+        // Exercise the regular manual playlist builder against the live rendered
+        // page and isolated API, not only the smart-playlist conversion snapshot.
+        await cdp.evaluate(`(()=>{const row=[...document.querySelectorAll('#playlist_list .list-row')].find(item=>item.innerText.includes('Smoke manual'));row?.querySelector('.list-item')?.click()})()`);
+        await waitFor("empty manual playlist selection", async () => await cdp.evaluate("document.querySelector('#playlist_title')?.textContent.trim()==='Smoke manual' && document.querySelector('#btn_build_playlist')"));
+        const manualPlaylistId = await cdp.evaluate("[...document.querySelectorAll('#playlist_list .list-row')].find(item=>item.innerText.includes('Smoke manual'))?.dataset.playlistId");
+        assert.ok(manualPlaylistId, "the manual playlist should have a stable ID in the overview");
+        await cdp.evaluate("document.querySelector('#btn_build_playlist').click()");
+        await waitFor("manual playlist builder load", async () => await cdp.evaluate("!document.querySelector('#playlist_builder').hidden && document.querySelectorAll('#builder_available .builder-track-row').length===13"));
+        await cdp.evaluate("(()=>{const search=document.querySelector('#builder_search');search.value='Browser Fixture 01';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        try {
+            await waitFor("builder search result", async () => await cdp.evaluate("document.querySelectorAll('#builder_available .builder-track-row').length===2"));
+        } catch (error) {
+            const state = await cdp.evaluate("({title:document.querySelector('#playlist_builder_title').textContent,query:document.querySelector('#builder_search').value,status:document.querySelector('#builder_status').textContent,disabled:document.querySelector('#builder_add_selected').disabled,count:document.querySelectorAll('#builder_available .builder-track-row').length,current:document.querySelector('#builder_playlist_summary').textContent,items:[...document.querySelectorAll('#builder_available .builder-track-row')].slice(0,3).map(row=>row.innerText)})");
+            throw new Error(`${error.message}; builder state: ${JSON.stringify(state)}`);
+        }
+        const searchedBuilderRows = await cdp.evaluate("document.querySelectorAll('#builder_available .builder-track-row').length");
+        assert.equal(searchedBuilderRows, 2, "builder text search should return both distinct same-name synthetic recordings");
+        await cdp.evaluate("(()=>{const search=document.querySelector('#builder_search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        await waitFor("builder search reset", async () => await cdp.evaluate("document.querySelectorAll('#builder_available .builder-track-row').length===13"));
+        await cdp.evaluate("(()=>{let boxes=[...document.querySelectorAll('#builder_available input[data-builder-select]')];boxes[0].checked=true;boxes[0].dispatchEvent(new Event('change',{bubbles:true}));boxes=[...document.querySelectorAll('#builder_available input[data-builder-select]')];boxes[1].checked=true;boxes[1].dispatchEvent(new Event('change',{bubbles:true}))})()");
+        await cdp.evaluate("document.querySelector('#builder_add_selected').click()");
+        await waitFor("tracks added to manual playlist", async () => await cdp.evaluate("document.querySelectorAll('#builder_current .builder-current-row').length===2 && document.querySelector('#builder_status').textContent.includes('2 tracks added')"));
+        let manualBuilderState = await cdp.evaluate("({tracks:[...document.querySelectorAll('#builder_current .builder-current-row')].map(row=>row.querySelector('[data-builder-remove]').dataset.builderRemove),summary:document.querySelector('#builder_playlist_summary').textContent.trim()})");
+        assert.equal(manualBuilderState.tracks.length, 2);
+        const playlistBeforeReorder = manualBuilderState.tracks.slice();
+        await cdp.evaluate("document.querySelector('#builder_current .builder-current-row:nth-child(2) [data-builder-move=up]').click()");
+        await waitFor("manual playlist reorder", async () => await cdp.evaluate("document.querySelector('#builder_status').textContent.includes('Playlist order saved.')"));
+        manualBuilderState = await cdp.evaluate("[...document.querySelectorAll('#builder_current .builder-current-row')].map(row=>row.querySelector('[data-builder-remove]').dataset.builderRemove)");
+        assert.deepEqual(manualBuilderState, playlistBeforeReorder.slice().reverse(), "reorder control should persist the requested track order");
+        await cdp.evaluate("(()=>{const first=document.querySelector('#builder_current input[data-builder-right-select]');first.checked=true;first.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#builder_remove_selected').click()})()");
+        await waitFor("selected playlist track removal", async () => await cdp.evaluate("document.querySelectorAll('#builder_current .builder-current-row').length===1 && document.querySelector('#builder_status').textContent.includes('1 tracks removed')"));
+        const savedManualPlaylist = await (await fetch(`${base}/api/playlist/local/${encodeURIComponent(manualPlaylistId)}`, { headers: { cookie } })).json();
+        assert.equal(savedManualPlaylist.tracks.length, 1, "the UI removal should leave exactly one saved track in the server playlist");
+        assert.deepEqual(savedManualPlaylist.tracks.map(track => track.video_id), manualBuilderState.slice(1), "the server should retain the track that was not selected for removal");
+        await cdp.evaluate("document.querySelector('#playlist_builder_done').click()");
+
         await cdp.evaluate("document.querySelector('#nav_stats').click()");
         await waitFor("Statistics activity", async () => await cdp.evaluate("!document.querySelector('#view_stats').hidden && document.querySelector('#stat_total_plays').textContent.trim()==='1' && document.querySelector('#stat_chart_detail')"));
         const stats30d = await cdp.evaluate(`(() => ({title:document.querySelector('#view_title')?.textContent.trim(),period:document.querySelector('#stat_period').value,status:document.querySelector('#stat_activity_status').textContent.trim(),plays:document.querySelector('#stat_total_plays').textContent.trim(),tracks:document.querySelectorAll('#stat_top_songs .stat-row').length,bars:document.querySelectorAll('#stat_daily_listening .stat-chart-bar').length,overflow:document.body.scrollWidth-innerWidth}))()`);
@@ -342,7 +378,7 @@ async function main() {
         assert.ok(mobile.width <= mobile.viewport + 1, `mobile page overflows horizontally: ${JSON.stringify(mobile)}`);
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, library, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, builder, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, library, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}
