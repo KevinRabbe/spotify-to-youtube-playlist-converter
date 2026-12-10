@@ -563,6 +563,7 @@
             pendingTagVideoIds: [],
             inspectorHidden: false,
             catalogReady: false,
+            playbackSessionInitialized: false,
             connectionPhase: "loading",
             lastSuccessfulRefresh: null,
             visibleSongIds: [],
@@ -581,7 +582,10 @@
         function setText(el, txt) { if (el) el.textContent = txt == null ? "" : String(txt); }
 
         async function apiGet(url) {
-            const res = await fetch(url, { headers: { "Accept": "application/json" } });
+            let res;
+            try { res = await fetch(url, { headers: { "Accept": "application/json" } }); }
+            catch (error) { const failure = new Error("Could not reach the server."); failure.network = true; throw failure; }
+            if (res.redirected && /\/auth\/login(?:[?#]|$)/.test(res.url)) { const error = new Error("Sign in required."); error.status = 401; throw error; }
             if (!res.ok) { const error = new Error(await res.text()); error.status = res.status; throw error; }
             return await res.json();
         }
@@ -998,7 +1002,8 @@
             state.playbackDeviceId = deviceId;
             const result = await apiGet("/api/playback-sessions");
             const saved = (result.sessions || []).find(item => item.device_id === deviceId)?.state;
-            if (saved && Array.isArray(saved.queue)) {
+            const canRestore = !state.playbackDesired && !$("#audio").getAttribute("src");
+            if (canRestore && saved && Array.isArray(saved.queue)) {
                 state.queue = saved.queue.filter(id => typeof id === "string" && state.library?.songs?.[id]);
                 state.queueTitle = String(saved.queue_title || "");
                 state.queueIndex = state.queue.length ? Math.max(0, Math.min(Number(saved.queue_index) || 0, state.queue.length - 1)) : -1;
@@ -1010,7 +1015,7 @@
             state.queuePersistenceReady = true;
             renderQueue();
             const videoId = state.queue[state.queueIndex];
-            if (saved && videoId && state.library?.songs?.[videoId]) {
+            if (canRestore && saved && videoId && state.library?.songs?.[videoId]) {
                 const song = state.library.songs[videoId];
                 const title = song.title_override || song.title || videoId;
                 state.restorePositionSeconds = Math.max(0, Number(saved.position_ms) || 0) / 1000;
@@ -1024,6 +1029,7 @@
                 // Restoring a saved queue is not an explicit playback action.
                 state.playbackDesired = false;
             }
+            state.playbackSessionInitialized = true;
             syncPlayerIcons();
             schedulePlaybackSync();
         }
@@ -1059,7 +1065,7 @@
             $("#view_stats").hidden = view !== "stats";
             $("#view_account").hidden = view !== "account";
             $("#cmd_library_tools").hidden = view !== "library";
-            for (const button of $(".rail-nav .rail-item")) {
+            for (const button of $$(".rail-nav .rail-item")) {
                 if (button.classList.contains("active")) button.setAttribute("aria-current", "page");
                 else button.removeAttribute("aria-current");
             }
@@ -1186,10 +1192,28 @@
             if (state.view === "home") setText($("#view_status"), `${state.songs.length} tracks in your library`);
             } catch (error) {
                 if (generation !== refreshGeneration) return;
-                const phase = error.status === 401 ? "auth" : error.status === 403 ? "forbidden" : error instanceof TypeError ? "unreachable" : "error";
-                if (phase === "auth") { window.location.href = "/auth/login"; return; }
-                if (phase === "forbidden") state.catalogReady = false;
+                const phase = error.status === 401 ? "auth" : error.status === 403 ? "forbidden" : error.network ? "unreachable" : "error";
+                if (phase === "auth" || phase === "forbidden") {
+                    state.catalogReady = false;
+                    state.queuePersistenceReady = false;
+                    state.activeListeningEvent = null;
+                    clearTimeout(state.playbackSyncTimer);
+                    clearTimeout(state.audioRetryTimer);
+                    state.library = null;
+                    state.songs = [];
+                    state.playlists = [];
+                    state.smartPlaylists = [];
+                    state.selectedSongs.clear();
+                    state.currentPlaylistData = null;
+                    state.selectedPlaylist = null;
+                    state.stats = null;
+                    state.playbackDeviceId = "";
+                    state.playbackSessionInitialized = false;
+                    clearQueue();
+                    renderPinnedShortcuts();
+                }
                 updateConnection(phase);
+                if (phase === "auth") window.location.href = "/auth/login";
                 throw error;
             }
         }
@@ -1539,7 +1563,7 @@
                     <tbody>
                         ${rows.map((t, idx) => {
                             const title = t.title || t.video_id;
-                            const showSub = t.title && t.title !== t.video_id;
+                            // Track IDs are internal; the row displays descriptive metadata.
                             const dur = (t.duration_seconds && Number(t.duration_seconds) > 0) ? fmtDuration(t.duration_seconds) : "--";
                             const fav = isSongFavorite(t.video_id);
                             return `
@@ -2363,7 +2387,7 @@
         }
 
         // Wire up events
-        $("[data-icon]").forEach(element => MusicShell.setIcon(element, element.dataset.icon));
+        $$("[data-icon]").forEach(element => MusicShell.setIcon(element, element.dataset.icon));
         const shellLayout = MusicShell.createLayout(document, window, layout => { state.inspectorHidden = !layout.queueVisible; });
         $("#nav_favorites").addEventListener("click", () => {
             $("#search").value = ""; $("#song_filter").value = "favorites"; state.filterMode = "favorites"; state.lastClickedIndex = null;
@@ -2411,7 +2435,7 @@
             }
         });
 
-        $("#btn_refresh").addEventListener("click", () => refresh().catch(err => toast(err)));
+        $("#btn_refresh").addEventListener("click", () => refreshAndConnect().catch(err => toast(err.message || err)));
         $("#btn_logout").addEventListener("click", async () => {
             try { await apiSend("/auth/logout", "POST", null); } catch (e) {}
             window.location.href = "/auth/login";
@@ -2832,6 +2856,20 @@
             }
         });
 
+        let connectionTask = null;
+        async function refreshAndConnect() {
+            if (connectionTask) return connectionTask;
+            connectionTask = (async () => {
+                await refresh();
+                if (state.catalogReady && !state.playbackSessionInitialized) {
+                    if (!state.queue.length && !$("#audio").getAttribute("src")) restoreQueueState();
+                    await initializePlaybackSession();
+                }
+                await loadConfiguredImportRoots();
+            })();
+            try { await connectionTask; } finally { connectionTask = null; }
+        }
+
         // Boot
         try {
             const v = localStorage.getItem("sp_lite_volume");
@@ -2843,11 +2881,7 @@
         $("#np_art").innerHTML = thumbHtml("", "");
         syncPlayerIcons();
         setView("home");
-        loadConfiguredImportRoots();
-        refresh().then(() => {
-            restoreQueueState();
-            return initializePlaybackSession();
-        }).catch(err => toast(err.message || err));
+        refreshAndConnect().catch(err => toast(err.message || err));
     </script>
 </body>
 </html>

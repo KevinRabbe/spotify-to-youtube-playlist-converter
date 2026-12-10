@@ -93,10 +93,11 @@
         const model = () => geometry(win.innerWidth,prefs,overlays);
         function render() {
             let g = model();
-            if (previousMode && previousMode !== g.mode) {
+            const breakpoint = g.mode + (g.mode === "middle" && win.innerWidth < 960 ? "-compact" : "");
+            if (previousMode && previousMode !== breakpoint) {
                 overlays = {rail:false,queue:false}; g = model();
             }
-            previousMode = g.mode;
+            previousMode = breakpoint;
             shell.dataset.layout = g.mode;
             shell.classList.toggle("rail-overlay-open",g.mode === "middle" && win.innerWidth < 960 && !!overlays.rail);
             shell.style.setProperty("--rail-track",g.railTrack+"px");

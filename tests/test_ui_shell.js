@@ -45,3 +45,125 @@ test("approved shell bindings and distinct playlist search are present",()=>{
     assert.ok(html.includes('setQueue(data.name, rows.map(x => x.video_id), idx)'));
     assert.ok(!html.includes("setInspectorHidden("));
 });
+
+function createHarness(html, ui, width=1366, initialFailure=false) {
+    class Element {
+        constructor(id="") {
+            this.id=id; this.hidden=false; this.dataset={}; this.attrs={}; this.listeners={}; this.options=[];
+            this.value=""; this.innerHTML=""; this.textContent=""; this.style={setProperty:(name,value)=>{this.style[name]=value;}};
+            this.classes=new Set();
+            this.classList={toggle:(name,force)=>{const enabled=force===undefined?!this.classes.has(name):!!force;if(enabled)this.classes.add(name);else this.classes.delete(name);return enabled;},contains:n=>this.classes.has(n),add:n=>this.classes.add(n),remove:n=>this.classes.delete(n)};
+            this.paused=true;this.volume=.22;this.muted=false;this.currentTime=0;this.duration=240;this._src="";this.playCalls=0;
+        }
+        set src(value){this._src=value;this.attrs.src=value;} get src(){return this._src;}
+        setAttribute(name,value){this.attrs[name]=String(value);} getAttribute(name){return this.attrs[name]??null;}
+        removeAttribute(name){delete this.attrs[name];if(name==="src")this._src="";}
+        addEventListener(name,fn){(this.listeners[name]??=[]).push(fn);}
+        emit(name,extra={}){for(const fn of this.listeners[name]||[])fn({target:this,currentTarget:this,preventDefault(){},stopPropagation(){},...extra});}
+        appendChild(el){this.options.push(el);return el;} append(...els){els.forEach(el=>this.appendChild(el));}
+        replaceChildren(){this.options=[];} querySelectorAll(){return [];} querySelector(){return null;}
+        focus(){} select(){} setPointerCapture(){} contains(){return false;}
+        play(){this.paused=false;this.playCalls++;return Promise.resolve();} pause(){this.paused=true;} load(){}
+    }
+    const nodes=new Map();
+    const get=id=>{if(!nodes.has(id))nodes.set(id,new Element(id));return nodes.get(id);};
+    const navIds=["nav_home","nav_library","nav_playlists","nav_stats","nav_account"];
+    const iconNodes=[...html.matchAll(/<[^>]*data-icon="([^"]+)"[^>]*>/g)].map((m,i)=>{
+        const id=m[0].match(/id="([^"]+)"/)?.[1];const el=get(id||"icon-"+i);el.dataset.icon=m[1];return el;
+    });
+    const sections=[...html.matchAll(/data-home-section="([^"]+)"/g)].map(m=>{const el=new Element();el.dataset.homeSection=m[1];return el;});
+    const filter=get("song_filter"); filter.options=["all","available","favorites","never","missing"].map(value=>({value}));filter.value="all";
+    const document={
+        getElementById:get, createElement:()=>new Element(),
+        querySelector:s=>get(s.startsWith("#")?s.slice(1):s),
+        querySelectorAll:s=>s==="[data-icon]"?iconNodes:s===".rail-nav .rail-item"?navIds.map(get):s==="[data-home-section]"?sections:[],
+        addEventListener(){}
+    };
+    const storage=new Map();
+    const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)};
+    const winEvents={};
+    const window={innerWidth:width,localStorage,location:{href:"/"},addEventListener:(name,fn)=>{(winEvents[name]??=[]).push(fn);}};
+    const resize=w=>{window.innerWidth=w;(winEvents.resize||[]).forEach(fn=>fn());};
+    let failed=initialFailure;
+    const songs={},tags={};
+    for(let i=0;i<120;i++){
+        const id="track-"+i;
+        songs[id]={title:"Synthetic track "+i,artist:"Artist "+(i%8),album:"Album "+(i%5),genre:i%2?"Rock":"Jazz",duration_seconds:180+i,added_at:"2026-12-01",play_count:i%9,favorite:i%4===0,health_status:i===119?"missing_file":"ok"};
+        tags[id]=i%2?["energetic"]:["calm"];
+    }
+    const playlists=[{id:"pl1",name:"Pinned collection",type:"local",count:12,pinned:true}];
+    const stats={total_songs:120,total_plays:100,total_duration_seconds:28800,favorite_songs:30,home_collections:{recently_played:[{video_id:"track-0"}],favorites:[{video_id:"track-0"}]},top_songs:[],top_artists:[]};
+    const payloads={"/api/library":{songs,track_tags:tags,context:{user_id:"test-user",username:"Test",role:"user"}},"/api/playlists":playlists,"/api/smart-playlists":[],"/api/preferences":{},"/api/stats":stats,"/api/devices":{devices:[{id:"d1",name:"Browser"}],device:{id:"d1"}},"/api/playback-sessions":{sessions:[]},"/api/library/import-roots":{roots:[]},"/auth/sessions":{sessions:[]}};
+    const fetch=async (url,options={})=>{
+        if(failed)throw new TypeError("network disconnected");
+        if(!(url in payloads))throw Error("Unexpected request "+url);
+        return {ok:true,status:200,redirected:false,json:async()=>payloads[url]};
+    };
+    const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+    // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
+    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>"test-event"});
+    return {get,app,resize,setFailure:v=>{failed=v;},storage,window};
+}
+async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}
+
+test("real bootstrap and responsive panel interactions with 120 synthetic tracks (DOM stub)",async()=>{
+    const a=createHarness(html,ui);
+    await settle();
+    assert.equal(a.app.state.catalogReady,true);
+    assert.equal(a.app.state.songs.length,120);
+    assert.equal(a.get("view_title").textContent,"Home");
+    assert.equal(a.get("cmd_library_tools").hidden,true);
+    assert.equal(a.get("library_state_panel").hidden,true);
+    assert.equal(a.get("pinned_shortcuts").options.length,1);
+    assert.ok(a.get("nav_home").classList.contains("active"));
+    a.get("nav_library").emit("click");
+    assert.equal(a.get("view_title").textContent,"Library");
+    assert.equal(a.get("cmd_library_tools").hidden,false);
+    assert.equal(a.app.state.visibleSongIds.length,120);
+    a.get("nav_favorites").emit("click");
+    assert.equal(a.app.state.visibleSongIds.length,30);
+    a.get("nav_home").emit("click");
+    a.get("search").value="Album 3";
+    a.get("cmd_search_wrap").emit("submit");
+    assert.equal(a.app.state.visibleSongIds.length,24);
+    assert.equal(a.get("audio").playCalls,0);
+    a.get("btn_toggle_inspector").emit("click");
+    assert.equal(a.get("inspector").hidden,true);
+    a.get("btn_toggle_inspector").emit("click");
+    assert.equal(a.get("inspector").hidden,false);
+    a.get("rail_resize").emit("keydown",{key:"ArrowRight"});
+    assert.equal(a.app.shellLayout.model().railWidth,232);
+    a.resize(800);
+    assert.equal(a.get("inspector").hidden,true);
+    a.get("btn_toggle_inspector").emit("click");
+    assert.equal(a.get("inspector").hidden,false);
+    a.get("btn_toggle_rail").emit("click");
+    assert.equal(a.get("shell").classList.contains("rail-overlay-open"),true);
+    assert.equal(a.get("inspector").hidden,true);
+    a.resize(1000);
+    assert.equal(a.get("panel_scrim").hidden,true);
+    a.resize(390);
+    assert.equal(a.get("navigation_rail").hidden,true);
+    a.get("btn_toggle_rail").emit("click");
+    assert.equal(a.get("navigation_rail").hidden,false);
+    a.get("nav_home").emit("click");
+    assert.equal(a.get("navigation_rail").hidden,true);
+    assert.equal(a.get("audio").playCalls,0);
+});
+test("failed startup, retry and stale catalog states (DOM stub)",async()=>{
+    const a=createHarness(html,ui,1366,true);
+    await settle();
+    assert.equal(a.app.state.catalogReady,false);
+    assert.equal(a.app.state.connectionPhase,"unreachable");
+    assert.match(a.get("library_state_panel").textContent,/not been loaded/);
+    a.setFailure(false);
+    await a.app.refreshAndConnect();
+    assert.equal(a.app.state.catalogReady,true);
+    assert.equal(a.app.state.playbackSessionInitialized,true);
+    assert.equal(a.app.state.songs.length,120);
+    a.setFailure(true);
+    await assert.rejects(a.app.refresh(),/Could not reach/);
+    assert.equal(a.app.state.catalogReady,true);
+    assert.match(a.get("library_state_panel").textContent,/last loaded/);
+    assert.equal(a.app.state.songs.length,120);
+});
