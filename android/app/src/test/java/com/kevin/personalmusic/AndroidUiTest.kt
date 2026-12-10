@@ -51,4 +51,13 @@ class AndroidUiTest {
         assertEquals(listOf("calm", "road trip"), LibraryBrowserModel.tags(all).map { it.name })
         assertEquals(2, LibraryBrowserModel.tags(all).last().tracks.size)
     }
+
+    @Test
+    fun queueInsertPolicyAddsNextAfterCurrentAndAppendAtTail() {
+        assertEquals(0, PlaybackQueuePolicy.insertionIndex(0, -1, true))
+        assertEquals(3, PlaybackQueuePolicy.insertionIndex(5, 2, true))
+        assertEquals(5, PlaybackQueuePolicy.insertionIndex(5, 4, true))
+        assertEquals(5, PlaybackQueuePolicy.insertionIndex(5, 2, false))
+        assertEquals(0, PlaybackQueuePolicy.insertionIndex(-2, -1, false))
+    }
 }

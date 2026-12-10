@@ -252,6 +252,28 @@ class ServerApi(context: Context) {
         }
     }
 
+    fun setFavorite(trackId: String, favorite: Boolean) {
+        val body = JSONObject().put("favorite", favorite).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/songs/${Uri.encode(trackId)}/favorite")).patch(body).build()).execute()
+        response.use { if (!it.isSuccessful) throw IOException("Could not update favorite (${it.code}).") }
+    }
+
+    fun setTrackTags(trackId: String, tags: List<String>): List<String> {
+        val body = JSONObject().put("tags", JSONArray(tags)).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/songs/${Uri.encode(trackId)}/tags")).put(body).build()).execute()
+        response.use {
+            if (!it.isSuccessful) throw IOException("Could not save personal tags (${it.code}).")
+            val saved = JSONObject(it.body?.string().orEmpty()).optJSONArray("tags") ?: JSONArray()
+            return List(saved.length()) { index -> saved.optString(index) }
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: String, trackId: String) {
+        val body = JSONObject().put("video_ids", JSONArray().put(trackId)).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/local-playlists/${Uri.encode(playlistId)}/tracks")).post(body).build()).execute()
+        response.use { if (!it.isSuccessful) throw IOException("Could not add the track to the playlist (${it.code}).") }
+    }
+
     fun audioUrl(trackId: String): String = url("library/song/${Uri.encode(trackId)}")
 
     fun artworkUrl(path: String): String {

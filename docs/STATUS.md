@@ -308,4 +308,10 @@ Updated: 2026-12-10
 
 - Added Tracks, Artists, Albums and personal Tags modes; matching groups open detail lists and have explicit play actions. Tracks can be searched across title, artist, album and personal tags, filtered by favorites/offline availability, sorted by title/artist/album/duration/play count, and played or shuffled as the current visible set.
 - The Android library parser now reads account-scoped `track_tags` from the authorized library response. Pure JVM tests cover search/filter/sort/group behavior, case-insensitive tag grouping and Home preference selection.
-- Build and JVM suite pass with 41 tests, 0 failures/errors/skips. Android UI remains emulator/phone-unverified; multi-select, tag editing, advanced filters, selection actions, collection scope and the playlist builder remain pending.
+- Build and JVM suite pass with 41 tests, 0 failures/errors/skips. Android UI remains emulator/phone-unverified; multi-select, advanced filters, selection actions, collection scope and the playlist builder remain pending.
+
+### Android track actions follow-up
+
+- Track rows now expose a contextual action menu for Play now, Play next, Add to queue, details, favorites, personal tags, manual-playlist insertion and offline save/removal. Favorite, tag and playlist changes use the existing authenticated user-scoped API routes and update the local view after server success.
+- Added JVM coverage for queue insertion boundaries. Android build/JVM suite passes with 42 tests, 0 failures/errors/skips. Backend tests for favorites, tags and playlist membership remain part of the 68-test regression run.
+- The actions are compile/JVM-verified only; no emulator or Pixel UI interaction was available. Multi-select and bulk actions remain pending.

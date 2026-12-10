@@ -232,4 +232,13 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | --- | --- | --- |
 | Library filter/group logic | Pass | JVM tests cover case-insensitive search across title/metadata, favorites and offline filters, title ordering, artist grouping, normalized tag grouping and group membership. |
 | Native Library build | Pass | `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 41 tests, 0 failures, 0 errors, 0 skipped. |
-| Emulator / phone UI | Pending | No emulator image/AVD is installed; the Pixel was not accessed or updated. Multi-select, personal tag editing and advanced filters are not implemented yet. |
+| Emulator / phone UI | Pending | No emulator image/AVD is installed; the Pixel was not accessed or updated. Multi-select, advanced filters and playlist-builder workflows are not implemented yet. |
+
+## 2026-12-10 — Android contextual track actions
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Queue insertion | Pass | JVM tests cover Play next after current, queue-tail append, empty queue and invalid index boundaries. |
+| Track mutation API | Backend pass; Android end-to-end pending | Existing server regression tests cover favorite updates, personal tag persistence and manual-playlist membership. Android actions use the account-authenticated routes and apply local changes only after successful responses. |
+| Android build and JVM suite | Pass | `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 42 tests, 0 failures, 0 errors, 0 skipped. |
+| UI automation | Pending | No Android emulator image/AVD is installed; no physical phone was targeted. |

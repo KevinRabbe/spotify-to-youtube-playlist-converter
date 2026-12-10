@@ -32,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executor
+import java.util.Locale
 import org.json.JSONObject
 
 @UnstableApi
@@ -380,7 +381,7 @@ class MainActivity : ComponentActivity() {
         homeSections.forEach { section -> renderHomeSection(body, section) }
     }
 
-    private fun homeReady(): Boolean = if (offlineMode) true else homePreferencesAccountId == accountId
+    private fun homeReady(): Boolean = if (offlineMode) true else homePreferencesAccountId == accountId && statistics != null
 
     private fun renderHomeSection(body: LinearLayout, section: String) {
         if (section == "manual_playlists") {
@@ -511,7 +512,7 @@ class MainActivity : ComponentActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
         })
         if (homeCollectionTracks.isEmpty()) body.addView(emptyState("This collection is empty", "Return to Home and choose another collection."))
-        homeCollectionTracks.forEach { track -> body.addView(trackRow(track) { playTracks(homeCollectionTracks, track.id, homeCollectionTitle) }) }
+        homeCollectionTracks.forEach { track -> body.addView(trackRow(track, showDownload = !offlineMode) { playTracks(homeCollectionTracks, track.id, homeCollectionTitle) }) }
     }
 
     private fun renderHomeCustomization(body: LinearLayout) {
@@ -927,11 +928,144 @@ class MainActivity : ComponentActivity() {
         row.addView(titleBlock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(AndroidUi.label(this, AndroidUi.duration(track.durationSeconds), 11f, AndroidUi.SECONDARY_TEXT).apply { setPadding(4.dp, 0, 7.dp, 0) })
         row.addView(AndroidUi.action(this, "Play", primary = true, onClick = onPlay).apply { minHeight = 38.dp; setPadding(10.dp, 4.dp, 10.dp, 4.dp) })
+        row.addView(AndroidUi.action(this, "More") { showTrackActions(track, onPlay) }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 4.dp }
+            minHeight = 38.dp; setPadding(8.dp, 4.dp, 8.dp, 4.dp)
+        })
         if (showDownload) row.addView(AndroidUi.action(this, if (offlineStore.isManuallyDownloaded(accountId, track.id)) "Saved" else "Download") {
             downloadTrack(track)
         }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 6.dp }; minHeight = 38.dp; setPadding(9.dp, 4.dp, 9.dp, 4.dp) })
         row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 5.dp }
         return row
+    }
+
+    private fun showTrackActions(track: Track, onPlay: () -> Unit) {
+        val actions = mutableListOf("Play now", "Play next", "Add to queue", "Track details")
+        if (!offlineMode) {
+            actions += if (track.favorite) "Remove from favorites" else "Add to favorites"
+            actions += "Add to playlist"
+            actions += "Edit personal tags"
+            actions += if (offlineStore.isManuallyDownloaded(accountId, track.id)) "Remove offline copy" else "Download for offline"
+        } else if (offlineStore.isManuallyDownloaded(accountId, track.id)) {
+            actions += "Remove offline copy"
+        }
+        AlertDialog.Builder(this).setTitle(track.title).setItems(actions.toTypedArray()) { _, index ->
+            when (actions[index]) {
+                "Play now" -> onPlay()
+                "Play next" -> enqueueTrack(track, playNext = true)
+                "Add to queue" -> enqueueTrack(track, playNext = false)
+                "Track details" -> showTrackDetails(track)
+                "Add to favorites" -> setTrackFavorite(track, true)
+                "Remove from favorites" -> setTrackFavorite(track, false)
+                "Add to playlist" -> showPlaylistPicker(track)
+                "Edit personal tags" -> editTrackTags(track)
+                "Download for offline", "Remove offline copy" -> downloadTrack(track)
+            }
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun enqueueTrack(track: Track, playNext: Boolean) {
+        val player = controller ?: run { status.text = "The playback service is still connecting."; return }
+        val item = PlaybackService.mediaItems(api, offlineStore, accountId, listOf(track)).single()
+        if (player.mediaItemCount == 0) {
+            player.setMediaItem(item)
+            player.prepare()
+            if (playNext) player.play()
+        } else {
+            val index = PlaybackQueuePolicy.insertionIndex(player.mediaItemCount, player.currentMediaItemIndex, playNext)
+            player.addMediaItem(index, item)
+        }
+        status.text = if (playNext) "${track.title} will play next." else "Added ${track.title} to the queue."
+    }
+
+    private fun showTrackDetails(track: Track) {
+        val availability = if (track.id in verifiedOfflineTrackIds) "Downloaded and verified" else "Streaming available"
+        val detail = listOf(
+            "Artist: ${track.artist.ifBlank { "Unknown artist" }}",
+            "Album: ${track.album.ifBlank { "Unknown album" }}",
+            "Duration: ${formatDuration(track.durationSeconds)}",
+            "Personal tags: ${track.tags.joinToString().ifBlank { "None" }}",
+            "Availability: $availability",
+            if (track.contentSha256.isBlank()) null else "Audio size: ${AndroidUi.bytes(track.byteSize)}",
+        ).filterNotNull().joinToString("\n")
+        AlertDialog.Builder(this).setTitle(track.title).setMessage(detail).setPositiveButton("Close", null).show()
+    }
+
+    private fun showPlaylistPicker(track: Track) {
+        val manual = playlists.filter { it.kind == "manual" }
+        if (manual.isEmpty()) {
+            status.text = "There are no manual playlists yet. Create one in the browser playlist builder."
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Add to playlist").setItems(manual.map { it.name }.toTypedArray()) { _, index ->
+            val playlist = manual[index]
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { api.addTrackToPlaylist(playlist.id, track.id) }
+                    playlists = playlists.map { current ->
+                        if (current.id == playlist.id) current.copy(trackIds = (current.trackIds + track.id).distinct()) else current
+                    }
+                    status.text = "Added ${track.title} to ${playlist.name}."
+                    if (activeDestination == "playlists" || activeDestination == "home") renderDestination(activeDestination)
+                } catch (error: Exception) { status.text = error.message ?: "Could not update the playlist." }
+            }
+        }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun editTrackTags(track: Track) {
+        val input = EditText(this).apply {
+            hint = "One tag per line"
+            setText(track.tags.joinToString("\n"))
+            minLines = 3
+            maxLines = 8
+            setTextColor(AndroidUi.PRIMARY_TEXT)
+            setHintTextColor(AndroidUi.SECONDARY_TEXT)
+            setPadding(12.dp, 10.dp, 12.dp, 10.dp)
+        }
+        AlertDialog.Builder(this).setTitle("Personal tags").setMessage("Tags belong to your account.").setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val tags = input.text.toString().lineSequence().map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }.toList()
+                lifecycleScope.launch {
+                    try {
+                        val saved = withContext(Dispatchers.IO) { api.setTrackTags(track.id, tags) }
+                        replaceTrack(track.id) { it.copy(tags = saved) }
+                        invalidateAccountDerivedData()
+                        status.text = "Saved personal tags for ${track.title}."
+                    } catch (error: Exception) { status.text = error.message ?: "Could not save personal tags." }
+                }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun setTrackFavorite(track: Track, favorite: Boolean) {
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) { api.setFavorite(track.id, favorite) }
+                replaceTrack(track.id) { it.copy(favorite = favorite) }
+                invalidateAccountDerivedData()
+                status.text = if (favorite) "Added ${track.title} to favorites." else "Removed ${track.title} from favorites."
+            } catch (error: Exception) { status.text = error.message ?: "Could not update favorites." }
+        }
+    }
+
+    private fun replaceTrack(id: String, update: (Track) -> Track) {
+        tracks = tracks.map { if (it.id == id) update(it) else it }
+        selectedLibraryGroup = selectedLibraryGroup?.let { group -> group.copy(tracks = group.tracks.map { if (it.id == id) update(it) else it }) }
+        homeCollectionTracks = homeCollectionTracks.map { if (it.id == id) update(it) else it }
+        if (appShellVisible && activeDestination == "library") showTracks()
+    }
+
+    private fun invalidateAccountDerivedData() {
+        statisticsRequestGeneration++
+        statisticsLoadingFor = null
+        statistics = null
+        statisticsAccountId = ""
+        homeRequestGeneration++
+        homeLoadingFor = null
+        homePreferencesAccountId = ""
+        homeError = null
+        if (!offlineMode && activeDestination == "home") loadHomeData(force = true)
+        else if (activeDestination == "statistics") renderDestination("statistics")
+        else if (activeDestination == "library") renderDestination("library")
     }
 
     private fun playTracks(rows: List<Track>, startId: String?, queueTitle: String) {
@@ -1149,7 +1283,7 @@ class MainActivity : ComponentActivity() {
                 renderDestination("library")
             })
             songs.addView(AndroidUi.label(this, selected.name, 18f, bold = true).apply { setPadding(3.dp, 10.dp, 3.dp, 8.dp) })
-            visibleTracks.forEach { track -> songs.addView(trackRow(track) { playTracks(visibleTracks, track.id, selected.name) }) }
+            visibleTracks.forEach { track -> songs.addView(trackRow(track, showDownload = !offlineMode) { playTracks(visibleTracks, track.id, selected.name) }) }
             return
         }
         when (libraryMode) {
@@ -1160,7 +1294,7 @@ class MainActivity : ComponentActivity() {
                 if (groups.isEmpty()) songs.addView(emptyState("No personal tags yet", "Tags assigned in the browser will be available here."))
                 groups.forEach { group -> addLibraryGroup(group) }
             }
-            else -> visibleTracks.forEach { track -> songs.addView(trackRow(track) { playTracks(visibleTracks, track.id, "Library") }) }
+            else -> visibleTracks.forEach { track -> songs.addView(trackRow(track, showDownload = !offlineMode) { playTracks(visibleTracks, track.id, "Library") }) }
         }
     }
 
