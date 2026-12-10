@@ -6,6 +6,7 @@ import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -14,6 +15,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 
 @RunWith(AndroidJUnit4::class)
@@ -45,6 +47,8 @@ class ServerApiIntegrationTest {
     @After
     fun tearDown() {
         if (::server.isInitialized) server.shutdown()
+        if (::api.isInitialized) api.cookieJar.clear()
+        clearQaAppState(context)
     }
 
     @Test
@@ -104,6 +108,60 @@ class ServerApiIntegrationTest {
             val logout = server.takeRequest()
             assertEquals("POST", logout.method)
             assertEquals("/auth/logout", logout.path)
+        } finally {
+            destination.delete()
+        }
+    }
+
+    @Test
+    fun androidResumesATruncatedHttpsTransferAndReassemblesExactContent() {
+        val audio = ByteArray(64 * 1024) { index -> (index % 251).toByte() }
+        val hash = MessageDigest.getInstance("SHA-256").digest(audio).joinToString("") { "%02x".format(it) }
+        server.enqueue(
+            MockResponse()
+                .setHeader("Set-Cookie", "session=resume-session; Path=/; Secure; HttpOnly")
+                .setBody("{\"user_id\":\"qa-account\"}")
+        )
+        server.enqueue(
+            MockResponse()
+                .setBody(okio.Buffer().write(audio))
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        )
+
+        assertEquals("qa-account", api.login("qa-user", "synthetic-password"))
+        val track = Track("resume-fixture", "Resume fixture", "QA", "QA", 1, "", hash, audio.size.toLong(), false)
+        val destination = File(context.cacheDir, "server-api-resume-fixture.part")
+        destination.delete()
+        try {
+            val interrupted = runCatching { api.downloadTrack(track, destination) }.exceptionOrNull()
+            assertTrue("A truncated body must fail without discarding its durable prefix: $interrupted", interrupted is IOException)
+            val prefix = destination.readBytes()
+            val prefixSize = prefix.size
+            assertTrue("The interrupted response must persist a non-empty partial file", prefixSize > 0)
+            assertTrue("The interrupted response must leave bytes to resume", prefixSize < audio.size)
+            assertArrayEquals(audio.copyOfRange(0, prefixSize), prefix)
+
+            server.takeRequest() // login
+            val initialRequest = server.takeRequest()
+            assertEquals("/library/song/resume-fixture", initialRequest.path)
+            assertEquals("session=resume-session", initialRequest.getHeader("Cookie"))
+            assertEquals(null, initialRequest.getHeader("Range"))
+
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes $prefixSize-${audio.lastIndex}/${audio.size}")
+                    .setBody(okio.Buffer().write(audio, prefixSize, audio.size - prefixSize))
+            )
+
+            api.downloadTrack(track, destination)
+            val complete = destination.readBytes()
+            assertArrayEquals(audio, complete)
+            assertEquals(hash, MessageDigest.getInstance("SHA-256").digest(complete).joinToString("") { "%02x".format(it) })
+
+            val resumeRequest = server.takeRequest()
+            assertEquals("bytes=$prefixSize-", resumeRequest.getHeader("Range"))
+            assertEquals("session=resume-session", resumeRequest.getHeader("Cookie"))
         } finally {
             destination.delete()
         }

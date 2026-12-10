@@ -183,6 +183,14 @@ Never toggle the owner's network, wipe their app data or interrupt a live music 
 
 Record status as not run/pass/fail/blocked with revision, command or device observation, and concise evidence. A physical-only check can remain pending while independent work proceeds under the owner's explicit temporary exception. Actual implementation failures, security defects and data-integrity problems block dependent work. Do not falsely mark an unverified feature complete.
 
+## 2026-12-10 — Android interrupted HTTPS transfer recovery
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Android truncated-response recovery | Pass | `:app:connectedQaAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.kevin.personalmusic.ServerApiIntegrationTest'` on `emulator-5554` — 2/2 tests passed. A TLS MockWebServer disconnects during a synthetic audio response; the test verifies the exact durable prefix, authenticated `Range` resume, reassembled bytes and final SHA-256. |
+| Android regression | Pass | `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug` — 12 instrumentation tests passed and 1 wrapper-only FastAPI test skipped; JVM suite 66/66; debug APK assembled. The FastAPI integration is run separately by `android/scripts/verify_fastapi_android_integration.ps1` and passed 1/1 at the preceding checkpoint. |
+| Data and device scope | Pass | Synthetic 64 KiB fixture and isolated `.qa` package cache only. No live library or physical phone was used. |
+
 ## 2026-12-10 — Settings and access-control checkpoint
 
 | Area | Result | Evidence |
