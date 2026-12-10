@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
@@ -106,6 +107,10 @@ class ServerApiIntegrationTest {
             server.enqueue(MockResponse())
             api.logout()
             assertTrue("Logout must clear the encrypted in-app session", api.cookieHeaderFor("${api.serverUrl()}/api/library").isBlank())
+            assertTrue(
+                "A fresh cookie jar must not recover a signed-out session from disk",
+                EncryptedCookieJar(context).cookieHeader("${api.serverUrl()}/api/library".toHttpUrl()).isBlank(),
+            )
             assertTrue(api.savedAccountId().isBlank())
             val revokeDevice = server.takeRequest()
             assertEquals("DELETE", revokeDevice.method)
