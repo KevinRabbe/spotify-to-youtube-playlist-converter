@@ -1357,9 +1357,10 @@ def api_songs(request: Request):
     return JSONResponse(items)
 
 
-def _library_rule_rows(lib: dict) -> list[dict]:
+def _library_rule_rows(lib: dict, user_id: str) -> list[dict]:
     songs = lib.get("songs") if isinstance(lib.get("songs"), dict) else {}
     tags_by_track = lib.get("track_tags") if isinstance(lib.get("track_tags"), dict) else {}
+    listening_by_track = database.track_listening_stats(_database_path(), user_id)
     playlist_ids_by_track: dict[str, list[str]] = {}
     for group in (lib.get("playlists") or {}, lib.get("local_playlists") or {}):
         if not isinstance(group, dict):
@@ -1377,6 +1378,10 @@ def _library_rule_rows(lib: dict) -> list[dict]:
         tags = tags_by_track.get(str(track_id), [])
         if not isinstance(tags, list):
             tags = []
+        listening = listening_by_track.get(str(track_id), {})
+        play_count = max(0, int(song.get("play_count") or 0), int(listening.get("starts") or 0))
+        stored_last_played = str(song.get("last_played_at") or "")
+        event_last_played = str(listening.get("last_played_at") or "")
         rows.append({
             "video_id": str(track_id),
             "title": str(song.get("title_override") or song.get("title") or track_id),
@@ -1385,9 +1390,9 @@ def _library_rule_rows(lib: dict) -> list[dict]:
             "genre": str(song.get("genre") or ""),
             "duration_seconds": max(0, int(song.get("duration_seconds") or 0)),
             "added_at": str(song.get("added_at") or ""),
-            "play_count": max(0, int(song.get("play_count") or 0)),
+            "play_count": play_count,
             "skip_count": max(0, int(song.get("skip_count") or 0)),
-            "last_played_at": str(song.get("last_played_at") or ""),
+            "last_played_at": max(stored_last_played, event_last_played),
             "favorite": bool(song.get("favorite")),
             "custom_tags": [str(tag) for tag in tags if isinstance(tag, str)],
             "playlist_ids": playlist_ids_by_track.get(str(track_id), []),
@@ -1537,8 +1542,9 @@ def api_set_preferences(request: Request, payload: dict = Body(...)):
 
 @app.post("/api/library/query")
 def api_library_query(request: Request, payload: dict = Body(...)):
+    user_id = _effective_user_id(request)
     try:
-        rows = evaluate_library_rules(_library_rule_rows(CatalogService.load_user_library(_effective_user_id(request))), payload or {})
+        rows = evaluate_library_rules(_library_rule_rows(CatalogService.load_user_library(user_id), user_id), payload or {})
     except RuleValidationError as exc:
         _raise_bad_request(request, "invalid_library_rules", str(exc))
     return JSONResponse(rows)
@@ -1546,9 +1552,10 @@ def api_library_query(request: Request, payload: dict = Body(...)):
 
 @app.get("/api/smart-playlists")
 def api_smart_playlists(request: Request):
-    lib = CatalogService.load_user_library(_effective_user_id(request))
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
     saved = lib.get("smart_playlists") if isinstance(lib.get("smart_playlists"), dict) else {}
-    rows = _library_rule_rows(lib)
+    rows = _library_rule_rows(lib, user_id)
     response = []
     for playlist_id, playlist in saved.items():
         if not isinstance(playlist, dict):
@@ -1615,12 +1622,13 @@ def api_smart_playlist_delete(request: Request, playlist_id: str):
 
 @app.get("/api/smart-playlists/{playlist_id}/tracks")
 def api_smart_playlist_tracks(request: Request, playlist_id: str):
-    lib = CatalogService.load_user_library(_effective_user_id(request))
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
     playlist = (lib.get("smart_playlists") or {}).get(playlist_id)
     if not isinstance(playlist, dict):
         _raise_not_found(request, "smart_playlist_not_found", "Smart playlist not found.")
     try:
-        rows = evaluate_library_rules(_library_rule_rows(lib), playlist.get("rules"))
+        rows = evaluate_library_rules(_library_rule_rows(lib, user_id), playlist.get("rules"))
     except RuleValidationError as exc:
         _raise_bad_request(request, "invalid_library_rules", str(exc))
     return JSONResponse(rows)
@@ -1634,7 +1642,7 @@ def api_smart_playlist_convert(request: Request, playlist_id: str):
     if not isinstance(playlist, dict):
         _raise_not_found(request, "smart_playlist_not_found", "Smart playlist not found.")
     try:
-        rows = evaluate_library_rules(_library_rule_rows(lib), playlist.get("rules"))
+        rows = evaluate_library_rules(_library_rule_rows(lib, user_id), playlist.get("rules"))
     except RuleValidationError as exc:
         _raise_bad_request(request, "invalid_library_rules", str(exc))
     local = lib.setdefault("local_playlists", {})
@@ -1956,7 +1964,8 @@ def api_stats(request: Request):
         if not isinstance(data, dict):
             continue
         total_songs += 1
-        pc = int(data.get("play_count") or 0)
+        listening = event_stats.get(str(vid), {})
+        pc = max(0, int(data.get("play_count") or 0), int(listening.get("starts") or 0))
         ds = int(data.get("duration_seconds") or 0)
         total_duration += max(0, ds)
         total_plays += max(0, pc)
@@ -1999,9 +2008,9 @@ def api_stats(request: Request):
             "video_id": str(track_id),
             "title": title,
             "artist": str(data.get("artist") or "Unknown"),
-            "play_count": max(0, int(data.get("play_count") or 0)),
+            "play_count": max(0, int(data.get("play_count") or 0), int(event_stats.get(str(track_id), {}).get("starts") or 0)),
             "favorite": bool(data.get("favorite")),
-            "last_played_at": str(data.get("last_played_at") or ""),
+            "last_played_at": max(str(data.get("last_played_at") or ""), str(event_stats.get(str(track_id), {}).get("last_played_at") or "")),
             "added_at": str(data.get("added_at") or ""),
         })
     recent = sorted((row for row in track_rows if row["last_played_at"]), key=lambda row: row["last_played_at"], reverse=True)[:20]
@@ -2011,7 +2020,7 @@ def api_stats(request: Request):
     unplayed = [row for row in track_rows if row["play_count"] == 0][:20]
     listening = database.listening_summary(_database_path(), user_id)
     home_rules = _effective_home_rules(lib.get("preferences") if isinstance(lib.get("preferences"), dict) else {})
-    home_rows = _library_rule_rows(lib)
+    home_rows = _library_rule_rows(lib, user_id)
     home_collections = {
         section_id: evaluate_library_rules(home_rows, home_rules[section_id])
         for section_id in HOME_RULE_SECTION_IDS

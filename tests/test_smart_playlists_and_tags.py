@@ -170,6 +170,20 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertEqual([row["video_id"] for row in response.json()], [expected_track])
 
+    def test_mobile_listening_events_feed_home_activity_collections(self):
+        library = main.CatalogService.load_user_library(main.DEFAULT_USER_ID)
+        library["songs"]["track02"]["play_count"] = 0
+        library["songs"]["track02"]["last_played_at"] = ""
+        main.CatalogService.save_user_library(library, main.DEFAULT_USER_ID)
+        response = self.client.post("/api/listening-events", json={"events": [
+            {"id": "e" * 32, "track_id": "track02", "event_type": "played", "listened_ms": 45000, "occurred_at": main.now_iso()},
+        ]})
+        self.assertEqual(response.status_code, 200, response.text)
+        stats = self.client.get("/api/stats").json()
+        self.assertEqual(stats["home_collections"]["recently_played"][0]["video_id"], "track02")
+        self.assertIn("track02", [row["video_id"] for row in stats["home_collections"]["frequently_played"]])
+        self.assertEqual(next(row for row in stats["top_songs"] if row["video_id"] == "track02")["play_count"], 1)
+
     def test_stats_use_persisted_listening_duration_and_skip_events(self):
         now = main.now_iso()
         prior_month = (datetime.datetime.now(datetime.timezone.utc).replace(day=1) - datetime.timedelta(days=1)).strftime("%Y-%m-%dT12:00:00+00:00")

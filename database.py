@@ -641,7 +641,7 @@ def track_skip_counts(path: str | os.PathLike[str], user_id: str) -> dict[str, i
     return {str(row["source_id"]): int(row["skip_count"] or 0) for row in rows}
 
 
-def track_listening_stats(path: str | os.PathLike[str], user_id: str) -> dict[str, dict[str, int]]:
+def track_listening_stats(path: str | os.PathLike[str], user_id: str) -> dict[str, dict[str, Any]]:
     """Return actual per-track playback totals for legacy track IDs in one account."""
     initialize(path)
     with connection(path) as conn:
@@ -650,6 +650,7 @@ def track_listening_stats(path: str | os.PathLike[str], user_id: str) -> dict[st
             "SUM(listening_events.listened_ms) AS listened_ms, "
             "SUM(CASE WHEN listening_events.event_type='played' THEN 1 ELSE 0 END) AS starts, "
             "SUM(CASE WHEN listening_events.event_type='skipped' THEN 1 ELSE 0 END) AS skips, "
+            "MAX(CASE WHEN listening_events.event_type='played' THEN listening_events.occurred_at ELSE '' END) AS last_played_at, "
             "SUM(CASE WHEN listening_events.event_type='played' AND listening_events.listened_ms >= "
             "CASE WHEN tracks.duration_seconds > 0 THEN MIN(30000, MAX(1000, tracks.duration_seconds * 500)) ELSE 30000 END "
             "THEN 1 ELSE 0 END) AS meaningful_plays "
@@ -664,6 +665,7 @@ def track_listening_stats(path: str | os.PathLike[str], user_id: str) -> dict[st
             "listened_ms": int(row["listened_ms"] or 0),
             "starts": int(row["starts"] or 0),
             "skips": int(row["skips"] or 0),
+            "last_played_at": str(row["last_played_at"] or ""),
             "meaningful_plays": int(row["meaningful_plays"] or 0),
         }
         for row in rows
