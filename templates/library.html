@@ -1580,61 +1580,37 @@
         }
 
         function renderPlaylistsList() {
-            const list = $("#playlist_list");
-            list.innerHTML = "";
-            const overview = MusicShell.playlistOverview(state.playlists,state.smartPlaylists,$("#playlist_overview_search").value,$("#playlist_type_filter").value||"all",$("#playlist_overview_sort").value||"pinned");
-            const pls = overview.filter(pl=>pl.type!=="smart");
-            if (!overview.length) list.innerHTML = `<div class="empty">No playlists match this view.</div>`;
-            pls.forEach(pl => {
-                const isActive = state.selectedPlaylist && state.selectedPlaylist.type === pl.type && state.selectedPlaylist.id === pl.id;
-                const row = document.createElement("div");
-                row.className = "list-row";
-                const item = document.createElement("button");
-                item.type = "button";
-                item.className = "list-item" + (isActive ? " active" : "");
-                item.innerHTML = `<div class="li-title">${escapeHtml(pl.name)}</div><div class="li-sub">${escapeHtml(pl.type)} - ${pl.count} tracks</div>`;
-                item.addEventListener("click", () => {
-                    selectPlaylist(pl.type, pl.id).catch(err => toast(err));
-                });
-                const pin = document.createElement("button");
-                pin.type = "button";
-                pin.className = "icon-btn pin-btn" + (pl.pinned ? " active" : "");
-                pin.title = pl.pinned ? "Unpin playlist" : "Pin playlist";
-                MusicShell.setIcon(pin, "pin", pin.title);
-                pin.addEventListener("click", async (e) => {
-                    e.stopPropagation();
-                    try {
-                        await apiSend(`/api/playlists/${encodeURIComponent(pl.type)}/${encodeURIComponent(pl.id)}`, "PATCH", { pinned: !pl.pinned });
-                        await refresh();
-                        if (state.view === "playlists" && state.selectedPlaylist) {
-                            await selectPlaylist(state.selectedPlaylist.type, state.selectedPlaylist.id);
-                        }
-                    } catch (err) {
-                        toast(err);
-                    }
-                });
-                const play=document.createElement("button");play.type="button";play.className="icon-btn";MusicShell.setIcon(play,"play","Play "+pl.name);play.addEventListener("click",()=>playPlaylistById(pl.type,pl.id).catch(err=>toast(err.message||err)));
-                row.append(item,play,pin);
-                list.appendChild(row);
-            });
-            overview.filter(pl=>pl.type==="smart").forEach(pl => {
-                const row = document.createElement("div");
-                row.className = "list-row";
-                const item = document.createElement("button");
-                item.type = "button";
-                item.className = "list-item" + (state.selectedPlaylist?.type === "smart" && state.selectedPlaylist.id === pl.id ? " active" : "");
-                item.innerHTML = `<div class="li-title">${escapeHtml(pl.name)}</div><div class="li-sub">Smart playlist - ${pl.count} tracks</div>`;
-                item.addEventListener("click", () => selectPlaylist("smart", pl.id).catch(err => toast(err)));
-                const edit = document.createElement("button");
-                edit.type = "button";
-                edit.className = "icon-btn pin-btn";
-                edit.title = "Edit smart playlist rules";
-                MusicShell.setIcon(edit, "edit", edit.title);
-                edit.addEventListener("click", e => { e.stopPropagation(); openSmartPlaylistEditor(pl); });
-                const play=document.createElement("button");play.type="button";play.className="icon-btn";MusicShell.setIcon(play,"play","Play "+pl.name);play.addEventListener("click",()=>playPlaylistById("smart",pl.id).catch(err=>toast(err.message||err)));
-                row.append(item,play,edit);
-                list.appendChild(row);
-            });
+            const list=$("#playlist_list");
+            list.replaceChildren();
+            const overview=MusicShell.playlistOverview(state.playlists,state.smartPlaylists,$("#playlist_overview_search").value,$("#playlist_type_filter").value||"all",$("#playlist_overview_sort").value||"pinned");
+            if(!overview.length)list.innerHTML='<div class="empty">No playlists match this view.</div>';
+            for(const pl of overview){
+                const row=document.createElement("div");row.className="list-row";row.dataset.playlistId=pl.id;
+                const active=state.selectedPlaylist?.type===pl.type&&state.selectedPlaylist.id===pl.id;
+                const item=document.createElement("button");item.type="button";item.className="list-item"+(active?" active":"");
+                item.innerHTML='<div class="li-title">'+escapeHtml(pl.name)+'</div><div class="li-sub">'+(pl.type==="smart"?"Smart":pl.type==="local"?"Manual":"Imported")+' · '+(Number(pl.count)||0)+' tracks</div>';
+                item.addEventListener("click",()=>selectPlaylist(pl.type,pl.id).catch(err=>toast(err.message||err)));
+                const play=document.createElement("button");play.type="button";play.className="icon-btn";MusicShell.setIcon(play,"play","Play "+pl.name);
+                play.addEventListener("click",()=>playPlaylistById(pl.type,pl.id).catch(err=>toast(err.message||err)));
+                const action=document.createElement("button");action.type="button";action.className="icon-btn pin-btn"+(pl.pinned?" active":"");
+                if(pl.type==="smart"){
+                    MusicShell.setIcon(action,"edit","Edit smart playlist rules");
+                    action.addEventListener("click",()=>openSmartPlaylistEditor(pl));
+                }else{
+                    MusicShell.setIcon(action,"pin",pl.pinned?"Unpin playlist":"Pin playlist");
+                    action.addEventListener("click",async()=>{
+                        if(action.disabled)return;
+                        action.disabled=true;
+                        try{
+                            await apiSend("/api/playlists/"+encodeURIComponent(pl.type)+"/"+encodeURIComponent(pl.id),"PATCH",{pinned:!pl.pinned});
+                            await refresh();
+                            if(state.view==="playlists"&&state.selectedPlaylist)await selectPlaylist(state.selectedPlaylist.type,state.selectedPlaylist.id);
+                        }catch(err){toast(err.message||err);}
+                        finally{action.disabled=false;}
+                    });
+                }
+                row.append(item,play,action);list.appendChild(row);
+            }
         }
 
         async function fetchPlaylistDetail(type,id) {
@@ -1776,8 +1752,17 @@
             setBuilderPane("available");setText($("#builder_status"),"Changes save immediately. Done returns to the playlist.");
             $("#playlist_builder_backdrop").hidden=false;$("#playlist_builder").hidden=false;
             renderPlaylistBuilder();
-            await refreshPlaylistBuilder();
-            $("#builder_search").focus();
+            const session=state.builderSession;
+            state.builderBusy=true;renderPlaylistBuilder();
+            try{
+                await refreshPlaylistBuilder();
+                if(session===state.builderSession)$("#builder_search").focus();
+            }catch(error){
+                if(session===state.builderSession){state.builderNeedsReload=true;setText($("#builder_status"),"Could not load playlist. Reload before editing.");}
+                throw error;
+            }finally{
+                if(session===state.builderSession){state.builderBusy=false;renderPlaylistBuilder();}
+            }
         }
         async function refreshPlaylistBuilder(){
             const session=state.builderSession,id=state.builderPlaylistId;

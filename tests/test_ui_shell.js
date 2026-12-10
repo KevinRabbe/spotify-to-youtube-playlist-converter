@@ -121,7 +121,7 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     };
     const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
-    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>"test-event"});
+    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>"test-event"});
     return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;}};
 }
 async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}
@@ -317,4 +317,12 @@ test("isolated preview keeps queue, source and position and resumes only previou
     assert.equal(main.currentTime,42);assert.equal(a.app.state.queueIndex,1);
     await a.app.openPlaylistBuilder();main.paused=true;await a.app.startBuilderPreview("track-1");a.app.previewController.stop(true);
     assert.equal(main.paused,true);assert.equal(main.playCalls,1);
+});
+
+test("playlist overview renders manual and smart collections in the same sorted order",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.app.state.smartPlaylists=[{id:"sp1",name:"A smart collection",count:50}];
+    a.get("playlist_overview_sort").value="count";
+    a.app.renderPlaylistsList();
+    assert.deepEqual(a.get("playlist_list").options.map(el=>el.dataset.playlistId),["sp1","pl1"]);
 });
