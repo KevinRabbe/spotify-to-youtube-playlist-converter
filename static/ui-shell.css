@@ -233,3 +233,7 @@ body.app-console {
 .app-console #builder_search{grid-column:1/-1}
 .app-console .playlist-builder-list{max-height:45vh}
 }
+
+.app-console .playback-state,.app-console .playback-actions{font-size:11px;color:var(--text-secondary)}
+.app-console .controls{gap:4px}
+.app-console .queue-item .qi-sub{white-space:normal}

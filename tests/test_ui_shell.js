@@ -100,6 +100,7 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     let writes=0;
     const fetch=async (url,options={})=>{
         if(failed)throw new TypeError("network disconnected");
+        if(url==="/api/listening-events"||url.endsWith("/played"))return {ok:true,json:async()=>({ok:true})};
         if(url==="/api/library/query"){
             const rule=JSON.parse(options.body);
             const matches=(song,node)=>node.rules?(node.logic==="or"?node.rules.some(r=>matches(song,r)):node.rules.every(r=>matches(song,r))):node.operator==="eq"?song[node.field]===node.value:String(song[node.field]||"").toLowerCase().includes(String(node.value).toLowerCase());
@@ -121,7 +122,7 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     };
     const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
-    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>"test-event"});
+    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,removeQueueItem,clearUpcoming,appendQueue,stopPlayback};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>"test-event"});
     return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;}};
 }
 async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}
@@ -325,4 +326,32 @@ test("playlist overview renders manual and smart collections in the same sorted 
     a.get("playlist_overview_sort").value="count";
     a.app.renderPlaylistsList();
     assert.deepEqual(a.get("playlist_list").options.map(el=>el.dataset.playlistId),["sp1","pl1"]);
+});
+
+test("queue occurrence arithmetic and boundaries",()=>{
+    assert.deepEqual(ui.queueRemove(["a","b","a"],2,0),{queue:["b","a"],index:1,removedCurrent:false});
+    assert.equal(ui.nextQueueIndex(["a","b"],1,1,"off"),-1);
+    assert.equal(ui.nextQueueIndex(["a","b"],1,1,"all"),0);
+    assert.equal(ui.nextQueueIndex(["a","b","c"],0,1,"off",x=>x!=="b"),2);
+    assert.deepEqual(ui.shuffleUpcoming(["a","b","a","c"],1,()=>0),["a","b","c","a"]);
+});
+test("queue end, explicit skip in repeat-one and natural repeat-one",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.app.setQueue("Test",["track-1","track-2"],0);
+    a.app.state.repeat="one";a.app.nextTrack(1);assert.equal(a.app.state.queueIndex,1);
+    a.app.onEnded();assert.equal(a.app.state.queueIndex,1);assert.equal(a.get("audio").paused,false);
+    a.app.state.repeat="off";const calls=a.get("audio").playCalls;a.app.onEnded();
+    assert.equal(a.get("audio").playCalls,calls);assert.equal(a.get("audio").paused,true);assert.match(a.get("playback_state").textContent,/End of queue/);
+    a.app.state.repeat="all";a.app.nextTrack(1);assert.equal(a.app.state.queueIndex,0);
+});
+test("shuffle changes only upcoming positions and removing a duplicate leaves active source",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.app.setQueue("Test",["track-1","track-2","track-1","track-3","track-4"],2);
+    a.get("audio").currentTime=42;a.app.setShuffle(true);
+    assert.deepEqual(a.app.state.queue.slice(0,3),["track-1","track-2","track-1"]);
+    assert.deepEqual(a.app.state.queue.slice(3).sort(),["track-3","track-4"]);
+    a.app.removeQueueItem(0);
+    assert.equal(a.app.state.queueIndex,1);assert.equal(a.get("audio").currentTime,42);
+    assert.equal(a.get("audio").src,"/library/song/track-1");
+    a.app.clearUpcoming();assert.deepEqual(a.app.state.queue,["track-2","track-1"]);
 });

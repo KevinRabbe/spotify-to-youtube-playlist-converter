@@ -288,10 +288,10 @@
                     <div class="panel-tools">
                         <button class="btn btn-secondary btn-sm" id="btn_queue_save" type="button">Save</button>
                         <button class="btn btn-secondary btn-sm" id="btn_queue_shuffle" type="button">Shuffle</button>
-                        <button class="btn btn-secondary btn-sm" id="btn_queue_clear" type="button">Clear</button>
+                        <button class="btn btn-secondary btn-sm" id="btn_queue_clear" type="button">Clear queue</button><button class="btn btn-secondary btn-sm" id="btn_queue_clear_upcoming" type="button">Clear upcoming</button>
                     </div>
                 </div>
-                <div class="queue-list" id="queue_list"></div>
+                <div class="playback-actions"><button class="btn btn-secondary btn-sm" id="btn_retry_audio" type="button" hidden>Retry current track</button></div><div class="queue-list" id="queue_list"></div>
             </section>
         </aside>
         <button class="panel-scrim" id="panel_scrim" type="button" aria-label="Close panel" hidden></button>
@@ -380,7 +380,7 @@
             <div id="p_thumb" class="thumb ph"> </div>
             <div class="p-meta">
                 <div class="np-title" id="np_title">Nothing playing</div>
-                <div class="np-sub" id="np_sub"></div>
+                <div class="np-sub" id="np_sub"></div><div class="playback-state" id="playback_state" role="status">Stopped</div>
             </div>
         </div>
 
@@ -389,7 +389,7 @@
                 <button class="icon-btn" id="btn_shuffle" type="button" aria-label="Shuffle" title="Shuffle" data-icon="shuffle"></button>
                 <button class="icon-btn" id="btn_prev" type="button" aria-label="Previous" title="Previous" data-icon="previous"></button>
                 <button class="icon-btn" id="btn_play" type="button" aria-label="Play/Pause" title="Play/Pause" data-icon="play"></button>
-                <button class="icon-btn" id="btn_next" type="button" aria-label="Next" title="Next" data-icon="next"></button>
+                <button class="icon-btn" id="btn_stop" type="button" aria-label="Stop playback" title="Stop playback" data-icon="stop"></button><button class="icon-btn" id="btn_next" type="button" aria-label="Next" title="Next" data-icon="next"></button>
                 <button class="icon-btn" id="btn_repeat" type="button" aria-label="Repeat" title="Repeat" data-icon="repeat"></button>
             </div>
             <div class="p-progress">
@@ -571,6 +571,7 @@
             audioRetryTimer: null,
             audioRetryCount: 0,
             playbackDesired: false,
+            playbackEnded:false,playbackGeneration:0,
             lastPlayedMark: { video_id: null, ts: 0 },
             activeListeningEvent: null,
             // modal state
@@ -766,6 +767,10 @@
             $("#btn_repeat").classList.toggle("active", state.repeat !== "off");
             $("#btn_shuffle").classList.toggle("active", state.shuffle);
             $("#btn_shuffle").setAttribute("aria-pressed", String(state.shuffle));
+            $("#btn_shuffle").title=state.shuffle?"Shuffle on · upcoming order randomized":"Shuffle off";
+            $("#btn_play").disabled=!state.queue.some(isPlayable);
+            $("#btn_stop").disabled=state.queueIndex<0;
+            $("#p_seek").disabled=!audio.getAttribute("src")||!Number.isFinite(audio.duration)||audio.duration<=0;
             $("#btn_repeat").setAttribute("aria-pressed", String(state.repeat !== "off"));
             MusicShell.setIcon($("#btn_mute"), audio.muted || audio.volume === 0 ? "mute" : "volume", audio.muted ? "Unmute" : "Mute");
             $("#btn_mute").setAttribute("aria-pressed", String(audio.muted));
@@ -822,7 +827,7 @@
             const favorite = isSongFavorite(videoId);
 
             m.innerHTML = `
-                <button class="menu-item" data-act="play_next">Play next</button>
+                <button class="menu-item" data-act="play_now">Play now</button><button class="menu-item" data-act="play_next">Play next</button>
                 <button class="menu-item" data-act="add_queue">Add to queue</button>
                 <button class="menu-item" data-act="add_playlist">Add to playlist</button>
                 <button class="menu-item" data-act="favorite">${favorite ? "Remove from favorites" : "Add to favorites"}</button>
@@ -836,26 +841,9 @@
                     const act = btn.getAttribute("data-act");
                     closeRowMenu();
                     try {
-                        if (act === "play_next") {
-                            const cur = state.queueIndex >= 0 ? state.queueIndex + 1 : 0;
-                            state.queue.splice(cur, 0, videoId);
-                            state.queueFlashVideoId = videoId;
-                            if (state.queueIndex < 0) state.queueIndex = 0;
-                            renderQueue();
-                            setTimeout(() => {
-                                if (state.queueFlashVideoId === videoId) {
-                                    state.queueFlashVideoId = null;
-                                    renderQueue();
-                                }
-                            }, 1400);
-                            return;
-                        }
-                        if (act === "add_queue") {
-                            state.queue.push(videoId);
-                            if (state.queueIndex < 0) state.queueIndex = 0;
-                            renderQueue();
-                            return;
-                        }
+                        if(act==="play_now"){if(isPlayable(videoId))setQueue("Track",[videoId],0);else toast("Track unavailable.");return;}
+                        if(act==="play_next"){appendQueue([videoId],true);return;}
+                        if(act==="add_queue"){appendQueue([videoId]);return;}
                         if (act === "add_playlist") return openAddModal(videoId);
                         if (act === "favorite") return toggleSongFavorite(videoId, !isSongFavorite(videoId));
                         if (act === "tags") return openTagsModal(videoId);
@@ -948,7 +936,8 @@
         }
 
         function clearQueue() {
-            previewController.stop(false);
+            previewController.stop(false);finishListeningEvent(false);
+            state.playbackGeneration++;clearTimeout(state.audioRetryTimer);state.playbackEnded=false;
             state.queue = [];
             state.queueIndex = -1;
             renderQueue();
@@ -968,7 +957,7 @@
             const fill = $("#np_progress_fill");
             if (fill) fill.style.width = "0%";
             setText($("#np_progress_text"), "0:00 / 0:00");
-            persistQueueState();
+            setPlaybackState("Stopped");syncPlayerIcons();persistQueueState();
         }
 
         function persistQueueState() {
@@ -998,7 +987,7 @@
                     return;
                 }
                 const idx = Number(payload.queueIndex);
-                state.queueIndex = Number.isFinite(idx) ? Math.max(0, Math.min(idx, state.queue.length - 1)) : 0;
+                state.queueIndex = Number.isFinite(idx) ? Math.max(-1, Math.min(Math.trunc(idx), state.queue.length - 1)) : -1;
             } catch (e) {} finally { state.queuePersistenceReady = true; }
         }
 
@@ -1049,9 +1038,10 @@
             const saved = (result.sessions || []).find(item => item.device_id === deviceId)?.state;
             const canRestore = !state.playbackDesired && !$("#audio").getAttribute("src");
             if (canRestore && saved && Array.isArray(saved.queue)) {
-                state.queue = saved.queue.filter(id => typeof id === "string" && state.library?.songs?.[id]);
-                state.queueTitle = String(saved.queue_title || "");
-                state.queueIndex = state.queue.length ? Math.max(0, Math.min(Number(saved.queue_index) || 0, state.queue.length - 1)) : -1;
+                const originalIndex=Number(saved.queue_index);
+                const retained=saved.queue.map((id,index)=>({id,index})).filter(row=>typeof row.id==="string"&&state.library?.songs?.[row.id]);
+                state.queue=retained.map(row=>row.id);state.queueIndex=retained.findIndex(row=>row.index===originalIndex);
+                state.queueTitle=String(saved.queue_title||"");
                 state.shuffle = !!saved.shuffle;
                 state.repeat = ["off", "all", "one"].includes(saved.repeat) ? saved.repeat : "off";
                 if (Number.isFinite(Number(saved.volume))) $("#audio").volume = Math.max(0, Math.min(MASTER_VOLUME_CAP, Number(saved.volume)));
@@ -1079,20 +1069,42 @@
             schedulePlaybackSync();
         }
 
-        function moveQueueItem(from, to) {
-            if (from === to) return;
-            if (from < 0 || from >= state.queue.length) return;
-            if (to < 0 || to >= state.queue.length) return;
-            const currentVid = state.queue[state.queueIndex] || null;
-            const moved = state.queue[from];
-            const arr = state.queue.slice();
-            arr.splice(from, 1);
-            arr.splice(to, 0, moved);
-            state.queue = arr;
-            if (currentVid) {
-                state.queueIndex = state.queue.indexOf(currentVid);
-                if (state.queueIndex < 0 && state.queue.length) state.queueIndex = 0;
+        function isPlayable(id){return state.library?.songs?.[id]?.health_status==="ok";}
+        function setPlaybackState(label,retry=false){setText($("#playback_state"),label);$("#btn_retry_audio").hidden=!retry;}
+        function moveQueueItem(from,to){
+            if(from<=state.queueIndex||to<=state.queueIndex)return;
+            const moved=MusicShell.moveItem(state.queue,from,to);
+            if(!moved)return;
+            state.queue=moved;renderQueue();
+        }
+        function clearUpcoming(){state.queue=state.queue.slice(0,Math.max(0,state.queueIndex+1));renderQueue();}
+        function removeQueueItem(index){
+            const removed=MusicShell.queueRemove(state.queue,state.queueIndex,index);
+            if(!removed)return;
+            const resume=!$("#audio").paused;
+            if(removed.removedCurrent){
+                previewController.stop(false);finishListeningEvent(false);state.playbackGeneration++;clearTimeout(state.audioRetryTimer);
+                $("#audio").pause();$("#audio").removeAttribute("src");$("#audio").load();
+                state.playbackDesired=false;state.playbackEnded=false;
             }
+            state.queue=removed.queue;state.queueIndex=removed.index;
+            if(removed.removedCurrent){
+                const next=MusicShell.nextQueueIndex(state.queue,index-1,1,"off",isPlayable);
+                if(next>=0){state.queueIndex=next;playCurrent(resume);}
+                else{
+                    setText($("#np_title"),"Nothing playing");setText($("#np_sub"),"");
+                    setText($("#np_panel_title"),"Nothing playing");setText($("#np_panel_artist"),"");
+                    $("#p_thumb").innerHTML=thumbHtml("","");$("#np_art").innerHTML=thumbHtml("","");
+                    setPlaybackState("Stopped");
+                }
+            }
+            renderQueue();
+        }
+        function appendQueue(ids,next=false){
+            const playable=ids.filter(isPlayable);
+            if(!playable.length)return toast("No matching playable tracks.");
+            if(next)state.queue.splice(Math.max(0,state.queueIndex+1),0,...playable);
+            else state.queue.push(...playable);
             renderQueue();
         }
 
@@ -1473,6 +1485,9 @@
             const q = $("#queue_list");
             const queueTitle = document.querySelector(".queue-card .panel-title");
             if (queueTitle) setText(queueTitle, `Queue - ${state.queue.length}`);
+            setText($("#np_panel_next"),state.queueIndex+1<state.queue.length?getSongTitle(state.queue[state.queueIndex+1]):"-");
+            syncPlayerIcons();
+            $("#btn_queue_clear_upcoming").disabled=state.queueIndex+1>=state.queue.length;
             if (!state.queue.length) {
                 q.innerHTML = `<div class="empty">Play a song or add tracks from the menu.</div>`;
                 persistQueueState();
@@ -1484,13 +1499,13 @@
                 const isFlash = vid === state.queueFlashVideoId;
                 const title = getSongTitle(vid);
                 const artist = getSongArtist(vid);
-                const upDisabled = idx === 0 ? "disabled" : "";
-                const downDisabled = idx === state.queue.length - 1 ? "disabled" : "";
+                const upDisabled = idx <= state.queueIndex+1 || idx===0 ? "disabled" : "";
+                const downDisabled = idx <= state.queueIndex || idx === state.queue.length - 1 ? "disabled" : "";
                 return `
                     <div class="queue-item${isActive ? " active" : ""}${isFlash ? " flash" : ""}" data-idx="${idx}" data-vid="${escapeHtml(vid)}">
                         <button type="button" class="queue-main" title="Play">
-                            <div class="qi-title">${escapeHtml(title)}</div>
-                            <div class="qi-sub">${escapeHtml(artist || vid)}</div>
+                            <div class="qi-title">${idx+1}. ${escapeHtml(title)}</div>
+                            <div class="qi-sub">${escapeHtml(artist || "")} · ${fmtDuration(state.library?.songs?.[vid]?.duration_seconds)}${idx<state.queueIndex?" · Played":isActive?" · Current":""}${isPlayable(vid)?"":" · Unavailable"}</div>
                         </button>
                         <div class="queue-ops">
                             <button class="icon-btn icon-btn-xs" type="button" data-q="up" data-idx="${idx}" title="Move up" aria-label="Move up" ${upDisabled}>${MusicShell.icon("up")}</button>
@@ -1506,9 +1521,8 @@
                     const parent = btn.closest(".queue-item");
                     if (!parent) return;
                     const idx = Number(parent.getAttribute("data-idx"));
-                    if (Number.isNaN(idx)) return;
-                    state.queueIndex = idx;
-                    playCurrent();
+                    if (Number.isNaN(idx)||!isPlayable(state.queue[idx])) return toast("Track unavailable.");
+                    state.queueIndex = idx;playCurrent();
                 });
             });
 
@@ -1517,20 +1531,7 @@
                     const op = btn.getAttribute("data-q");
                     const idx = Number(btn.getAttribute("data-idx"));
                     if (Number.isNaN(idx)) return;
-                    const curVid = state.queue[state.queueIndex] || null;
-                    if (op === "rm") {
-                        const removedVid = state.queue[idx];
-                        state.queue.splice(idx, 1);
-                        if (!state.queue.length) state.queueIndex = -1;
-                        else if (curVid) {
-                            state.queueIndex = state.queue.indexOf(curVid);
-                            if (state.queueIndex < 0) state.queueIndex = 0;
-                        } else if (state.queueIndex >= state.queue.length) {
-                            state.queueIndex = state.queue.length - 1;
-                        }
-                        renderQueue();
-                        return;
-                    }
+                    if(op==="rm"){removeQueueItem(idx);return;}
                     if (op === "up") moveQueueItem(idx, idx - 1);
                     if (op === "down") moveQueueItem(idx, idx + 1);
                 });
@@ -2346,19 +2347,21 @@
             setQueue(state.homeCollection?homeLabel(state.homeCollection.id):selectedOnly?"Selected tracks":"Library",ids,index);
         }
         function setQueue(title, videoIds, startIndex) {
-            state.queueTitle = title;
-            state.queue = (videoIds || []).slice();
-            state.queueIndex = Math.max(0, Math.min(Number(startIndex) || 0, state.queue.length - 1));
+            if(!videoIds?.length)return toast("No matching playable tracks.");
+            state.queueTitle=title;state.queue=videoIds.slice();state.queueIndex=Math.max(0,Math.min(Number(startIndex)||0,videoIds.length-1));
+            if(state.shuffle)state.queue=MusicShell.shuffleUpcoming(state.queue,state.queueIndex);
             renderQueue();
             playCurrent();
         }
 
-        function playCurrent() {
+        function playCurrent(autoplay=true) {
             previewController.stop(false);
             const audio = $("#audio");
             if (state.queueIndex < 0 || state.queueIndex >= state.queue.length) return;
             finishListeningEvent(false);
             const videoId = state.queue[state.queueIndex];
+            if(!isPlayable(videoId)){setPlaybackState("Track unavailable",true);return;}
+            state.playbackGeneration++;state.playbackEnded=false;
             state.activeListeningEvent = {
                 id: crypto.randomUUID().replaceAll("-", ""),
                 trackId: videoId,
@@ -2370,9 +2373,11 @@
             state.restorePositionSeconds = null;
             state.audioRetryCount = 0;
             clearTimeout(state.audioRetryTimer);
-            state.playbackDesired = true;
-            audio.src = `/library/song/${encodeURIComponent(videoId)}`;
-            audio.play().catch(() => toast("File missing."));
+            state.playbackDesired=autoplay;
+            audio.pause();audio.src = "/library/song/"+encodeURIComponent(videoId);
+            setPlaybackState(autoplay?"Loading":"Paused");
+            const generation=state.playbackGeneration;
+            if(autoplay)audio.play().catch(()=>{if(generation===state.playbackGeneration){state.playbackDesired=false;setPlaybackState("Could not start playback",true);syncPlayerIcons();}});
 
             const song = (state.library && state.library.songs && state.library.songs[videoId]) ? state.library.songs[videoId] : null;
             const title = song ? (song.title_override || song.title || videoId) : videoId;
@@ -2383,8 +2388,7 @@
             setText($("#np_sub"), artist);
             $("#p_thumb").innerHTML = thumbHtml(thumb, title);
             $("#np_art").innerHTML = thumbHtml(thumb, title);
-            MusicShell.setIcon($("#btn_play"), "pause", "Pause");
-            renderQueue();
+            syncPlayerIcons();renderQueue();
 
             // Inspector now playing card
             setText($("#np_panel_title"), title);
@@ -2411,39 +2415,60 @@
             }
         }
 
-        function togglePlay() {
+        function stopPlayback(){
+            previewController.stop(false);finishListeningEvent(false);
+            state.playbackGeneration++;clearTimeout(state.audioRetryTimer);
+            state.playbackDesired=false;state.playbackEnded=false;
+            const audio=$("#audio");audio.pause();
+            if(audio.getAttribute("src"))audio.currentTime=0;
+            setPlaybackState("Stopped");syncPlayerIcons();schedulePlaybackSync();
+        }
+        function retryCurrentAudio(){
+            const audio=$("#audio"),position=Number(audio.currentTime)||0,id=state.queue[state.queueIndex];
+            if(!id)return;
+            if(!state.activeListeningEvent){playCurrent();return;}
+            state.playbackGeneration++;clearTimeout(state.audioRetryTimer);state.audioRetryCount=0;
+            state.playbackDesired=true;state.restorePositionSeconds=position;
+            audio.src="/library/song/"+encodeURIComponent(id)+"?retry="+Date.now();
+            audio.play().catch(()=>setPlaybackState("Retry failed",true));
+        }
+        function togglePlay(){
             if(previewController.active())return previewController.stop(true);
-            const a = $("#audio");
-            if (!a.src) {
-                if (state.queue.length && state.queueIndex < 0) state.queueIndex = 0;
-                if (state.queueIndex >= 0) return playCurrent();
+            const audio=$("#audio");
+            if(state.playbackEnded)return playCurrent();
+            if(!audio.getAttribute("src")){
+                if(state.queueIndex<0)state.queueIndex=MusicShell.nextQueueIndex(state.queue,-1,1,"off",isPlayable);
+                if(state.queueIndex>=0)playCurrent();
                 return;
             }
-            if (a.paused) {
-                state.playbackDesired = true;
-                a.play().catch(() => toast("File missing."));
-            } else {
-                state.playbackDesired = false;
-                a.pause();
+            if(audio.paused){
+                if(!state.activeListeningEvent){
+                    const id=state.queue[state.queueIndex];if(!id)return;
+                    state.activeListeningEvent={id:crypto.randomUUID().replaceAll("-",""),trackId:id,listenedMs:0,lastPositionSeconds:null,lastSentAt:0,occurredAt:new Date().toISOString()};
+                }
+                state.playbackDesired=true;audio.play().catch(()=>setPlaybackState("Could not start playback",true));
+            }else{state.playbackDesired=false;clearTimeout(state.audioRetryTimer);audio.pause();setPlaybackState("Paused");}
+        }
+
+        function nextTrack(dir){
+            const audio=$("#audio");
+            if(dir<0&&state.queueIndex>=0&&audio.currentTime>3){
+                previewController.stop(false);
+                if(state.activeListeningEvent)state.activeListeningEvent.lastPositionSeconds=null;
+                audio.currentTime=0;schedulePlaybackSync();return;
             }
+            const next=MusicShell.nextQueueIndex(state.queue,state.queueIndex,dir,state.repeat==="all"?"all":"off",isPlayable);
+            if(next<0){
+                if(dir>0&&state.queueIndex>=0){finishListeningEvent(false);state.playbackDesired=false;state.playbackEnded=true;audio.pause();setPlaybackState("End of queue");syncPlayerIcons();schedulePlaybackSync();}
+                return;
+            }
+            state.queueIndex=next;playCurrent();
         }
 
-        function nextTrack(dir) {
-            if (!state.queue.length) return;
-            if (state.queueIndex < 0) state.queueIndex = 0;
-            finishListeningEvent(false);
-            if (state.repeat === "one") return playCurrent();
-            const next = state.queueIndex + (dir > 0 ? 1 : -1);
-            if (next < 0) state.queueIndex = state.repeat === "all" ? state.queue.length - 1 : 0;
-            else if (next >= state.queue.length) state.queueIndex = state.repeat === "all" ? 0 : state.queue.length - 1;
-            else state.queueIndex = next;
-            playCurrent();
-        }
-
-        function setShuffle(on) {
-            state.shuffle = !!on;
-            syncPlayerIcons();
-            schedulePlaybackSync();
+        function setShuffle(on){
+            const changed=!!on!==state.shuffle;state.shuffle=!!on;
+            if(changed&&state.shuffle)state.queue=MusicShell.shuffleUpcoming(state.queue,state.queueIndex);
+            renderQueue();syncPlayerIcons();schedulePlaybackSync();
         }
 
         function cycleRepeat() {
@@ -2453,15 +2478,10 @@
             schedulePlaybackSync();
         }
 
-        function onEnded() {
+        function onEnded(){
             if(previewController.active())return;
             finishListeningEvent(true);
-            if (state.repeat === "one") return playCurrent();
-            if (state.shuffle) {
-                const next = Math.floor(Math.random() * state.queue.length);
-                state.queueIndex = next;
-                return playCurrent();
-            }
+            if(state.repeat==="one"&&isPlayable(state.queue[state.queueIndex]))return playCurrent();
             nextTrack(1);
         }
 
@@ -2785,26 +2805,16 @@
             openDeleteModal(type === "smart" ? `Delete the saved rules for “${state.currentPlaylistData?.name || "this playlist"}”?` : `Delete this ${kind}? Songs used only by this playlist will be removed from your library. The audio files remain on disk.`, state.selectedPlaylist);
         });
 
-        $("#btn_queue_clear").addEventListener("click", () => clearQueue());
+        $("#btn_queue_clear").addEventListener("click", () => {if(!$("#audio").paused&&!window.confirm("Clear the entire queue and stop playback?"))return;clearQueue();});
+        $("#btn_queue_clear_upcoming").addEventListener("click",clearUpcoming);
+        $("#btn_stop").addEventListener("click",stopPlayback);
+        $("#btn_retry_audio").addEventListener("click",retryCurrentAudio);
         $("#btn_queue_save").addEventListener("click", () => {
             if (!state.queue.length) return toast("Queue is empty");
             openModal("new_playlist", null, "Queue");
             state.pendingCreateFromQueue = true;
         });
-        $("#btn_queue_shuffle").addEventListener("click", () => {
-            if (state.queue.length < 2) return;
-            const currentVid = state.queue[state.queueIndex] || null;
-            const rest = state.queue.filter((_, idx) => idx !== state.queueIndex);
-            for (let i = rest.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                const tmp = rest[i];
-                rest[i] = rest[j];
-                rest[j] = tmp;
-            }
-            state.queue = currentVid ? [currentVid, ...rest] : rest;
-            state.queueIndex = currentVid ? 0 : -1;
-            renderQueue();
-        });
+        $("#btn_queue_shuffle").addEventListener("click",()=>{state.queue=MusicShell.shuffleUpcoming(state.queue,state.queueIndex);renderQueue();});
 
         $("#library_advanced").addEventListener("click",()=>openSmartPlaylistEditor({rules:state.libraryRule||{logic:"and",rules:[],limit:5000}},null,"library"));
         $("#library_clear_filters").addEventListener("click",clearLibraryFilters);
@@ -2825,9 +2835,7 @@
             const available=new Set(state.songs.filter(row=>row.health_status==="ok").map(row=>row.video_id));
             const ids=MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs).filter(id=>available.has(id));
             if(!ids.length)return toast("No selected playable tracks.");
-            for (const vid of ids) state.queue.push(vid);
-            if (state.queueIndex < 0 && state.queue.length) state.queueIndex = 0;
-            renderQueue();
+            appendQueue(ids);
             toast("Added to queue");
         });
         $("#sel_add_playlist").addEventListener("click", async () => {
@@ -2878,6 +2886,7 @@
         $("#audio").addEventListener("ended", () => onEnded());
         $("#audio").addEventListener("pause", () => {
             MusicShell.setIcon($("#btn_play"), "play", "Play");
+            if(!state.playbackEnded&&!previewController.active()&&$("#audio").paused)setPlaybackState("Paused");
             if (state.activeListeningEvent) {
                 state.activeListeningEvent.lastPositionSeconds = null;
                 sendListeningCheckpoint("played");
@@ -2888,6 +2897,7 @@
             if(previewController.active())previewController.stop(false);
             MusicShell.setIcon($("#btn_play"), "pause", "Pause");
             if (state.activeListeningEvent) state.activeListeningEvent.lastPositionSeconds = $("#audio").currentTime || 0;
+            setPlaybackState("Playing");
             schedulePlaybackSync();
         });
 
@@ -2925,6 +2935,8 @@
                 schedulePlaybackSync();
             }
         });
+        $("#audio").addEventListener("waiting",()=>{if(state.playbackDesired)setPlaybackState("Buffering");});
+        $("#audio").addEventListener("playing",()=>{setPlaybackState("Playing");syncPlayerIcons();});
         $("#audio").addEventListener("loadedmetadata", () => {
             const a = $("#audio");
             if (state.restorePositionSeconds != null && Number.isFinite(a.duration) && a.duration > 0) {
@@ -2933,8 +2945,8 @@
             }
             const dur = a.duration || 0;
             setText($("#p_dur"), dur ? fmtDuration(dur) : "0:00");
-            setText($("#np_progress_text"), `0:00 / ${dur ? fmtDuration(dur) : "0:00"}`);
-            schedulePlaybackSync();
+            setText($("#np_progress_text"), `${fmtDuration(a.currentTime||0)} / ${dur ? fmtDuration(dur) : "0:00"}`);
+            syncPlayerIcons();schedulePlaybackSync();
         });
         $("#audio").addEventListener("error", () => {
             if(previewController.active())return;
@@ -2945,18 +2957,19 @@
             if (audio.error?.code === 2 && state.audioRetryCount < 3 && videoId) {
                 const attempt = ++state.audioRetryCount;
                 const position = Number(audio.currentTime) || 0;
-                const shouldResume = state.playbackDesired;
+                const generation=state.playbackGeneration;
                 const source = `/library/song/${encodeURIComponent(videoId)}?retry=${attempt}`;
                 toast(`Connection interrupted. Reconnecting (${attempt}/3)…`);
                 state.audioRetryTimer = setTimeout(() => {
-                    if (state.queue[state.queueIndex] !== videoId) return;
+                    if (state.queue[state.queueIndex] !== videoId||generation!==state.playbackGeneration||previewController.active()) return;
                     state.restorePositionSeconds = position;
                     audio.src = source;
                     audio.load();
-                    if (shouldResume) audio.play().catch(() => {});
+                    if (state.playbackDesired) audio.play().catch(()=>setPlaybackState("Retry failed",true));
                 }, 700 * attempt);
                 return;
             }
+            state.playbackDesired=false;setPlaybackState("Audio unavailable",true);
             toast("Audio could not be played. Check that the file exists and the browser supports its format.");
             MusicShell.setIcon($("#btn_play"), "play", "Play");
             schedulePlaybackSync();

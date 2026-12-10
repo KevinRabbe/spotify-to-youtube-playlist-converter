@@ -14,6 +14,7 @@
         menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
         queue: '<path d="M3 5h18M3 10h18M3 15h11M16 14l5 4-5 4z"/>',
         play: '<path d="m8 5 12 7-12 7z" fill="currentColor" stroke="none"/>',
+        stop: '<rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/>',
         pause: '<path d="M9 5v14m6-14v14" stroke-width="4"/>',
         previous: '<path d="M5 5v14m14-14L8 12l11 7z" fill="currentColor"/>',
         next: '<path d="M19 5v14M5 5l11 7-11 7z" fill="currentColor"/>',
@@ -286,5 +287,24 @@
         main.addEventListener("volumechange",()=>{preview.volume=main.volume;preview.muted=main.muted;});
         return {start,stop,active:()=>!!snapshot,track:()=>trackId};
     }
-    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,moveItem,builderQuery,createPreviewController};
+    function nextQueueIndex(queue,index,direction,repeat,available=()=>true){
+        const step=direction<0?-1:1;
+        let pos=index<0?(step>0?-1:queue.length):index;
+        for(let i=0;i<queue.length;i++){
+            pos+=step;
+            if(pos<0||pos>=queue.length){if(repeat!=="all")return -1;pos=pos<0?queue.length-1:0;}
+            if(available(queue[pos]))return pos;
+        }
+        return -1;
+    }
+    function shuffleUpcoming(queue,index,random=Math.random){
+        const split=Math.max(0,index+1);
+        return [...queue.slice(0,split),...shuffledCopy(queue.slice(split),random)];
+    }
+    function queueRemove(queue,index,removeIndex){
+        if(!Number.isInteger(removeIndex)||removeIndex<0||removeIndex>=queue.length)return null;
+        const result=queue.slice();result.splice(removeIndex,1);
+        return {queue:result,index:removeIndex<index?index-1:removeIndex===index?-1:index,removedCurrent:removeIndex===index};
+    }
+    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,moveItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove};
 });

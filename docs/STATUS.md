@@ -182,3 +182,7 @@ Updated: 2026-12-10
 - Eighteen reusable JS cases passed under isolated V8 assertion harness (14 prior cases + playlist filtering/snapshot, grouped builder query, actual simulated mutation/failed reorder paths and preview restoration). Browser layout, real media playback, real API/backend and Android not verified here. Playlist updated-time sort, smart pin, named conversion, detailed conflict handling and deletion-policy decisions remain pending. No source changes outside website UI, tests and status.
 
 - Playlist checkpoint follow-up: unified rendered ordering across manual and smart playlists, locked initial builder loading, and made failed initial loading require explicit reload before edits. Nineteen JS regression cases passed in the isolated harness; browser/media/API verification remains outstanding.
+
+## Website UX — queue checkpoint (2026-12-10)
+
+- Corrected repeat-off end behavior, explicit skip under repeat-one, previous/restart, standard shuffle as upcoming-only permutation, duplicate occurrence removal, upcoming-only reorder, append without autoplay, clear upcoming and whole queue confirmation, Stop and Retry actions and playback status. Restore saved queue occurrence by original index. Disabling shuffle retains the displayed queue order. 22 reusable JS tests passed in the isolated V8 harness. Real media/browser/API verification pending. Listening event accounting and smart shuffle remain separate work; no Android or storage changes.
