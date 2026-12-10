@@ -4,6 +4,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
+import android.os.ParcelFileDescriptor
+import android.app.KeyguardManager
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -18,6 +20,7 @@ import androidx.test.uiautomator.uiAutomator
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -125,11 +128,55 @@ class PlaybackServiceIntegrationTest {
         }
 
         uiAutomator {
+            device.pressHome()
             device.openNotification()
             onElement { textAsString() == "Notification fixture" }
             onElements { contentDescription == "Pause" || textAsString() == "Pause" }
             onElements { contentDescription == "Next" || textAsString() == "Next" }
         }
+    }
+
+    @Test
+    fun activeMediaSessionPublishesControlsOnTheSwipeLockScreen() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val secureLockScreen = context.getSystemService(KeyguardManager::class.java).isKeyguardSecure
+        assumeFalse("Automated lock-screen interaction must not attempt to unlock a credential-protected emulator", secureLockScreen)
+        val originalLockScreenDisabled = shell("cmd lock_settings get-disabled").trim() == "true"
+        if (originalLockScreenDisabled) shell("cmd lock_settings set-disabled false")
+        try {
+            val first = wavFile("lockscreen-first.wav", seconds = 20, frequency = 440)
+            val second = wavFile("lockscreen-second.wav", seconds = 20, frequency = 660)
+            val player = requireNotNull(controller)
+            instrumentation.runOnMainSync {
+                player.setMediaItems(listOf(mediaItem("lockscreen-first", "Lock screen fixture", first), mediaItem("lockscreen-second", "Lock next fixture", second)))
+                player.prepare()
+                player.play()
+            }
+            await("lock-screen fixture playing") {
+                var ready = false
+                instrumentation.runOnMainSync {
+                    ready = player.playbackState == Player.STATE_READY && player.isPlaying && player.currentMediaItem?.mediaId == "lockscreen-first"
+                }
+                ready
+            }
+
+            uiAutomator {
+                device.sleep()
+                device.wakeUp()
+                onElement { textAsString() == "Lock screen fixture" }
+                onElements { contentDescription == "Pause" || textAsString() == "Pause" }
+                onElements { contentDescription == "Next" || textAsString() == "Next" }
+                device.swipe(device.displayWidth / 2, device.displayHeight * 4 / 5, device.displayWidth / 2, device.displayHeight / 5, 24)
+                device.pressHome()
+            }
+        } finally {
+            if (originalLockScreenDisabled) shell("cmd lock_settings set-disabled true")
+        }
+    }
+
+    private fun shell(command: String): String {
+        val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }
     }
 
     private fun mediaItem(id: String, title: String, file: File) = MediaItem.Builder()

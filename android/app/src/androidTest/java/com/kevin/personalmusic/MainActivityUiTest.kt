@@ -16,6 +16,7 @@ class MainActivityUiTest {
     fun freshInstallShowsSecureServerSignInAndOfflineEntry() = uiAutomator {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         clearQaAppState(context)
+        device.pressHome()
         watchFor(PermissionDialog) { clickAllow() }
         startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
 

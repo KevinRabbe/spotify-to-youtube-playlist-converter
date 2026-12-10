@@ -5,10 +5,10 @@
 ## Latest verification — Android emulator instrumentation baseline (2026-12-10)
 
 - Device: existing `Pixel_9_Pro_XL` AVD, Android 17 / API 37, serial `emulator-5554`. Commands are pinned to this emulator; the owner's physical phone was not targeted.
-- Command from `android/`: `$env:JAVA_HOME='F:\android_studio\jbr'; $env:ANDROID_SERIAL='emulator-5554'; .\gradlew.bat :app:connectedQaAndroidTest` — passed 5/5 instrumentation checks, 0 failures/errors/skips.
-- Reusable checks: fresh-install sign-in guidance and offline empty state; production Media3 service playback of generated WAV fixtures and explicit Next outside the Activity; natural end-of-track transition; Android SystemUI notification-shade metadata plus Pause/Next controls; isolated production `OfflineStore` SQLite persistence of cached library/playlist data, playlist sync selection, pending listening events and acknowledged-event removal across database reopen, including account isolation.
+- Command from `android/`: `$env:JAVA_HOME='F:\android_studio\jbr'; $env:ANDROID_SERIAL='emulator-5554'; .\gradlew.bat :app:connectedQaAndroidTest` — passed 6/6 instrumentation checks, 0 failures/errors/skips.
+- Reusable checks: fresh-install sign-in guidance and offline empty state; production Media3 service playback of generated WAV fixtures and explicit Next outside the Activity; natural end-of-track transition; Android SystemUI notification-shade metadata plus Pause/Next controls; swipe-keyguard metadata and Pause/Next visibility; isolated production `OfflineStore` SQLite persistence of cached library/playlist data, playlist sync selection, pending listening events and acknowledged-event removal across database reopen, including account isolation.
 - `qa` is an isolated build type with application ID suffix `.qa`; setup clears only this test package's preferences, database and fixture directories. The regular app installation and its saved sessions/library are not reset.
-- This does not verify authenticated FastAPI-to-Android streaming, Android network interruption/resume, SystemUI lock-screen visibility, real audio output or physical-device behavior. Those remain open; the AVD currently has no active keyguard. The cleartext URL policy remains covered by the JVM `ServerEndpointPolicyTest`.
+- The keyguard test uses the AVD's uncredentialed swipe lock and restores its previous enabled/disabled setting; it skips a credential-protected device rather than attempting an unlock. Authenticated FastAPI-to-Android streaming, Android network interruption/resume, real audio output and physical-device behavior remain open. The cleartext URL policy remains covered by the JVM `ServerEndpointPolicyTest`.
 
 ## Latest verification — M9 account-scoped Android Home shortcuts (2026-12-10)
 
