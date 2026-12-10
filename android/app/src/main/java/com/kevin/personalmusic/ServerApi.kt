@@ -201,6 +201,14 @@ class ServerApi(context: Context) {
         }
     }
 
+    fun loadStatistics(): JSONObject {
+        val response = client.newCall(Request.Builder().url(url("api/stats")).header("Accept", "application/json").build()).execute()
+        response.use {
+            if (!it.isSuccessful) throw IOException("Could not load listening statistics (${it.code}).")
+            return JSONObject(it.body?.string().orEmpty())
+        }
+    }
+
     fun audioUrl(trackId: String): String = url("library/song/${Uri.encode(trackId)}")
 
     fun artworkUrl(path: String): String {

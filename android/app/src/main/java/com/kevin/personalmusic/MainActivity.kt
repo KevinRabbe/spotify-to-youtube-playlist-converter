@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -31,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executor
+import org.json.JSONObject
 
 @UnstableApi
 class MainActivity : ComponentActivity() {
@@ -74,6 +76,12 @@ class MainActivity : ComponentActivity() {
     private var appShellVisible = false
     private var activeDestination = "home"
     private var appStatusMessage = "Connected"
+    private var statisticsAccountId = ""
+    private var statisticsServerUrl = ""
+    private var statistics: JSONObject? = null
+    private var statisticsLoadingFor: String? = null
+    private var statisticsError: String? = null
+    private var statisticsRequestGeneration = 0
     private val uiHandler = Handler(Looper.getMainLooper())
     private val playbackTicker = object : Runnable {
         override fun run() {
@@ -287,6 +295,7 @@ class MainActivity : ComponentActivity() {
             "library" -> "Library"
             "playlists" -> "Playlists"
             "downloads" -> "Downloads"
+            "statistics" -> "Statistics"
             "account" -> "Settings & account"
             else -> "Home"
         }
@@ -312,6 +321,7 @@ class MainActivity : ComponentActivity() {
             "library" -> renderLibrary(body)
             "playlists" -> renderPlaylists(body)
             "downloads" -> renderDownloads(body)
+            "statistics" -> renderStatistics(body)
             "account" -> renderAccount(body)
             else -> renderHome(body)
         }
@@ -482,6 +492,125 @@ class MainActivity : ComponentActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 6.dp }
         })
         body.addView(settings)
+        body.addView(AndroidUi.action(this, "Listening statistics") { showDestination("statistics") }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10.dp }
+        })
+    }
+
+    private fun renderStatistics(body: LinearLayout) {
+        val data = statistics
+        if (data == null) {
+            if (offlineMode) {
+                body.addView(emptyState("Statistics unavailable offline", "Reconnect to your server to load listening statistics."))
+                return
+            }
+            val detail = when {
+                statisticsError != null -> statisticsError.orEmpty()
+                statisticsLoadingFor == accountId -> "Loading account listening history…"
+                else -> "Statistics are available while connected to your server."
+            }
+            body.addView(emptyState(if (statisticsError == null) "Listening statistics" else "Statistics unavailable", detail))
+            if (statisticsError != null) body.addView(AndroidUi.action(this, "Try again") { loadStatistics(force = true) })
+            if (statisticsLoadingFor != accountId && statisticsError == null) loadStatistics()
+            return
+        }
+
+        val overview = AndroidUi.card(this)
+        overview.addView(AndroidUi.label(this, "Your listening", 18f, bold = true))
+        val totalSongs = data.optInt("total_songs")
+        val plays = data.optInt("total_plays")
+        val favorites = data.optInt("favorite_songs")
+        val hours = data.optLong("total_listening_ms") / 3_600_000.0
+        overview.addView(AndroidUi.label(this, "$totalSongs tracks · $plays plays · $favorites favorites", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 4.dp, 0, 2.dp) })
+        overview.addView(AndroidUi.label(this, String.format(java.util.Locale.ROOT, "%.1f hours listened", hours), 13f, AndroidUi.ACCENT))
+        body.addView(overview)
+
+        val activity = AndroidUi.card(this)
+        activity.addView(AndroidUi.label(this, "Recorded activity", 16f, bold = true))
+        activity.addView(AndroidUi.label(this, "${data.optInt("meaningful_play_count")} meaningful plays · ${data.optInt("skip_count")} skips · ${data.optInt("listening_sessions")} sessions", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 4.dp, 0, 0) })
+        body.addView(activity)
+
+        renderStatsTrend(body, "Listening · recent days", data.optJSONArray("daily_listening"), "date", 8)
+        renderStatsTrend(body, "Listening · recent months", data.optJSONArray("monthly_listening"), "month", 12)
+        renderStatsRanking(body, "Most played tracks", data.optJSONArray("top_songs"), "title", "play_count")
+        renderStatsRanking(body, "Top artists", data.optJSONArray("top_artists"), "artist", "play_count")
+    }
+
+    private fun renderStatsTrend(parent: LinearLayout, title: String, rows: org.json.JSONArray?, periodKey: String, limit: Int) {
+        addSectionTitle(parent, title)
+        if (rows == null || rows.length() == 0) {
+            parent.addView(emptyState("No recorded listening events", "Listening history will appear here after the server receives playback events."))
+            return
+        }
+        val start = (rows.length() - limit).coerceAtLeast(0)
+        val latest = (start until rows.length()).mapNotNull { rows.optJSONObject(it) }.maxOfOrNull { it.optLong("listened_ms").coerceAtLeast(0L) } ?: 0L
+        for (index in start until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            val bucket = row.optString(periodKey)
+            val listened = row.optLong("listened_ms").coerceAtLeast(0L)
+            val minutes = listened / 60_000L
+            val rowView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(4.dp, 5.dp, 4.dp, 5.dp) }
+            rowView.addView(AndroidUi.label(this, "$bucket · ${minutes / 60}h ${minutes % 60}m", 13f, AndroidUi.PRIMARY_TEXT).apply {
+                contentDescription = "$bucket, ${minutes / 60} hours ${minutes % 60} minutes listened"
+            })
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 1000
+                progress = if (latest > 0) ((listened.toDouble() / latest) * 1000).toInt().coerceIn(0, 1000) else 0
+                progressTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(AndroidUi.CONTROL)
+                contentDescription = "$bucket listening time"
+                minimumHeight = 5.dp
+            }
+            rowView.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 8.dp).apply { topMargin = 4.dp })
+            parent.addView(rowView)
+        }
+    }
+
+    private fun renderStatsRanking(parent: LinearLayout, title: String, rows: org.json.JSONArray?, titleKey: String, countKey: String) {
+        addSectionTitle(parent, title)
+        if (rows == null || rows.length() == 0) {
+            parent.addView(emptyState("Nothing to rank yet", "Ranks use listening history recorded by your account."))
+            return
+        }
+        for (index in 0 until minOf(rows.length(), 5)) {
+            val row = rows.optJSONObject(index) ?: continue
+            val name = row.optString(titleKey).ifBlank { "Unknown" }
+            parent.addView(AndroidUi.label(this, "${index + 1}. $name · ${row.optInt(countKey)} plays", 14f).apply {
+                contentDescription = "${index + 1}, $name, ${row.optInt(countKey)} plays"
+                setPadding(8.dp, 6.dp, 8.dp, 6.dp)
+            })
+        }
+    }
+
+    private fun loadStatistics(force: Boolean = false) {
+        if (accountId.isBlank()) {
+            statisticsError = "Sign in to load account statistics."
+            renderDestination("statistics")
+            return
+        }
+        if (!force && statistics != null && statisticsAccountId == accountId && statisticsServerUrl == api.serverUrl()) return
+        if (statisticsLoadingFor == accountId) return
+        val owner = accountId
+        val server = api.serverUrl()
+        val generation = ++statisticsRequestGeneration
+        statisticsLoadingFor = owner
+        statisticsError = null
+        if (appShellVisible && activeDestination == "statistics") renderDestination("statistics")
+        lifecycleScope.launch {
+            try {
+                val data = withContext(Dispatchers.IO) { api.loadStatistics() }
+                if (generation != statisticsRequestGeneration || owner != accountId || server != api.serverUrl()) return@launch
+                statistics = data
+                statisticsAccountId = owner
+                statisticsServerUrl = server
+                statisticsError = null
+            } catch (error: Exception) {
+                if (generation == statisticsRequestGeneration && owner == accountId && server == api.serverUrl()) statisticsError = error.message ?: "Could not load listening statistics."
+            } finally {
+                if (generation == statisticsRequestGeneration) statisticsLoadingFor = null
+                if (generation == statisticsRequestGeneration && appShellVisible && activeDestination == "statistics" && owner == accountId) renderDestination("statistics")
+            }
+        }
     }
 
     private fun sectionTitle(title: String, subtitle: String = "") = LinearLayout(this).apply {
@@ -738,6 +867,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showLibrary(library: LibrarySnapshot, offline: Boolean) {
+        if (accountId != library.userId || statisticsServerUrl != api.serverUrl()) {
+            statisticsRequestGeneration++
+            statisticsLoadingFor = null
+            statistics = null
+            statisticsError = null
+            statisticsAccountId = ""
+        }
         tracks = library.tracks
         accountId = library.userId
         playlists = library.playlists
