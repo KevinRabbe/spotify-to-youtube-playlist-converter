@@ -1,11 +1,11 @@
-# Personal Music Library — UI and interaction specification
+# Personal Music Library — Website UI and interaction specification
 
-Status: proposed detailed UX plan for owner review; elaborates the approved roadmap without expanding product scope. Based on repository checkpoint 1774caa798637da0fa603051db09ee420e816c3b and the owner's approved desktop shell direction. This is a target specification, not a claim that every control already works. Implement alongside existing M4–M9 gates; preserve functionality and data. Where a capability is incomplete, do not expose a working-looking placeholder.
+Status: approved website design direction and detailed implementation specification for Codex. Based on repository checkpoint 1774caa798637da0fa603051db09ee420e816c3b and the owner's approved three-column desktop shell. Scope: browser application only. This is a target specification, not a claim that every control already works. Preserve functionality and data; follow ROADMAP and AGENTS. No native application redesign or storage-policy redesign is authorized here.
 
 ## 1. Product and design rules
 
 - Personal music player first, administration tool second. Optimize for playing, finding, organizing and rediscovering music.
-- Desktop browser is the primary library-management interface. Native Android is primarily for listening on the go and offline. Both use the same authorized server data; playback queues, position and audio settings are device-local.
+- The browser is the primary library-management interface. Playback queues, position and audio preferences remain independent per device.
 - Use a compact dark interface as the initial visual direction, with neutral surfaces, a restrained accent, readable typography, proper icons, visible focus, and consistent spacing. No imitation of Spotify's visual identity.
 - Artwork: show existing embedded artwork when available; otherwise one neutral music-note fallback. No generated covers, artwork fetching, album identification, cover editor or manual cover setup. Do not make artwork a prominent dependency of a layout.
 - Keep everyday controls visible and advanced actions contextual. One consistent design for buttons, row actions, menus, forms, dialogs, tables and status messages. Icons have accessible names/tooltips; text for destructive or unfamiliar actions.
@@ -13,6 +13,10 @@ Status: proposed detailed UX plan for owner review; elaborates the approved road
 - No external music search/download, lyrics, public profiles, subscriptions or recommendations from external services.
 
 ## 2. Desktop application shell
+
+### Visual design baseline
+
+Use the approved three-column wireframe as the reference for hierarchy, not the current dashboard layout. Retain a dark, compact, desktop-oriented music interface with clear distinction between navigation, content, queue and persistent playback. Initial proposed implementation tokens drawn from the approved wireframe: canvas #11161d, navigation/queue #1e252e, content surface #1b222a, control surface #28323d, primary text #e2e8f0, secondary text #94a3b8, muted teal accent #93c5b7. Tune contrast for accessible text and active/focus states. Use compact 36–40 px track rows, consistent 8/12/16 px spacing, readable labels, proper vector icons, subtle borders; avoid excessive cards, nested boxes, large empty panels and decorative cover grids. Start with a populated 100–120-track synthetic library (varied title lengths, artists, albums, tags, favorites, overlapping manual/smart playlists, realistic listening events, optional existing/test embedded artwork and missing artwork). Use temporary database and synthetic audio, never the owner's library. Evaluate every page at realistic desktop sizes, including 1920×1080 and 1366×768; verify scrolling, selected rows, long queues and collapsed panels. Treat disconnected data separately from a confirmed empty library.
 
 Target desktop structure (not pixel-perfect styling):
 
@@ -107,7 +111,7 @@ My playlists / Smart collections  Open / Play / menu
 
 - Compact track lists, typically 5–8 entries per section initially. Personal playlists and saved smart collections use simple compact rows with name, type, count, optional duration; no artwork grid requirement. Sections show title, relevant count, Play all, optional Shuffle, View all and overflow. View all opens the corresponding Library rule results or playlist detail. A zero-result enabled section shows brief contextual empty state, not a giant empty card.
 - Available sections: recently played, favorites, recently added, personal playlists, frequently played, forgotten favorites, rarely played, unplayed tracks, user-defined smart collections. Default enable the core sections; proposed initial order recent, favorites, added, playlists, forgotten, frequent, rare, unplayed, smart collections. User can hide/show and reorder sections.
-- Customize opens a single panel with checkboxes, drag/order buttons, Edit rule for automatic sections, Restore defaults, Save and Cancel. Changes are drafts until Save. Same account sees saved preferences across clients where supported; no global overwrite.
+- Customize opens a single panel with checkboxes, drag/order buttons, Edit rule for automatic sections, Restore defaults, Save and Cancel. Changes are drafts until Save. Save preferences for the current account; no global overwrite.
 - Automatic sections use the shared rule engine with editable presets. Recently played sorts descending by last-played; favorites filter true; forgotten favorites = favorite and never played or not played in 90 days; rarely played = 1–2 starts; unplayed = zero starts. Relative time presets must remain relative when saved, not freeze today's date. Exact definitions and threshold labels are visible in editor. Smart collection shortcut opens saved rules; do not generate external recommendations.
 - Home is not a second administration screen. No import, account creation, global backups or destructive collection controls here. Track context menu remains available.
 
@@ -127,11 +131,11 @@ Main track table: shared track row and context menu. Scroll efficiently; paginat
 4. Cancel stops remaining work where supported; already committed imports remain and are reported. Retry failed items only where file source remains accessible; otherwise reselect. Refresh library on success, retain filters or offer View imported tracks.
 5. Extract standard embedded tags and artwork if present. No external lookup or manual artwork management. No import of external links. Respect upload caps and backend permissions.
 
-### Metadata, tags, removal
+### Metadata, tags and existing removal controls
 
 Edit track details opens labeled form showing current values and editable personal fields. Save only changed fields. Shared global metadata edits require explicit existing permission; if unsupported, offer only personal title override and tags rather than fake fields. Bulk tags dialog: Add / Remove / Replace, existing tag suggestions, new tag entry, affected count, Save/Cancel; Replace clearly replaces personal tags. Tags do not modify audio metadata on disk.
 
-Removal confirmation states exact operation and effect: Remove from playlist, Remove from my library, or (admin-only separate explicit action) permanently delete unreferenced physical media. Default library removal never deletes audio. A shared-only reference cannot be removed by a reader as if owned. Permanent deletion shows consequences and rejects remaining references. Do not hide a backend permission failure as success. No bulk physical deletion by default.
+Existing removal actions must clearly identify their target (queue, playlist, personal library or physical file) and effect. Preserve the existing authorized server behavior and protection checks. No new physical-deletion workflow, policy, bulk-delete capability or cleanup mechanism is specified here; storage lifecycle decisions are deferred.
 
 ## 6. Playlists — overview and detail
 
@@ -169,7 +173,7 @@ Header: Statistics, time scope selector (last 30 days / last 12 months / all tim
 - Summary cards: actual listening time, track starts, meaningful plays, skips. Library track count/total duration/favorites are collection metrics, visually separate from listening metrics.
 - Trend: compact daily or monthly chart, axis units, hover/focus accessible values, empty state. Use actual event totals; no fabricated historical listening time from legacy play counts. Display historical counts separately if duration is unavailable.
 - Top tracks and artists: name, starts, meaningful plays, listened duration; allow sort by supported metric or label default ranking. Click track opens detail/Library filter; artist opens matching Library filter. Explicit Play control if appropriate. Recently played list links to authorized tracks.
-- Define meaningful play threshold consistently on server and clients; distinguish track starts, actual time, skips and seek jumps. Browser and Android must use one authoritative event accounting model with stable IDs and safe retry; do not double count legacy and modern events. Stats never change when merely viewing a page. Refresh after accepted listening updates.
+- Define meaningful play threshold consistently on server and clients; distinguish track starts, actual time, skips and seek jumps. The browser must use the authoritative server event accounting model with stable IDs and safe retry; do not double count legacy and modern events. Stats never change when merely viewing a page. Refresh after accepted listening updates.
 - No leaderboards, cross-account statistics or editing/deleting historical events from ordinary UI. Do not expose other users' history to administrators by default. No extra charts for decorative purposes.
 
 ## 8. Shared rule editor (Library, Smart playlists, Home, Builder)
@@ -191,10 +195,10 @@ Preview results: 17 tracks / 58 min
 
 - Fields: title, artist, album, genre, custom tags, duration, date added, play count, skip count, last played, favorite, playlist membership.
 - Field determines valid operator/value UI. Text: equals/not equals, contains/does not contain. Number: equals/not, greater/at least/less/at most (nonnegative, duration input minutes/seconds converts to seconds). Date: before/after/on, relative age where required by presets, never played/empty via explicit control. Favorite: yes/no. Tags and playlist membership: contains/does not contain, pick named existing items; never require IDs. No nonsensical comparisons like tag array > number. Backend rejects invalid shapes with controlled 400; editor highlights offending row. Avoid freezing relative date presets.
-- AND/OR groups nest within backend limits (current max depth 6, 100 nodes, max result 5000); show limit errors, not silent truncation. Per-condition exclusion negates condition, group labels explain ALL vs ANY. Empty ALL group can match all if intentional (explicit Match all); empty ANY yields no matches or clear validation, consistently across clients. Support clear/reset; no invalid empty-string hack for never-played.
+- AND/OR groups nest within backend limits (current max depth 6, 100 nodes, max result 5000); show limit errors, not silent truncation. Per-condition exclusion negates condition, group labels explain ALL vs ANY. Empty ALL group can match all if intentional (explicit Match all); empty ANY yields no matches or clear validation, consistently throughout the website. Support clear/reset; no invalid empty-string hack for never-played.
 - Sort and result limit optional; show effective maximum and result count/truncation if applicable. Result preview is debounced or explicit, read-only, cancellable; last response wins. Display errors near fields rather than replacing library with blank screen. No API requests on every keystroke without debounce.
 - Saved smart rules remain dynamic; preview does not save. Prevent circular dependencies. Current backend supports manual/imported membership and rejects smart dependencies; do not expose smart membership until graph validation, authorization and recursive evaluation are implemented and tested. If manual-only restriction remains, clearly document it rather than claim dependency support.
-- Favorite/tag/listening changes feed same authoritative rule inputs on both clients. No separate inconsistent rule implementations for Home and Builder.
+- Favorite/tag/listening changes feed same authoritative rule inputs in the browser. No separate inconsistent rule implementations for Home and Builder.
 
 ## 9. Settings and account management
 
@@ -214,7 +218,7 @@ Use a page with tabs/section navigation: Playback, Appearance, Account, Devices,
 - Administrators see Users subsection: list username/role/active, Create user with password confirmation and role as supported, deactivate/reactivate with warning. No public registration, no viewing existing passwords, no accidental last-admin lockout. Ordinary users do not see administrative controls. Backend remains authority.
 
 ### Library & sharing
-- List own private and shared collections, owner/access label and authorized members. Owners/admins manage grants according to backend; invite/select existing local account only. Regular readers cannot modify another collection. Revoking grant clearly warns about access and next successful offline reconciliation, not promise instant deletion on unreachable phones. Import destination selector respects write permissions. Personal favorites/tags/playlists remain independent.
+- List own private and shared collections, owner/access label and authorized members. Owners/admins manage grants according to backend; invite/select existing local account only. Regular readers cannot modify another collection. Revoking a grant clearly explains which access is affected. Import destination selector respects write permissions. Personal favorites/tags/playlists remain independent.
 
 ### Server (admin only)
 - Read-only connection/health/storage information, documented private VPN setup, configured import roots (read-only if configuration file managed), backup list/Create backup/Restore with explicit target and warning. Restore is destructive: confirm, backup before restore, validate selected backup, report outcome. Do not expose raw secrets, arbitrary path editing, public port forwarding or Funnel; do not put shutdown/restart buttons in ordinary music UI. Host-managed settings remain host-managed unless a safe authorized control actually exists.
@@ -226,48 +230,24 @@ Sign-in: server identity where relevant, username, password, Show password, Sign
 
 Connection banner distinguishes server unreachable, VPN unavailable if identifiable, unauthorized session, and loading. Offer Retry and connection help; no false 0 tracks. Display last confirmed data only for same authorized account and label stale; never pretend cached browser data is offline-playable. Server still required for browser streaming. Import/download failures show recoverable item-level status and clear explanation.
 
-## 11. Native Android — listening-focused adaptation
-
-Do not squeeze desktop three-column UI into phone. Use existing Kotlin/Media3 and a compact mobile layout; no full desktop management replica required by current roadmap.
-
-```text
-Personal Music                       Connection / Settings
-[Search tracks...] 
-Current tab contents
-  Title / Artist       Favorite / Download / More
-  ...
-------------------------------------------------------------
-Mini-player: title / artist               Prev  Play  Next
-Home / Library / Playlists / Downloads
-```
-
-Proposed four destinations: Home (simple recently played/favorites when supported), Library, Playlists, Downloads. Settings from top bar. If Home not yet supported, prioritize Library/Playlists/Downloads and use no empty placeholder destination. Persistent mini-player above bottom navigation. Tap opens Now playing with title, artist, small optional artwork/fallback, seek, time, play/pause, prev/next, shuffle/repeat, favorite, queue and audio settings where supported. Queue sheet supports review and reorder/remove if implemented, device independent. Back closes sheet before navigation; doesn't stop playback. Notification/lock screen/Bluetooth commands go to Media3 service and same queue state.
-
-- First connection screen: private HTTPS server origin, Connect, username/password sign-in, saved-session reconnect, Open downloaded music offline if an existing account has verified files. Explain Tailscale must be connected for online access. No requirement to download next streamed song. Local verified file preferred; otherwise stream. Offline-only queue contains available files only.
-- Library: authorized songs, search and favorites, explicit play, download/remove download and menu. Status per track: not downloaded, queued, downloading (progress/cancel), verified offline, failed (retry), stale/unavailable. No automatic permanent downloads from streaming. Do not show all online tracks as offline-playable.
-- Playlists: browse existing personal lists and authorized shared content, play/shuffle and Keep offline toggle on supported playlist types; show count, offline progress, errors and last successful sync. Smart playlist mobile access/sync only when server API supports correct dynamic membership; no dead controls. Full nested rule editing, bulk tags, metadata editing, imports, administration and backup/restore remain desktop-first, not required as Android duplicates.
-- Downloads: downloaded songs and kept playlists, used storage (unique bytes, not sum of overlapping references), progress/status, retry failed items, Remove download/Stop keeping playlist offline with effect explained. Removing one reference does not delete media needed by another. Remove offline never deletes server originals. Wi-Fi-only shows Waiting for Wi-Fi, manual retry follows policy. Offline metadata/optional embedded artwork cached; no artwork chores.
-- Settings: server URL and reconnect, account/device sign-out, Wi-Fi-only, sync status, audio preferences supported on device. Changing server/account stops playback and isolates cached data; no mixing account queues/metadata/credentials. Clearly distinguish offline access from server session validity. Sign-out disables access to prior account's cached files unless policy explicitly authorizes offline re-entry; protect privacy, don't silently destroy downloaded data. No owner-device testing or install without explicit session authorization.
-- Online/offline state transitions preserve verified offline playback and independently queue listening events. A reconnect refreshes authorized manifest; failures retain accepted valid local data for offline use according to policy, rejected events remain queued and visible. Backend and device tests cover account isolation and stale references.
-
-## 12. Permissions and destructive action matrix
+## 11. Permissions and destructive action matrix
 
 | Action | Regular user | Admin | Scope |
 | --- | --- | --- | --- |
-| Listen/search/seek/download | Yes, authorized tracks | Same | Own device |
+| Listen/search/seek | Yes, authorized tracks | Same | Own device |
 | Favorites/tags/history/preferences | Own only | Own only by default | Account |
 | Create/edit/delete own playlists | Yes | Yes | Personal references |
 | Import music | Writable authorized collection | Writable authorized collection | Deduplicated storage |
 | Share/manage collection | Owner if permitted | Authorized admin | Explicit grants |
 | Edit/remove shared reader's source | No | Only authorized management | Never implied by read access |
 | Remove own library reference | Yes | Yes | No physical deletion by default |
-| Permanently delete audio | No | Explicit, unreferenced only | Physical storage |
+| Existing permanent audio deletion | No | Existing authorized server restrictions | Physical storage |
 | Manage users/global backups/server config | No | Yes, authorized | Server |
 | Revoke own sessions/devices | Yes | Yes | Session/account |
 
-UI hides actions never authorized; disables temporarily unavailable ones with reason; server checks every request. Confirmation for permanent delete, restore, revoke, deactivate, clear playing queue and playlist deletion; ordinary reversible operations should not demand repeated confirmation. Always distinguish remove from queue/playlist/library/device vs delete physical file.
+UI hides actions never authorized; disables temporarily unavailable ones with reason; server checks every request. Preserve existing safety confirmations for destructive operations. Confirm restore, revoke, deactivate, clear playing queue and playlist deletion; ordinary reversible operations should not demand repeated confirmation. Always distinguish remove from queue/playlist/library vs delete physical file.
 
-## 13. Implementation sequence and verification
+## 12. Implementation sequence and verification
 
 This is not a mandate to skip unfinished correctness work or reopen all completed milestones. Follow ROADMAP and AGENTS. Make safe incremental changes; avoid a wholesale framework rewrite.
 
@@ -276,7 +256,7 @@ This is not a mandate to skip unfinished correctness work or reopen all complete
 3. Library and import workflow, personal metadata/tags, permissions and safe removal. Reuse shared rule engine/editor; ensure correct typed operators and errors.
 4. Playlists overview/detail, builder and preview isolation; smart rules and conversion; keyboard and drag/reorder. Reuse components rather than implementing new independent screens.
 5. Home customization and stats, real listening values, responsive lists and meaningful empty states.
-6. Settings/account/devices, supported audio features, Android listening-focused adaptation and offline states. Implement/verify remaining M4–M7 requirements in roadmap order as dependencies permit. Do not claim unsupported audio processing works.
+6. Settings/account/devices, supported browser audio features and connection states. Do not claim unsupported audio processing works.
 7. Polish spacing/typography/focus and reduce large inline JS by extracting cohesive modules while preserving main:app and playback. No artwork project. Document final behavior.
 
 Minimum acceptance (automated first):
@@ -284,11 +264,10 @@ Minimum acceptance (automated first):
 - Distinguish server down vs actual empty library, auth expiry vs forbidden, and failed vs successful mutations. No blank UI masquerading as success.
 - Each primary button has behavioral test covering its actual effect, not only DOM ID presence; menus accessible; no broken or placeholder controls. Test multiple viewport widths and keyboard operation.
 - Import duplicate/conflict/failure; playlist bulk add/remove/reorder, preview restoring prior state; nested smart rule round-trip, invalid typed rules rejected, account preferences isolated.
-- Queue next/previous/end/repeat/shuffle, no unintended repetition, listening-event dedup/retry; controls on all clients use correct device queue.
+- Queue next/previous/end/repeat/shuffle, no unintended repetition, listening-event dedup/retry; browser controls use the correct device queue.
 - Server authorization and physical deletion invariants; original music preservation checks; temporary fixtures only. No live owner library mutations during QA.
-- Android offline/stream transitions, verified downloads, overlapping lists, failure/recovery, session/account separation; use instrumentation/emulator where feasible. Physical-only acceptance consolidated with owner, never one interruption per control.
 - Update docs/STATUS.md and docs/VERIFICATION.md with actual test evidence. Keep implementation, automated verification and physical acceptance distinct. Commit/push meaningful checkpoints.
 
-## 14. Decisions to review
+## 13. Decisions to review
 
-The approved page-shell direction and artwork restriction are fixed by the owner's discussion. Proposed detail defaults here include dark compact style, panel widths, page names, Home ordering, player Previous threshold, paused restore, queue-context semantics, builder preview behavior, mobile tab arrangement, and device-local vs account preference placement. These are practical UX choices for review, not proof of existing implementation. No new product feature or runtime change is authorized by this document alone. Adjust details if owner feedback requires it; do not expand beyond the agreed roadmap.
+The approved page-shell direction and artwork restriction are fixed by the owner's discussion. Proposed detail defaults here include dark compact style, panel widths, page names, Home ordering, player Previous threshold, paused restore, queue-context semantics, builder preview behavior, and device-local vs account preference placement. These are proposed detailed website UX defaults within the approved layout; not proof of existing implementation. No new product feature, native-app redesign or storage-policy change is authorized by this document alone. Adjust details if owner feedback requires it; do not expand beyond the agreed roadmap.
