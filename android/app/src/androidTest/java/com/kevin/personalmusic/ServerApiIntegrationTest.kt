@@ -1,0 +1,111 @@
+package com.kevin.personalmusic
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.security.MessageDigest
+
+@RunWith(AndroidJUnit4::class)
+class ServerApiIntegrationTest {
+    private val context by lazy { InstrumentationRegistry.getInstrumentation().targetContext }
+    private lateinit var server: MockWebServer
+    private lateinit var api: ServerApi
+
+    @Before
+    fun setUp() {
+        clearQaAppState(context)
+        val certificate = HeldCertificate.Builder()
+            .addSubjectAlternativeName("localhost")
+            .addSubjectAlternativeName("127.0.0.1")
+            .build()
+        val serverCertificates = HandshakeCertificates.Builder()
+            .heldCertificate(certificate)
+            .build()
+        val trustedCertificates = HandshakeCertificates.Builder()
+            .addTrustedCertificate(certificate.certificate)
+            .build()
+        server = MockWebServer().apply { useHttps(serverCertificates.sslSocketFactory(), false); start() }
+        api = ServerApi(context) { builder ->
+            builder.sslSocketFactory(trustedCertificates.sslSocketFactory(), trustedCertificates.trustManager)
+        }
+        api.setServerUrl(server.url("/").toString().trimEnd('/'))
+    }
+
+    @After
+    fun tearDown() {
+        if (::server.isInitialized) server.shutdown()
+    }
+
+    @Test
+    fun secureLoginCookieAuthorizesLibraryAndResumableAudioDownload() {
+        val audio = byteArrayOf(82, 73, 70, 70, 87, 65, 86, 69, 1, 2, 3, 4)
+        val hash = MessageDigest.getInstance("SHA-256").digest(audio).joinToString("") { "%02x".format(it) }
+        server.enqueue(
+            MockResponse()
+                .setHeader("Set-Cookie", "session=synthetic-session; Path=/; Secure; HttpOnly; SameSite=Lax")
+                .setBody("{\"user_id\":\"qa-account\"}")
+        )
+        server.enqueue(MockResponse().setBody("{\"device\":{\"id\":\"fixture-device\"}}"))
+        server.enqueue(
+            MockResponse().setBody(
+                """{"context":{"user_id":"qa-account"},"songs":{"fixture":{"title":"Synthetic HTTPS track","artist":"QA artist","album":"QA album","duration_seconds":1,"content_sha256":"$hash","byte_size":${audio.size}}}}"""
+            )
+        )
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(audio)))
+
+        assertEquals("qa-account", api.login("qa-user", "synthetic-password"))
+        assertEquals("session=synthetic-session", api.cookieHeaderFor("${api.serverUrl()}/api/library"))
+        assertEquals("fixture-device", api.registerDevice("qa-account"))
+        val library = api.loadLibrary()
+        assertEquals("qa-account", library.userId)
+        assertEquals("Synthetic HTTPS track", library.tracks.single().title)
+        assertEquals(hash, library.tracks.single().contentSha256)
+
+        val destination = File(context.cacheDir, "server-api-fixture.part")
+        destination.delete()
+        try {
+            api.downloadTrack(library.tracks.single(), destination)
+            assertArrayEquals(audio, destination.readBytes())
+
+            val login = server.takeRequest()
+            assertEquals("POST", login.method)
+            assertEquals("/auth/login", login.path)
+            assertTrue(login.body.readUtf8().contains("synthetic-password"))
+            val registration = server.takeRequest()
+            assertEquals("POST", registration.method)
+            assertEquals("/api/devices", registration.path)
+            assertEquals("session=synthetic-session", registration.getHeader("Cookie"))
+            val libraryRequest = server.takeRequest()
+            assertEquals("/api/library", libraryRequest.path)
+            assertEquals("session=synthetic-session", libraryRequest.getHeader("Cookie"))
+            val audioRequest = server.takeRequest()
+            assertEquals("/library/song/fixture", audioRequest.path)
+            assertEquals("session=synthetic-session", audioRequest.getHeader("Cookie"))
+            server.enqueue(MockResponse())
+            server.enqueue(MockResponse())
+            api.logout()
+            assertTrue("Logout must clear the encrypted in-app session", api.cookieHeaderFor("${api.serverUrl()}/api/library").isBlank())
+            assertTrue(api.savedAccountId().isBlank())
+            val revokeDevice = server.takeRequest()
+            assertEquals("DELETE", revokeDevice.method)
+            assertEquals("/api/devices/fixture-device", revokeDevice.path)
+            assertEquals("session=synthetic-session", revokeDevice.getHeader("Cookie"))
+            val logout = server.takeRequest()
+            assertEquals("POST", logout.method)
+            assertEquals("/auth/logout", logout.path)
+        } finally {
+            destination.delete()
+        }
+    }
+}

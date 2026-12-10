@@ -111,11 +111,18 @@ class EncryptedCookieJar(context: Context) : CookieJar {
     }
 }
 
-class ServerApi(context: Context) {
+class ServerApi private constructor(context: Context, clientBuilder: OkHttpClient.Builder) {
+    constructor(context: Context) : this(context, OkHttpClient.Builder())
+
+    internal constructor(context: Context, configureClient: (OkHttpClient.Builder) -> Unit) : this(
+        context,
+        OkHttpClient.Builder().apply(configureClient),
+    )
+
     private val preferences = context.getSharedPreferences("server_config", Context.MODE_PRIVATE)
     private val devicePreferences = context.getSharedPreferences("device_state", Context.MODE_PRIVATE)
     val cookieJar = EncryptedCookieJar(context)
-    private val client = OkHttpClient.Builder()
+    private val client = clientBuilder
         .cookieJar(cookieJar)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
