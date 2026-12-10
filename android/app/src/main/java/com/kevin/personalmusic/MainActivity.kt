@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -121,7 +122,11 @@ class MainActivity : ComponentActivity() {
                     status.text = "No tracks are available to shuffle."
                     return@setOnClickListener
                 }
-                val shuffled = IntelligentShuffle.order(visibleTracks)
+                val shuffled = IntelligentShuffle.order(
+                    visibleTracks,
+                    avoidSameArtist = offlineStore.avoidSameArtistOnShuffle(),
+                    favorFavorites = offlineStore.favorFavoritesOnShuffle(),
+                )
                 val queue = PlaybackService.mediaItems(api, offlineStore, accountId, shuffled)
                 controller?.let { player ->
                     player.setMediaItems(queue, 0, 0L)
@@ -134,6 +139,20 @@ class MainActivity : ComponentActivity() {
         controls.addView(Button(this).apply { text = "Play / pause"; setOnClickListener { controller?.let { if (it.isPlaying) it.pause() else it.play() } } })
         controls.addView(Button(this).apply { text = "Next"; setOnClickListener { controller?.seekToNextMediaItem() } })
         root.addView(controls, matchWrap())
+        val shuffleSettings = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        shuffleSettings.addView(CheckBox(this).apply {
+            text = "Avoid same artist"
+            setTextColor(0xFFB8C3D0.toInt())
+            isChecked = offlineStore.avoidSameArtistOnShuffle()
+            setOnCheckedChangeListener { _, checked -> offlineStore.setAvoidSameArtistOnShuffle(checked) }
+        })
+        shuffleSettings.addView(CheckBox(this).apply {
+            text = "Favor favorites"
+            setTextColor(0xFFB8C3D0.toInt())
+            isChecked = offlineStore.favorFavoritesOnShuffle()
+            setOnCheckedChangeListener { _, checked -> offlineStore.setFavorFavoritesOnShuffle(checked) }
+        })
+        root.addView(shuffleSettings, matchWrap())
 
         songs = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(songs) }

@@ -155,6 +155,10 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
 
     fun wifiOnly(): Boolean = preferences.getBoolean("wifi_only", true)
     fun setWifiOnly(enabled: Boolean) { preferences.edit().putBoolean("wifi_only", enabled).apply() }
+    fun avoidSameArtistOnShuffle(): Boolean = preferences.getBoolean("shuffle_avoid_same_artist", true)
+    fun setAvoidSameArtistOnShuffle(enabled: Boolean) { preferences.edit().putBoolean("shuffle_avoid_same_artist", enabled).apply() }
+    fun favorFavoritesOnShuffle(): Boolean = preferences.getBoolean("shuffle_favor_favorites", false)
+    fun setFavorFavoritesOnShuffle(enabled: Boolean) { preferences.edit().putBoolean("shuffle_favor_favorites", enabled).apply() }
 
     fun isOnWifi(): Boolean {
         val manager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager

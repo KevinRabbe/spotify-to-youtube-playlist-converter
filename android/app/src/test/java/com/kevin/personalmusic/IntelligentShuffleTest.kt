@@ -3,10 +3,11 @@ package com.kevin.personalmusic
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IntelligentShuffleTest {
-    private fun track(id: String, artist: String) = Track(
+    private fun track(id: String, artist: String, favorite: Boolean = false) = Track(
         id = id,
         title = id,
         artist = artist,
@@ -15,7 +16,7 @@ class IntelligentShuffleTest {
         artworkUrl = "",
         contentSha256 = "",
         byteSize = 0,
-        favorite = false,
+        favorite = favorite,
     )
 
     @Test
@@ -37,5 +38,15 @@ class IntelligentShuffleTest {
     fun fallsBackWhenOnlyOneArtistIsAvailable() {
         val tracks = listOf(track("a1", "Same"), track("a2", "same"), track("a3", " SAME "))
         assertEquals(3, IntelligentShuffle.order(tracks, Random(1)).size)
+    }
+
+    @Test
+    fun favoriteWeightCanBeEnabledWithoutDroppingTracks() {
+        val tracks = listOf(track("favorite", "A", favorite = true), track("regular", "B"))
+        val favoriteFirst = (0 until 100).count { seed ->
+            IntelligentShuffle.order(tracks, Random(seed), avoidSameArtist = false, favorFavorites = true).first().favorite
+        }
+        assertEquals(2, IntelligentShuffle.order(tracks, Random(31), avoidSameArtist = false, favorFavorites = true).size)
+        assertTrue("Expected favorite weighting to affect ordering, got $favoriteFirst/100", favoriteFirst > 55)
     }
 }
