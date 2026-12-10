@@ -216,6 +216,7 @@
                         <section class="panel settings-panel" id="settings_panel_appearance" role="tabpanel" aria-labelledby="settings_tab_appearance" hidden>
                             <div class="panel-header"><div class="panel-title">Appearance and layout</div></div>
                             <p class="stat-sub">Layout choices are saved in this browser on this device.</p>
+                            <label class="field">Library density<select class="select" id="settings_density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label>
                             <div class="settings-actions"><button class="btn btn-secondary btn-sm" id="settings_toggle_navigation" type="button">Toggle navigation width</button><button class="btn btn-secondary btn-sm" id="settings_toggle_queue" type="button">Show or hide queue</button></div>
                         </section>
                         <section class="panel settings-panel" id="settings_panel_account" role="tabpanel" aria-labelledby="settings_tab_account" hidden>
@@ -563,6 +564,7 @@
             ruleEditorMode: "smart", ruleEditorVersion: 0, rulePreviewRequest: 0,
             libraryRule: null, libraryRuleIds: null, libraryRuleRequest: 0,
             libraryScopeId: "", libraryColumns: ["album", "plays", "duration"],
+            libraryDensity: "comfortable",
             importedTrackIds: [], importedFilterIds: null, importBusy: false, importDestinationId: "",
             songs: [],
             stats: null,
@@ -1259,6 +1261,10 @@
             if (generation !== refreshGeneration) return;
             state.library = library;
             const userId = String(library.context?.user_id || "anonymous");
+            const densityKey = `sp_lite_density:${userId}`;
+            try { state.libraryDensity = localStorage.getItem(densityKey) === "compact" ? "compact" : "comfortable"; } catch (_) { state.libraryDensity = "comfortable"; }
+            if (document.body) document.body.dataset.density = state.libraryDensity;
+            $("#settings_density").value = state.libraryDensity;
             const ownedCollections = (library.collections || []).filter(collection => String(collection.owner_user_id) === userId);
             const destinationIds = new Set(ownedCollections.map(collection => String(collection.id)));
             const destinationKey = `sp_lite_import_destination:${userId}`;
@@ -3083,6 +3089,11 @@
             const selected = String($("#import_destination").value || "");
             state.importDestinationId = owned.has(selected) ? selected : "";
             try { localStorage.setItem(`sp_lite_import_destination:${state.library?.context?.user_id || "anonymous"}`,state.importDestinationId); } catch (_) {}
+        });
+        $("#settings_density").addEventListener("change", () => {
+            state.libraryDensity = $("#settings_density").value === "compact" ? "compact" : "comfortable";
+            if (document.body) document.body.dataset.density = state.libraryDensity;
+            try { localStorage.setItem(`sp_lite_density:${state.library?.context?.user_id || "anonymous"}`,state.libraryDensity); } catch (_) {}
         });
         for (const name of ["album", "plays", "duration"]) $("#library_column_" + name).addEventListener("change", () => {
             state.libraryColumns = ["album", "plays", "duration"].filter(column => $("#library_column_" + column).checked);

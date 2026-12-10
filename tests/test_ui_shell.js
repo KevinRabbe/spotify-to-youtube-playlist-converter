@@ -41,7 +41,7 @@ test("actual inline browser script parses and IDs remain unique",()=>{
     assert.equal((html.match(/<audio id="audio"/g)||[]).length,1);
 });
 test("approved shell bindings and distinct playlist search are present",()=>{
-    for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_close_inspector","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search","library_scope","library_column_album","library_column_plays","library_column_duration","library_columns_reset"]) assert.match(html,new RegExp('id="'+id+'"'));
+    for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_close_inspector","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search","library_scope","library_column_album","library_column_plays","library_column_duration","library_columns_reset","settings_density"]) assert.match(html,new RegExp('id="'+id+'"'));
     assert.ok(html.includes('playPlaylistRows(data,rows,rows[idx].video_id)'));
     assert.ok(!html.includes("setInspectorHidden("));
 });
@@ -56,6 +56,9 @@ test("library collection scope filters rows and column choices persist by accoun
     assert.deepEqual(a.app.state.libraryColumns,["album","duration"]);
     assert.equal(a.storage.get("sp_lite_library_columns:test-user"),JSON.stringify(["album","duration"]));
     assert.equal(a.storage.get("sp_lite_library_scope:test-user"),"private:test-user");
+    a.get("settings_density").value="compact";a.get("settings_density").emit("change");
+    assert.equal(a.app.state.libraryDensity,"compact");
+    assert.equal(a.storage.get("sp_lite_density:test-user"),"compact");
 });
 
 function createHarness(html, ui, width=1366, initialFailure=false) {

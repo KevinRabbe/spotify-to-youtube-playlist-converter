@@ -300,9 +300,12 @@ async function main() {
         assert.equal(adminSettings.adminPanelHidden, false, "administrators should see account administration");
         await cdp.evaluate("document.querySelector('#settings_tab_appearance').click()");
         await waitFor("Appearance settings tab", async () => await cdp.evaluate("!document.querySelector('#settings_panel_appearance').hidden"));
-        const appearance = await cdp.evaluate(`(() => ({selected:document.querySelector('#settings_tab_appearance').getAttribute('aria-selected'),controls:document.querySelectorAll('#settings_panel_appearance button').length,overflow:document.body.scrollWidth-innerWidth}))()`);
+        await cdp.evaluate("(()=>{const select=document.querySelector('#settings_density');select.value='compact';select.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        const appearance = await cdp.evaluate(`(() => ({selected:document.querySelector('#settings_tab_appearance').getAttribute('aria-selected'),controls:document.querySelectorAll('#settings_panel_appearance button').length,density:document.body.dataset.density,preference:Object.keys(localStorage).find(key=>key.startsWith('sp_lite_density:')),overflow:document.body.scrollWidth-innerWidth}))()`);
         assert.equal(appearance.selected, "true");
         assert.equal(appearance.controls, 2);
+        assert.equal(appearance.density, "compact", "density selection should update the rendered interface");
+        assert.ok(appearance.preference?.startsWith("sp_lite_density:"), "density should persist under the signed-in account key");
         assert.ok(appearance.overflow <= 1, `Appearance settings overflow: ${JSON.stringify(appearance)}`);
 
         const readerCreated = await fetch(`${base}/api/users`, {

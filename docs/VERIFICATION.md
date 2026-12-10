@@ -16,6 +16,11 @@
 - `python -m py_compile main.py database.py config.py security.py`, `node --check tests/browser_smoke.cjs` and `git diff --check` passed. No Android source or physical device was changed.
 - User-visible progress is non-blocking, but import cancellation and precise per-file progress remain unimplemented; human visual/physical acceptance remains pending.
 
+## Latest verification — M9 account-scoped density (2026-12-10)
+
+- Browser DOM regression suite passed 37/37. Chrome smoke changed density to compact, observed the `data-density` layout state and confirmed the local preference key includes the signed-in user ID. Desktop and compact viewport overflow checks remained at zero; no browser exceptions.
+- `python -m py_compile main.py database.py config.py security.py`, `node --check tests/browser_smoke.cjs` and `git diff --check` passed. No backend, Android or physical-device behavior changed.
+
 ## Latest verification — M8 filename conflict choice (2026-12-10)
 
 - Backend: the full suite passed 68 tests with one Windows symlink fixture skipped. Tests use isolated temporary data and synthetic WAV files; they cover schema v7-to-v8 migration, per-user original filenames, retaining or skipping different-content name conflicts, exact duplicate deduplication, and configured-folder imports.

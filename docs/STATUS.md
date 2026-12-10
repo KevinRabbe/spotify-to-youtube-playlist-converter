@@ -252,3 +252,9 @@ Updated: 2026-12-10
 - Isolated API tests cover collection creation/name validation, destination ownership, persistent membership and shared-blob reuse. Rendered Chrome creates a second destination, imports an existing synthetic track into it, confirms the original library remains intact, and browses the destination scope.
 - Full isolated backend suite passed 68 tests with one Windows symlink fixture skipped; browser DOM regression suite passed 37/37; Chrome CDP smoke passed with zero JS exceptions and no desktop/compact overflow. Import cancellation/progress reporting beyond the current non-blocking status, plus human visual and physical acceptance, remain pending.
 - No phone was accessed or updated.
+
+## M9 — Account-scoped Library density (2026-12-10)
+
+- Settings → Appearance now offers comfortable and compact Library density. The choice is applied immediately and stored per signed-in account in this browser profile; it tightens table, Home and playlist-builder rows without replacing the existing desktop/compact responsive layouts.
+- Browser DOM suite passed 37/37. Chrome CDP smoke confirmed compact density selection and account-keyed persistence, alongside collection scopes/destinations, column visibility/reset, conflict decisions, tags, Statistics and account-gated Settings. No JS exceptions or horizontal overflow. Python syntax, browser-script syntax and `git diff --check` passed.
+- Android source and physical-device acceptance were not touched. Human visual review remains pending.

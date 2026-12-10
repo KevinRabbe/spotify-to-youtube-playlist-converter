@@ -204,6 +204,9 @@ body.app-console {
 .app-console .library-column-options label{display:flex;align-items:center;gap:8px;font-size:12px;white-space:nowrap}
 .app-console .library-column-options input{width:auto;margin:0}
 .app-console [data-library-column][hidden]{display:none!important}
+.app-console[data-density=compact] .table-compact td{padding-top:.28rem;padding-bottom:.28rem}
+.app-console[data-density=compact] .home-song-row{min-height:32px}
+.app-console[data-density=compact] .builder-track-row{min-height:32px;padding-top:2px;padding-bottom:2px}
 .app-console .rule-preview{margin-top:12px;border:1px solid #46635d;background:#263b39;padding:10px;border-radius:5px;font-size:13px;line-height:1.5}
 .app-console .smart-rule-row .smart-rule-playlist{min-width:120px;flex:2 1 180px}
 .app-console .import-result{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 16px;border-bottom:1px solid var(--panel-border);background:#263b39;font-size:13px}
