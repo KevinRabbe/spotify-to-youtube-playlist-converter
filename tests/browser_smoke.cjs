@@ -398,6 +398,15 @@ async function main() {
         assert.equal(stats12m.bars, 12, "the monthly trend should render twelve calendar months");
         assert.ok(stats12m.overflow <= 1, `monthly Statistics page overflows horizontally: ${JSON.stringify(stats12m)}`);
 
+        await cdp.evaluate("document.querySelector('#nav_library').click()");
+        await waitFor("Library before natural transition", async () => await cdp.evaluate("!document.querySelector('#view_library').hidden"));
+        await cdp.evaluate("document.querySelector('#library_play_all').click()");
+        await waitFor("first synthetic track playback", async () => await cdp.evaluate("!document.querySelector('#audio').paused && document.querySelector('#audio').readyState>=2"));
+        const naturalStart = await cdp.evaluate("document.querySelector('#np_title').textContent.trim()");
+        await waitFor("natural online track transition", async () => await cdp.evaluate(`!document.querySelector('#audio').paused && document.querySelector('#np_title').textContent.trim()!==${JSON.stringify(naturalStart)} && document.querySelector('#audio').readyState>=2`), 15000);
+        const naturalTransition = await cdp.evaluate("({title:document.querySelector('#np_title').textContent.trim(),paused:document.querySelector('#audio').paused,readyState:document.querySelector('#audio').readyState})");
+        await cdp.evaluate("document.querySelector('#btn_stop').click()");
+
         await cdp.evaluate("document.querySelector('#nav_account').click()");
         await waitFor("administrator Settings", async () => await cdp.evaluate("!document.querySelector('#view_account').hidden && document.querySelector('#account_identity')?.textContent.includes('browser-test') && document.querySelector('#account_devices')?.children.length>0 && !document.querySelector('#settings_tab_server').hidden"));
         const adminSettings = await cdp.evaluate(`(() => ({title:document.querySelector('#view_title')?.textContent.trim(),serverHidden:document.querySelector('#settings_tab_server').hidden,adminPanelHidden:document.querySelector('#admin_accounts_panel').hidden}))()`);
@@ -455,7 +464,7 @@ async function main() {
         assert.ok(mobile.width <= mobile.viewport + 1, `mobile page overflows horizontally: ${JSON.stringify(mobile)}`);
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, playbackTransition, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, playbackTransition, naturalTransition, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}
