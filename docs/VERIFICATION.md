@@ -4,12 +4,13 @@
 
 ## Latest run — 2026-12-10
 
-- Backend: 43 unittests pass with `MODE=local` and temporary data, media, backup and temp roots; includes v5 migration, normalized smart-playlist persistence, per-user tags, smart rules and listening aggregates.
+- Backend: 45 unittests pass with `MODE=local` and temporary data, media, backup and temp roots; includes v6 migration, normalized smart-playlist and Home-preference persistence, per-user tags, smart rules and listening aggregates.
 - Static checks: Python `py_compile`, `node --check` on the extracted actual inline browser script and `git diff --check` pass.
 - Android: Gradle wrapper `:app:assembleDebug` and `:app:testDebugUnitTest` pass; 12 JVM tests cover HTTPS endpoint/same-origin artwork policy, configurable intelligent-shuffle behavior, played/skipped event payloads, and offline blob integrity. No emulator image is installed. No physical device was targeted.
 - Browser interaction: not run. Playwright/Selenium are not installed in the available Python environment, and browser-based authentication is unavailable during unattended work. Do not treat syntax checks or API tests as UI acceptance.
 - M8 UI offers a flat AND/OR rule editor with conditions, exclusions, sort, limit, saved smart playlists, playback and conversion to a manual playlist. Nested-group editing and the dedicated playlist builder still need implementation/verification.
-- M7 has Android settings for same-artist spacing and favorite weighting, with JVM coverage. Less-recently-played/skip-aware weighting, crossfade, gapless behavior, equalizer, normalization and audio-output behavior remain unimplemented/unverified. M9 statistics and Home collection sections are partial; Home customization remains open.
+- M7 has Android settings for same-artist spacing and favorite weighting, with JVM coverage. Less-recently-played/skip-aware weighting, crossfade, gapless behavior, equalizer, normalization and audio-output behavior remain unimplemented/unverified. M9 statistics and Home collection sections are partial; further visual refinement remains open.
+- Home section choices now persist through authenticated, account-scoped preferences and pass API/database-isolation tests. Browser interaction and visual layout checks remain pending.
 
 ## Existing evidence and physical acceptance state
 

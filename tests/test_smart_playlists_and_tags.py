@@ -102,6 +102,30 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         self.assertEqual(stats["listening_sessions"], 2)
         self.assertEqual(stats["daily_listening"][-1]["listened_ms"], 49000)
 
+    def test_home_preferences_persist_and_are_account_private(self):
+        sections = ["favorites", "smart_playlists"]
+        saved = self.client.put("/api/preferences", json={"home_sections": sections})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(self.client.get("/api/preferences").json()["home_sections"], sections)
+        state = database.load_state(main._database_path())
+        self.assertEqual(state["users"][main.DEFAULT_USER_ID]["preferences"]["home_sections"], sections)
+        with database.connection(main._database_path()) as conn:
+            projection = conn.execute("SELECT preferences_json FROM user_preferences WHERE user_id=?", (main.DEFAULT_USER_ID,)).fetchone()
+        self.assertEqual(json.loads(projection["preferences_json"])["home_sections"], sections)
+
+        created = self.client.post("/api/users", json={"username": "guest", "password": "guest-password-123", "role": "user"})
+        self.assertEqual(created.status_code, 201, created.text)
+        self.client.post("/auth/logout")
+        guest = AuthenticatedTestClient(main.app)
+        self.assertEqual(guest.post("/auth/login", json={"username": "guest", "password": "guest-password-123"}).status_code, 200)
+        self.assertEqual(guest.get("/api/preferences").json()["home_sections"], list(main.HOME_SECTION_IDS))
+
+    def test_home_preferences_reject_unknown_and_duplicate_sections(self):
+        unknown = self.client.put("/api/preferences", json={"home_sections": ["not-a-section"]})
+        self.assertEqual(unknown.status_code, 400)
+        duplicate = self.client.put("/api/preferences", json={"home_sections": ["favorites", "favorites"]})
+        self.assertEqual(duplicate.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

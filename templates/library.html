@@ -81,17 +81,17 @@
             <section class="view" id="view_home" hidden>
                 <div class="panel home-welcome">
                     <div><div class="panel-title" id="home_greeting">Your music, ready to play</div><div class="home-subtitle">Pick up where you left off or add music to your library.</div></div>
-                    <div class="home-actions"><button class="btn btn-primary" id="home_import" type="button">Import music</button><button class="btn btn-secondary" id="home_open_library" type="button">Open library</button></div>
+                    <div class="home-actions"><button class="btn btn-primary" id="home_import" type="button">Import music</button><button class="btn btn-secondary" id="home_open_library" type="button">Open library</button><button class="btn btn-secondary" id="home_configure" type="button">Configure Home</button></div>
                 </div>
                 <div class="home-columns">
-                    <section class="panel"><div class="panel-header"><div class="panel-title">Recently played</div></div><div id="home_recent" class="home-track-list"></div></section>
-                    <section class="panel"><div class="panel-header"><div class="panel-title">Favorites</div></div><div id="home_favorites" class="home-track-list"></div></section>
-                    <section class="panel"><div class="panel-header"><div class="panel-title">Recently added</div></div><div id="home_added" class="home-track-list"></div></section>
-                    <section class="panel"><div class="panel-header"><div class="panel-title">Frequently played</div></div><div id="home_frequent" class="home-track-list"></div></section>
-                    <section class="panel"><div class="panel-header"><div class="panel-title">Forgotten favorites</div></div><div id="home_forgotten" class="home-track-list"></div></section>
-                    <section class="panel"><div class="panel-header"><div class="panel-title">Unplayed</div></div><div id="home_unplayed" class="home-track-list"></div></section>
-                    <section class="panel"><div class="panel-header"><div class="panel-title">Your playlists</div></div><div id="home_playlists" class="home-track-list"></div></section>
-                    <section class="panel"><div class="panel-header"><div class="panel-title">Smart collections</div><button class="btn btn-secondary btn-sm" type="button" id="home_new_smart_playlist">Create</button></div><div id="home_smart" class="home-track-list"></div></section>
+                    <section class="panel" data-home-section="recently_played"><div class="panel-header"><div class="panel-title">Recently played</div></div><div id="home_recent" class="home-track-list"></div></section>
+                    <section class="panel" data-home-section="favorites"><div class="panel-header"><div class="panel-title">Favorites</div></div><div id="home_favorites" class="home-track-list"></div></section>
+                    <section class="panel" data-home-section="recently_added"><div class="panel-header"><div class="panel-title">Recently added</div></div><div id="home_added" class="home-track-list"></div></section>
+                    <section class="panel" data-home-section="frequently_played"><div class="panel-header"><div class="panel-title">Frequently played</div></div><div id="home_frequent" class="home-track-list"></div></section>
+                    <section class="panel" data-home-section="forgotten_favorites"><div class="panel-header"><div class="panel-title">Forgotten favorites</div></div><div id="home_forgotten" class="home-track-list"></div></section>
+                    <section class="panel" data-home-section="unplayed_tracks"><div class="panel-header"><div class="panel-title">Unplayed</div></div><div id="home_unplayed" class="home-track-list"></div></section>
+                    <section class="panel" data-home-section="manual_playlists"><div class="panel-header"><div class="panel-title">Your playlists</div></div><div id="home_playlists" class="home-track-list"></div></section>
+                    <section class="panel" data-home-section="smart_playlists"><div class="panel-header"><div class="panel-title">Smart collections</div><button class="btn btn-secondary btn-sm" type="button" id="home_new_smart_playlist">Create</button></div><div id="home_smart" class="home-track-list"></div></section>
                 </div>
             </section>
 
@@ -281,6 +281,13 @@
         </aside>
     </div>
 
+    <div class="modal-backdrop" id="home_preferences_backdrop" hidden></div>
+    <div class="modal" id="home_preferences_modal" hidden role="dialog" aria-modal="true" aria-labelledby="home_preferences_title">
+        <div class="modal-header"><div class="modal-title" id="home_preferences_title">Configure Home</div><button class="icon-btn" id="home_preferences_close" type="button" title="Close">x</button></div>
+        <div class="modal-body"><div class="confirm-text">Choose the sections shown on your Home page. This setting follows your account across devices.</div><div id="home_section_options" class="home-section-options"></div></div>
+        <div class="modal-footer"><button class="btn btn-secondary" id="home_preferences_cancel" type="button">Cancel</button><button class="btn btn-primary" id="home_preferences_save" type="button">Save Home</button></div>
+    </div>
+
     <!-- Modal: smart playlist rules -->
     <div class="modal-backdrop" id="smart_modal_backdrop" hidden></div>
     <div class="modal modal-wide" id="smart_modal" hidden role="dialog" aria-modal="true" aria-labelledby="smart_modal_title">
@@ -440,12 +447,18 @@
     <script>
         const $ = (sel) => document.querySelector(sel);
         const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+        const HOME_SECTIONS = [
+            ["recently_played", "Recently played"], ["favorites", "Favorites"], ["recently_added", "Recently added"],
+            ["frequently_played", "Frequently played"], ["forgotten_favorites", "Forgotten favorites"],
+            ["unplayed_tracks", "Unplayed tracks"], ["manual_playlists", "Your playlists"], ["smart_playlists", "Smart collections"],
+        ];
 
         const state = {
             view: "library", // library | playlists | stats
             library: null,
             playlists: [],
             smartPlaylists: [],
+            homeSections: HOME_SECTIONS.map(([id]) => id),
             songs: [],
             stats: null,
             selectedPlaylist: null, // { type, id }
@@ -975,6 +988,7 @@
             state.library = await apiGet("/api/library");
             state.playlists = await apiGet("/api/playlists");
             state.smartPlaylists = await apiGet("/api/smart-playlists");
+            state.homeSections = (await apiGet("/api/preferences")).home_sections || HOME_SECTIONS.map(([id]) => id);
             state.stats = await apiGet("/api/stats");
             // Songs list comes from library so we can show title overrides consistently.
             state.songs = Object.entries(state.library.songs || {}).map(([video_id, s]) => ({
@@ -1058,6 +1072,7 @@
         function renderHome() {
             const context = state.library?.context || {};
             setText($("#home_greeting"), `Welcome, ${context.username || "music fan"}`);
+            $$("[data-home-section]").forEach(section => { section.hidden = !state.homeSections.includes(section.dataset.homeSection); });
             const entries = Object.entries(state.library?.songs || {}).map(([id, song]) => ({ id, song: song || {} }));
             const recent = entries.filter(row => row.song.last_played_at).sort((a, b) => String(b.song.last_played_at).localeCompare(String(a.song.last_played_at))).slice(0, 8);
             const favorites = entries.filter(row => row.song.favorite).sort((a, b) => String(b.song.added_at || "").localeCompare(String(a.song.added_at || ""))).slice(0, 8);
@@ -1086,6 +1101,29 @@
                     <span><strong>${escapeHtml(playlist.name)}</strong><small>${Number(playlist.count) || 0} matching tracks</small></span><span class="home-play">Play</span>
                 </button>
             `).join("") || `<div class="empty">Create a smart playlist from your library rules.</div>`;
+        }
+
+        function openHomePreferences() {
+            const selected = new Set(state.homeSections);
+            $("#home_section_options").innerHTML = HOME_SECTIONS.map(([id, label]) => `
+                <label class="home-section-option"><input type="checkbox" value="${id}" ${selected.has(id) ? "checked" : ""}><span>${escapeHtml(label)}</span></label>
+            `).join("");
+            $("#home_preferences_backdrop").hidden = false;
+            $("#home_preferences_modal").hidden = false;
+        }
+
+        function closeHomePreferences() {
+            $("#home_preferences_backdrop").hidden = true;
+            $("#home_preferences_modal").hidden = true;
+        }
+
+        async function saveHomePreferences() {
+            const sections = Array.from($("#home_section_options").querySelectorAll("input:checked"), input => input.value);
+            const result = await apiSend("/api/preferences", "PUT", { home_sections: sections });
+            state.homeSections = result.home_sections;
+            closeHomePreferences();
+            if (state.view === "home") renderHome();
+            toast("Home layout saved for your account");
         }
 
         async function renderAccount() {
@@ -1910,6 +1948,11 @@
         $("#nav_account").addEventListener("click", () => setView("account"));
         $("#home_open_library").addEventListener("click", () => setView("library"));
         $("#home_import").addEventListener("click", () => $("#import_music_files").click());
+        $("#home_configure").addEventListener("click", openHomePreferences);
+        $("#home_preferences_close").addEventListener("click", closeHomePreferences);
+        $("#home_preferences_cancel").addEventListener("click", closeHomePreferences);
+        $("#home_preferences_backdrop").addEventListener("click", closeHomePreferences);
+        $("#home_preferences_save").addEventListener("click", () => saveHomePreferences().catch(err => toast(err.message || err)));
         $("#home_new_smart_playlist").addEventListener("click", () => openSmartPlaylistEditor(null));
         $(".home-columns").addEventListener("click", event => {
             const button = event.target.closest("button[data-home-track]");
@@ -2284,7 +2327,7 @@
             closeRowMenu();
         });
         window.addEventListener("keydown", (e) => {
-            if (e.key === "Escape") { closeRowMenu(); closeModal(); closeDeleteModal(); closeAddModal(); closeTagsModal(); closeSmartPlaylistEditor(); }
+            if (e.key === "Escape") { closeRowMenu(); closeModal(); closeDeleteModal(); closeAddModal(); closeTagsModal(); closeSmartPlaylistEditor(); closeHomePreferences(); }
         });
         window.addEventListener("pagehide", () => finishListeningEvent(false));
 

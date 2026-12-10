@@ -753,5 +753,7 @@ input[type="search"]:focus, input[type="url"]:focus, input[type="text"]:focus {
 .smart-rule-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .65rem; margin-top: .9rem; }
 .smart-rule-options label { display: grid; gap: .35rem; color: var(--text-secondary); font-size: .82rem; }
 .smart-rule-options input { min-width: 0; }
+.home-section-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .35rem .75rem; margin-top: .9rem; }
+.home-section-option { display: flex; align-items: center; gap: .55rem; padding: .5rem; border: 1px solid var(--panel-border-2); border-radius: 9px; color: var(--text-primary); }
 @media (max-width: 620px) { .home-welcome { align-items: flex-start; flex-direction: column; } }
 @media (max-width: 760px) { .smart-rule-row { grid-template-columns: 1fr 1fr; } .smart-rule-row .smart-rule-value { grid-column: 1 / -1; } }

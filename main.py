@@ -25,6 +25,10 @@ from library_rules import RuleValidationError, evaluate as evaluate_library_rule
 
 DEFAULT_USER_ID = "u_default"
 LIBRARY_SCHEMA_VERSION = 2
+HOME_SECTION_IDS = (
+    "recently_played", "favorites", "recently_added", "frequently_played",
+    "forgotten_favorites", "unplayed_tracks", "manual_playlists", "smart_playlists",
+)
 API_CONTRACT_VERSION = "2026-12-09.v1"
 
 
@@ -149,6 +153,7 @@ def _canonical_to_legacy_view(canonical: dict, user_id: str = DEFAULT_USER_ID) -
         "local_playlists": user.get("local_playlists") or {},
         "track_tags": user.get("track_tags") or {},
         "smart_playlists": user.get("smart_playlists") or {},
+        "preferences": user.get("preferences") or {},
         "download_jobs": canonical.get("download_jobs") or [],
         "_canonical": canonical,
     }
@@ -175,6 +180,7 @@ def _legacy_view_to_canonical(lib_view: dict, user_id: str = DEFAULT_USER_ID) ->
     user["local_playlists"] = lib_view.get("local_playlists") or {}
     user["track_tags"] = lib_view.get("track_tags") or {}
     user["smart_playlists"] = lib_view.get("smart_playlists") or {}
+    user["preferences"] = lib_view.get("preferences") or {}
     users[user_id] = user
     canonical["users"] = users
     catalog_songs = dict(catalog.get("songs") or {})
@@ -1389,6 +1395,35 @@ def api_set_song_tags(request: Request, video_id: str, payload: dict = Body(...)
         values.pop(video_id, None)
     CatalogService.save_user_library(lib, user_id)
     return JSONResponse({"video_id": video_id, "tags": normalized})
+
+
+@app.get("/api/preferences")
+def api_get_preferences(request: Request):
+    lib = CatalogService.load_user_library(_effective_user_id(request))
+    preferences = lib.get("preferences") if isinstance(lib.get("preferences"), dict) else {}
+    sections = preferences.get("home_sections")
+    if not isinstance(sections, list):
+        sections = list(HOME_SECTION_IDS)
+    sections = [section for section in sections if section in HOME_SECTION_IDS]
+    return JSONResponse({"home_sections": sections})
+
+
+@app.put("/api/preferences")
+def api_set_preferences(request: Request, payload: dict = Body(...)):
+    sections = (payload or {}).get("home_sections")
+    if not isinstance(sections, list) or len(sections) > len(HOME_SECTION_IDS):
+        _raise_bad_request(request, "invalid_home_sections", "Provide a list of supported Home sections.")
+    if any(not isinstance(section, str) or section not in HOME_SECTION_IDS for section in sections):
+        _raise_bad_request(request, "invalid_home_sections", "One or more Home sections are not supported.")
+    if len(set(sections)) != len(sections):
+        _raise_bad_request(request, "invalid_home_sections", "Home section choices must not contain duplicates.")
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    preferences = lib.get("preferences") if isinstance(lib.get("preferences"), dict) else {}
+    preferences["home_sections"] = sections
+    lib["preferences"] = preferences
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"home_sections": sections})
 
 
 @app.post("/api/library/query")

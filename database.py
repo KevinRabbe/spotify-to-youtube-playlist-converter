@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 MIGRATIONS = {
@@ -194,6 +194,14 @@ MIGRATIONS = {
         );
         """,
     ),
+    6: (
+        """
+        CREATE TABLE IF NOT EXISTS user_preferences (
+            user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            preferences_json TEXT NOT NULL DEFAULT '{}'
+        );
+        """,
+    ),
 }
 
 
@@ -353,6 +361,7 @@ def save_state(
         conn.execute("DELETE FROM track_artwork")
         conn.execute("DELETE FROM user_track_tags")
         conn.execute("DELETE FROM smart_playlists")
+        conn.execute("DELETE FROM user_preferences")
         collection_ids: dict[str, str] = {}
         for user_id in users:
             collection_id = f"private:{user_id}"
@@ -485,6 +494,11 @@ def save_state(
                      json.dumps(smart.get("rules") or {"logic": "and", "rules": []}, ensure_ascii=False, separators=(",", ":")),
                      str(smart.get("created_at") or ""), str(smart.get("updated_at") or "")),
                 )
+            preferences = user.get("preferences") if isinstance(user.get("preferences"), dict) else {}
+            conn.execute(
+                "INSERT INTO user_preferences(user_id, preferences_json) VALUES (?, ?)",
+                (uid, json.dumps(preferences, ensure_ascii=False, separators=(",", ":"))),
+            )
         conn.execute(
             "INSERT INTO sync_changes(entity_type, entity_id, user_id, operation, changed_at) "
             "VALUES ('library_snapshot', ?, ?, 'updated', ?)",
