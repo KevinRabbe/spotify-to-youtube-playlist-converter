@@ -1,5 +1,6 @@
 package com.kevin.personalmusic
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,5 +22,13 @@ class OfflineReferencePolicyTest {
         assertFalse(OfflineReferencePolicy.matchesCurrentContent("not-a-hash", 100, OfflineContentIdentity(hashA, 100)))
         assertFalse(OfflineReferencePolicy.matchesCurrentContent(hashA, 0, OfflineContentIdentity(hashA, 100)))
         assertFalse(OfflineReferencePolicy.matchesCurrentContent(hashA, 100, OfflineContentIdentity(hashA, 0)))
+    }
+
+    @Test
+    fun identifiesRemovedPlaylistTracksWithoutTouchingRetainedTracks() {
+        assertEquals(setOf("removed", "also-removed"), OfflineReferencePolicy.removedPlaylistTrackIds(
+            setOf("retained", "removed", "also-removed"), setOf("retained", "new")
+        ))
+        assertTrue(OfflineReferencePolicy.removedPlaylistTrackIds(setOf("retained"), setOf("retained")).isEmpty())
     }
 }

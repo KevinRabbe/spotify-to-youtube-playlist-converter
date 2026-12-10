@@ -249,6 +249,9 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
         snapshot.playlists.filter { it.id in activeSelected }.forEach { playlist ->
             var complete = true
             val desired = playlist.trackIds.toSet()
+            // Apply removals immediately. A failure downloading a remaining song must not
+            // keep tracks that the user already removed from this synced playlist.
+            removePlaylistReferences(accountId, playlist.id, desired)
             playlist.trackIds.distinct().forEach trackLoop@ { trackId ->
                 val track = byId[trackId]
                 if (track == null) { complete = false; failures += "${playlist.name}: a track is no longer available"; return@trackLoop }
@@ -261,7 +264,6 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
                 }
             }
             if (complete) {
-                removePlaylistReferences(accountId, playlist.id, desired)
                 val values = ContentValues().apply { put("synced_at", Instant.now().toString()) }
                 writableDatabase.update("playlist_sync", values, "account_id=? AND playlist_id=?", arrayOf(accountId, playlist.id))
             }
@@ -316,10 +318,12 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
 
     private fun removePlaylistReferences(accountId: String, playlistId: String, keepTrackIds: Set<String>) {
         val db = writableDatabase
-        val remove = mutableListOf<Pair<String, String>>()
+        val existing = mutableListOf<Pair<String, String>>()
         db.query("offline_track_refs", arrayOf("track_id", "sha256"), "account_id=? AND source_type='playlist' AND source_id=?", arrayOf(accountId, playlistId), null, null, null).use { cursor ->
-            while (cursor.moveToNext()) if (cursor.getString(0) !in keepTrackIds) remove += cursor.getString(0) to cursor.getString(1)
+            while (cursor.moveToNext()) existing += cursor.getString(0) to cursor.getString(1)
         }
+        val removedTrackIds = OfflineReferencePolicy.removedPlaylistTrackIds(existing.mapTo(mutableSetOf()) { it.first }, keepTrackIds)
+        val remove = existing.filter { it.first in removedTrackIds }
         db.beginTransaction()
         try {
             remove.forEach { (trackId, hash) ->
