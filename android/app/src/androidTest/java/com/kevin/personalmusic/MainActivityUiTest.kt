@@ -94,6 +94,48 @@ class MainActivityUiTest {
         }
     }
 
+    @Test
+    fun offlineShellNavigatesHomeLibraryPlaylistsAndDownloads() = uiAutomator {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        clearQaAppState(context)
+        device.pressHome()
+        watchFor(PermissionDialog) { clickAllow() }
+
+        val account = "offline-shell-ui-fixture"
+        val audio = syntheticWav()
+        val hash = MessageDigest.getInstance("SHA-256").digest(audio).joinToString("") { "%02x".format(it) }
+        val track = Track("offline-shell-track", "Offline shell fixture", "Synthetic artist", "Test album", 2, "", hash, audio.size.toLong(), false)
+        val playlist = MusicPlaylist("offline-shell-playlist", "Offline shell playlist", listOf(track.id), "manual")
+        context.getSharedPreferences("device_state", android.content.Context.MODE_PRIVATE)
+            .edit().putString("account_id", account).commit()
+        val store = OfflineStore(context)
+        store.saveSnapshot(account, LibrarySnapshot(account, listOf(track), listOf(playlist)))
+        File(context.filesDir, "offline-audio").apply { mkdirs() }.resolve(hash).writeBytes(audio)
+        val reference = ContentValues().apply {
+            put("account_id", account); put("track_id", track.id); put("sha256", hash); put("byte_size", audio.size.toLong())
+            put("source_type", "manual"); put("source_id", track.id)
+        }
+        check(store.writableDatabase.insert("offline_track_refs", null, reference) != -1L)
+        store.close()
+
+        startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        onElement { textAsString() == "Connect to your music server" }
+        onElement { textAsString() == "Open downloaded music offline" }.click()
+        onElement { textAsString() == "Downloaded tracks" }
+        onElement { contentDescription == "Play Offline shell fixture by Synthetic artist" }
+
+        onElement { contentDescription == "Home" }.click()
+        onElement { textAsString() == "Home" }
+        onElement { contentDescription == "Library" }.click()
+        onElement { contentDescription == "Play Offline shell fixture by Synthetic artist" }
+        onElement { contentDescription == "Playlists" }.click()
+        onElement { contentDescription == "Open Offline shell playlist" }.click()
+        onElement { contentDescription == "Play Offline shell fixture by Synthetic artist" }
+        onElement { contentDescription == "Downloads" }.click()
+        onElement { textAsString() == "Downloaded tracks" }
+        onElement { contentDescription == "Play Offline shell fixture by Synthetic artist" }
+    }
+
     private fun syntheticWav(): ByteArray {
         val rate = 16_000
         val samples = rate * 2
