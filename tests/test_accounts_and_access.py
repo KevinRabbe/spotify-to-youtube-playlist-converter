@@ -4,6 +4,7 @@ import tempfile
 import unittest
 import io
 import wave
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi.testclient import TestClient
 from test_support import AuthenticatedTestClient
@@ -88,6 +89,31 @@ class AccountAndAccessTests(unittest.TestCase):
         self.client.post("/auth/logout")
         self.client.post("/auth/login", json={"username": "owner", "password": "test-password-123"})
         self.assertTrue(self.client.get("/api/library").json()["songs"]["track001"]["favorite"])
+
+    def test_two_authorized_users_can_stream_independent_ranges_concurrently(self):
+        created = self.client.post("/api/users", json={"username": "streamer", "password": "streamer-password-123", "role": "user"})
+        self.assertEqual(created.status_code, 201, created.text)
+        guest_id = created.json()["user"]["id"]
+        self.assertEqual(self.client.post("/api/collections/private:u_default/members", json={"user_id": guest_id}).status_code, 200)
+
+        guest = AuthenticatedTestClient(main.app)
+        self.assertEqual(guest.post("/auth/login", json={"username": "streamer", "password": "streamer-password-123"}).status_code, 200)
+
+        with open(os.path.join(main.SONGS_DIR, "track001.mp3"), "wb") as stream:
+            stream.write(bytes(range(256)) * 1024)
+
+        def fetch(client, start, end):
+            response = client.get("/library/song/track001", headers={"Range": f"bytes={start}-{end}"})
+            return response.status_code, response.content, response.headers.get("content-range")
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            owner_result = pool.submit(fetch, self.client, 0, 4095)
+            guest_result = pool.submit(fetch, guest, 8192, 12287)
+            first = owner_result.result(timeout=10)
+            second = guest_result.result(timeout=10)
+
+        self.assertEqual(first, (206, bytes(range(256)) * 16, "bytes 0-4095/262144"))
+        self.assertEqual(second, (206, bytes(range(256)) * 16, "bytes 8192-12287/262144"))
 
     def test_api_rejects_missing_account_session(self):
         response = TestClient(main.app).get("/api/library")

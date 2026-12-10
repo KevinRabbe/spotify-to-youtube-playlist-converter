@@ -88,6 +88,64 @@ class ArchitectureFoundationTests(unittest.TestCase):
         self.assertEqual(r.headers.get("accept-ranges"), "bytes")
         self.assertIn("bytes 2-5/10", r.headers.get("content-range", ""))
 
+    def test_streaming_supports_suffix_and_clamped_ranges(self):
+        self._write_legacy_library()
+        with open(os.path.join(main.SONGS_DIR, "abc12345.mp3"), "wb") as f:
+            f.write(b"0123456789")
+
+        suffix = self.client.get("/library/song/abc12345", headers={"Range": "bytes=-3"})
+        self.assertEqual(suffix.status_code, 206)
+        self.assertEqual(suffix.content, b"789")
+        self.assertEqual(suffix.headers.get("content-range"), "bytes 7-9/10")
+
+        clamped = self.client.get("/library/song/abc12345", headers={"Range": "bytes=8-99"})
+        self.assertEqual(clamped.status_code, 206)
+        self.assertEqual(clamped.content, b"89")
+        self.assertEqual(clamped.headers.get("content-range"), "bytes 8-9/10")
+
+    def test_unsatisfiable_ranges_return_standard_content_range(self):
+        self._write_legacy_library()
+        with open(os.path.join(main.SONGS_DIR, "abc12345.mp3"), "wb") as f:
+            f.write(b"0123456789")
+
+        for value in ("bytes=10-", "bytes=5-2", "bytes=-0", "bytes=0-1,4-5"):
+            with self.subTest(range=value):
+                response = self.client.get("/library/song/abc12345", headers={"Range": value})
+                self.assertEqual(response.status_code, 416)
+                self.assertEqual(response.headers.get("content-range"), "bytes */10")
+                self.assertEqual(response.headers.get("accept-ranges"), "bytes")
+
+    def test_song_stream_rejects_parent_path_escape(self):
+        self._write_legacy_library()
+        outside = os.path.join(self.tmp.name, "outside.mp3")
+        with open(outside, "wb") as f:
+            f.write(b"private")
+
+        with open(main.LIBRARY_PATH, "r", encoding="utf-8") as f:
+            lib = json.load(f)
+        lib["songs"]["abc12345"]["filename"] = ".." + os.sep + "outside.mp3"
+        with open(main.LIBRARY_PATH, "w", encoding="utf-8") as f:
+            json.dump(lib, f)
+        response = self.client.get("/library/song/abc12345")
+        self.assertEqual(response.status_code, 404)
+
+    def test_song_stream_rejects_symlink_escape(self):
+        self._write_legacy_library()
+        outside = os.path.join(self.tmp.name, "outside.mp3")
+        with open(outside, "wb") as f:
+            f.write(b"private")
+        try:
+            os.symlink(outside, os.path.join(main.SONGS_DIR, "linked.mp3"))
+        except (OSError, NotImplementedError):
+            self.skipTest("This Windows environment does not permit creating symlinks for the regression fixture.")
+        with open(main.LIBRARY_PATH, "r", encoding="utf-8") as f:
+            lib = json.load(f)
+        lib["songs"]["abc12345"]["filename"] = "linked.mp3"
+        with open(main.LIBRARY_PATH, "w", encoding="utf-8") as f:
+            json.dump(lib, f)
+        response = self.client.get("/library/song/abc12345")
+        self.assertEqual(response.status_code, 404)
+
     def test_lan_mode_requires_individual_account(self):
         self._write_legacy_library()
         config.MODE = "lan"

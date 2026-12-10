@@ -562,7 +562,7 @@ async def http_exception_handler(request: Request, exc: HTTPException):
         payload = _error_payload("http_error", detail, request)
     else:
         payload = _error_payload("http_error", "Request failed", request, {"detail": detail})
-    return JSONResponse(payload, status_code=exc.status_code)
+    return JSONResponse(payload, status_code=exc.status_code, headers=exc.headers)
 
 
 @app.exception_handler(RequestValidationError)
@@ -1982,10 +1982,15 @@ class StreamingService:
             if isinstance(entry, dict):
                 filename = entry.get("filename")
 
-        path = os.path.abspath(os.path.join(SONGS_DIR, filename)) if filename else None
-        root = os.path.abspath(SONGS_DIR)
-        if path and os.path.commonpath((root, path)) == root and os.path.isfile(path):
-            return path, None
+        path = os.path.join(SONGS_DIR, filename) if isinstance(filename, str) and filename else None
+        root = os.path.realpath(SONGS_DIR)
+        resolved = os.path.realpath(path) if path else None
+        try:
+            if resolved and os.path.commonpath((root, resolved)) == root and os.path.isfile(resolved):
+                return resolved, None
+        except (OSError, ValueError):
+            # A different-volume path or an inaccessible symlink is outside this media root.
+            pass
         reason = "file_not_found"
         return None, reason
 
@@ -1993,25 +1998,36 @@ class StreamingService:
     def parse_range(range_header: str | None, file_size: int) -> tuple[int, int] | None:
         if not range_header:
             return None
+
+        def invalid_range(message: str):
+            raise HTTPException(
+                status_code=416,
+                detail={"code": "range_invalid", "message": message},
+                headers={"Content-Range": f"bytes */{file_size}", "Accept-Ranges": "bytes"},
+            )
+
         m = re.match(r"bytes=(\d*)-(\d*)$", range_header.strip())
         if not m:
-            raise HTTPException(status_code=416, detail={"code": "range_invalid", "message": "Invalid range header"})
+            invalid_range("Invalid range header")
         start_s, end_s = m.group(1), m.group(2)
         if not start_s and not end_s:
-            raise HTTPException(status_code=416, detail={"code": "range_invalid", "message": "Invalid range bounds"})
+            invalid_range("Invalid range bounds")
 
-        if start_s:
-            start = int(start_s)
-            end = int(end_s) if end_s else file_size - 1
-        else:
-            # suffix range: bytes=-N
-            suffix = int(end_s)
-            if suffix <= 0:
-                raise HTTPException(status_code=416, detail={"code": "range_invalid", "message": "Invalid suffix range"})
-            start = max(0, file_size - suffix)
-            end = file_size - 1
+        try:
+            if start_s:
+                start = int(start_s)
+                end = int(end_s) if end_s else file_size - 1
+            else:
+                # suffix range: bytes=-N
+                suffix = int(end_s)
+                if suffix <= 0:
+                    invalid_range("Invalid suffix range")
+                start = max(0, file_size - suffix)
+                end = file_size - 1
+        except ValueError:
+            invalid_range("Invalid range bounds")
         if start < 0 or end < start or start >= file_size:
-            raise HTTPException(status_code=416, detail={"code": "range_invalid", "message": "Requested range not satisfiable"})
+            invalid_range("Requested range not satisfiable")
         end = min(end, file_size - 1)
         return start, end
 

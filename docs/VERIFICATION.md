@@ -4,7 +4,7 @@
 
 ## Latest run — 2026-12-10
 
-- Backend: 47 unittests pass with `MODE=local` and temporary data, media, backup and temp roots; includes v6 migration, normalized smart-playlist and Home-preference persistence, per-user tags, smart rules, listening aggregates, and local playlist create/add/reorder/remove behavior.
+- Backend: 52 unittests pass with `MODE=local` and temporary data, media, backup and temp roots; includes v6 migration, normalized smart-playlist and Home-preference persistence, per-user tags, smart rules, listening aggregates, local playlist editing, broader byte-range responses, and two simultaneous authorized account streams.
 - Static checks: Python `py_compile`, the reusable browser-template ID/reference test, `node --check` on the actual inline browser script and `git diff --check` pass.
 - Android: Gradle wrapper `:app:assembleDebug` and `:app:testDebugUnitTest` pass using Android Studio's bundled JDK and existing Gradle cache; 15 JVM tests cover HTTPS endpoint/same-origin artwork policy, configurable intelligent-shuffle behavior, played/skipped event payloads, and offline blob integrity. No emulator image is installed. No physical device was targeted.
 - Browser interaction: Playwright/Selenium are not installed. Desktop UI automation against an isolated temporary server passed the nested smart-playlist create/reopen/edit/save flow (POST 201, PATCH 200); broader UI and visual acceptance remain pending. A reusable static test also verifies unique DOM IDs and literal selector references.
@@ -12,6 +12,7 @@
 - M7 has Android settings for same-artist spacing, favorite weighting, less-played discovery and skip down-ranking, with seeded JVM coverage. Crossfade, gapless behavior, equalizer, normalization and audio-output behavior remain unimplemented/unverified. M9 statistics and Home collection sections are partial; further visual refinement remains open.
 - Home section choices now persist through authenticated, account-scoped preferences and pass API/database-isolation tests. Browser interaction and visual layout checks remain pending.
 - Browser-template wiring, Python compilation, inline-script `node --check`, and `git diff --check` all pass for the latest builder changes. Browser automation libraries (Playwright/Selenium) are not installed; no physical device was targeted.
+- M4 security/range regression: verified parent-path media references are rejected; suffix and clamped ranges return correct bytes; malformed/unsatisfiable ranges return 416 with `Content-Range`; two shared-library accounts can receive separate concurrent ranges. The symlink escape test is present but skipped here because Windows disallows creating the symlink fixture; external mobile-network and interrupted-stream recovery remain pending.
 
 ## Existing evidence and physical acceptance state
 
