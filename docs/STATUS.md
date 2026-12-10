@@ -216,6 +216,11 @@ Updated: 2026-12-10
 - `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` passed after this change (30 JVM tests; 0 failures, 0 skipped). The full isolated Python suite passed 66 tests with one Windows symlink-fixture skip; browser DOM-stub tests passed 36/36; Chrome smoke passed on desktop and compact view with 0 JS exceptions; Python syntax and `git diff --check` passed. The Pixel was not accessed.
 - Real server authentication, Android SQLite reference transactions, app-process crash recovery and physical network interruption remain pending; this test verifies the actual OkHttp transfer seam against a controlled synthetic server only.
 
+## M4 — Cross-platform resolved-path regression (2026-12-10)
+
+- Added a deterministic Windows-compatible security regression that makes the production media resolver return a target outside its configured media root and verifies the streaming route returns 404. This exercises the containment guard on hosts where the OS denies symlink creation; the real symlink fixture remains in place for supported test environments.
+- `test_arch_foundation.py` ran 15 tests: 14 passed and the real symlink fixture was skipped; the full isolated backend suite passed 67 tests with that same single skip. No server behavior changed.
+
 ## M8 — Smart playlist pinning and named conversion (2026-12-10)
 
 - Smart playlists can now be pinned/unpinned from the playlist overview and appear with manual/imported playlist shortcuts. Pin state is account-private and stored in the normalized SQLite projection; schema migration v7 adds the field with a safe `0` default and retains saved smart-playlist rules. Playlist overview now also sorts all types by latest update time; supported edits refresh that timestamp.

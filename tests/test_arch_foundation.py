@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from fastapi.testclient import TestClient
 from test_support import AuthenticatedTestClient
@@ -144,6 +145,32 @@ class ArchitectureFoundationTests(unittest.TestCase):
         with open(main.LIBRARY_PATH, "w", encoding="utf-8") as f:
             json.dump(lib, f)
         response = self.client.get("/library/song/abc12345")
+        self.assertEqual(response.status_code, 404)
+
+    def test_song_stream_rejects_path_resolved_outside_media_root(self):
+        self._write_legacy_library()
+        outside = os.path.join(self.tmp.name, "outside.mp3")
+        with open(outside, "wb") as f:
+            f.write(b"private")
+        with open(main.LIBRARY_PATH, "r", encoding="utf-8") as f:
+            lib = json.load(f)
+        lib["songs"]["abc12345"]["filename"] = "linked.mp3"
+        with open(main.LIBRARY_PATH, "w", encoding="utf-8") as f:
+            json.dump(lib, f)
+
+        realpath = os.path.realpath
+        escaped_path = os.path.join(main.SONGS_DIR, "linked.mp3")
+        outside_path = realpath(outside)
+
+        def resolve_target(path, *args, **kwargs):
+            if os.fspath(path) == escaped_path:
+                return outside_path
+            return realpath(path, *args, **kwargs)
+
+        # Exercise the exact resolved-path containment guard without relying on
+        # Windows symlink-creation privileges in the test environment.
+        with mock.patch.object(main.os.path, "realpath", side_effect=resolve_target):
+            response = self.client.get("/library/song/abc12345")
         self.assertEqual(response.status_code, 404)
 
     def test_lan_mode_requires_individual_account(self):
