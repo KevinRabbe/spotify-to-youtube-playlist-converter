@@ -36,6 +36,7 @@ data class Track(
 )
 
 data class MusicPlaylist(val id: String, val name: String, val trackIds: List<String>, val kind: String)
+data class SmartPlaylistSummary(val id: String, val name: String, val count: Int)
 data class LibrarySnapshot(val userId: String, val tracks: List<Track>, val playlists: List<MusicPlaylist>)
 data class PendingListeningEvent(val id: String, val trackId: String, val listenedMs: Long, val occurredAt: String, val eventType: String = "played")
 data class ListeningSyncReport(val accepted: Set<String>, val rejected: Set<String>)
@@ -206,6 +207,45 @@ class ServerApi(context: Context) {
         response.use {
             if (!it.isSuccessful) throw IOException("Could not load listening statistics (${it.code}).")
             return JSONObject(it.body?.string().orEmpty())
+        }
+    }
+
+    fun loadHomePreferences(): JSONObject {
+        val response = client.newCall(Request.Builder().url(url("api/preferences")).header("Accept", "application/json").build()).execute()
+        response.use {
+            if (!it.isSuccessful) throw IOException("Could not load Home preferences (${it.code}).")
+            return JSONObject(it.body?.string().orEmpty())
+        }
+    }
+
+    fun saveHomeSections(sections: List<String>): JSONObject {
+        val payload = JSONObject().put("home_sections", JSONArray(sections)).toString()
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/preferences")).put(payload).build()).execute()
+        response.use {
+            if (!it.isSuccessful) throw IOException("Could not save Home preferences (${it.code}).")
+            return JSONObject(it.body?.string().orEmpty())
+        }
+    }
+
+    fun loadSmartPlaylists(): List<SmartPlaylistSummary> {
+        val response = client.newCall(Request.Builder().url(url("api/smart-playlists")).header("Accept", "application/json").build()).execute()
+        response.use {
+            if (!it.isSuccessful) throw IOException("Could not load smart playlists (${it.code}).")
+            val rows = JSONArray(it.body?.string().orEmpty())
+            return List(rows.length()) { index ->
+                val row = rows.optJSONObject(index) ?: JSONObject()
+                SmartPlaylistSummary(row.optString("id"), row.optString("name"), row.optInt("count"))
+            }
+        }
+    }
+
+    fun loadSmartPlaylistTrackIds(playlistId: String): List<String> {
+        val response = client.newCall(Request.Builder().url(url("api/smart-playlists/${Uri.encode(playlistId)}/tracks")).header("Accept", "application/json").build()).execute()
+        response.use {
+            if (!it.isSuccessful) throw IOException("Could not load smart playlist tracks (${it.code}).")
+            val rows = JSONArray(it.body?.string().orEmpty())
+            return buildList { repeat(rows.length()) { index -> rows.optJSONObject(index)?.nonNullString("video_id")?.let(::add) } }
         }
     }
 

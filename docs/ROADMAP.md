@@ -343,7 +343,7 @@ Approved stack: Android-first native Kotlin app using AndroidX Media3. iOS and c
 
 ### Approved Android UI redesign progress
 
-The approved native redesign in [`ANDROID_UI_UX_SPEC.md`](ANDROID_UI_UX_SPEC.md) is being implemented in Kotlin with the existing Media3 service and API. The first shell checkpoint provides Home, Library, Playlists, Downloads and Account destinations, a persistent playback dock, saved-session reconnect, device-storage verification, and an initial authenticated Statistics view. This is a partial UI foundation, not completion of M5 or the full redesign. Home collections/customization, richer Statistics periods and visualizations, library browsing modes and filters, playlist builders, expanded Now Playing, responsive layouts and complete accessibility/visual acceptance remain in scope. See `STATUS.md` and `VERIFICATION.md` for current evidence.
+The approved native redesign in [`ANDROID_UI_UX_SPEC.md`](ANDROID_UI_UX_SPEC.md) is being implemented in Kotlin with the existing Media3 service and API. The current shell provides Home, Library, Playlists, Downloads and Account destinations, a persistent playback dock, saved-session reconnect, device-storage verification, an initial authenticated Statistics view, and account-scoped Home section selection/reordering with playable smart-playlist cards. This is a partial UI foundation, not completion of M5 or the full redesign. Home collection rule editing, richer Statistics periods and visualizations, library browsing modes and filters, playlist builders, expanded Now Playing, responsive layouts and complete accessibility/visual acceptance remain in scope. See `STATUS.md` and `VERIFICATION.md` for current evidence.
 
 ## M6 — Offline music and synchronization
 

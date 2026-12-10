@@ -216,3 +216,12 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | APK | Built | `android/app/build/outputs/apk/debug/app-debug.apk` (ignored build output; do not commit). |
 | Emulator / physical UI | Pending | No AVD/system image is installed. No physical phone was accessed or updated. Tomorrow's visual and playback-control acceptance remains pending. |
 | Scope | Partial | Home, Library, Playlists, Downloads, Account, Statistics and persistent playback dock form the first shell. Statistics uses the authenticated `/api/stats` route, whose account isolation is covered by backend tests; Android fetch/render integration and all richer Home/library/playlist workflows, expanded Now Playing, responsive and accessibility refinements remain open. |
+
+## 2026-12-10 — Android Home collections and customization
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Home preference logic | Pass | JVM tests cover supported IDs, duplicate removal, stable order, enable/disable, and reorder boundaries. |
+| Account APIs | Backend pass; Android end-to-end pending | Existing Python tests exercise account-scoped preferences and smart-playlist rule evaluation/membership. Android uses authenticated `/api/preferences`, `/api/stats`, `/api/smart-playlists` and per-playlist track routes. |
+| Android build and JVM suite | Pass | `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 40 tests, 0 failures, 0 errors, 0 skipped. |
+| UI automation | Pending | No emulator AVD/system image is installed. No physical phone was targeted. |

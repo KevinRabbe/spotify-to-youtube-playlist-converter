@@ -297,3 +297,9 @@ Updated: 2026-12-10
 - Automated verification: `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` passed; 38 JVM tests, 0 failures, 0 errors, 0 skipped. Backend regression passed 68 tests with one Windows symlink fixture skipped, including the statistics API’s account-isolation and listening-event aggregation checks. The APK is ignored at `android/app/build/outputs/apk/debug/app-debug.apk`.
 - This is an initial implementation checkpoint, not completion of the redesign or M5. Home collection customization, richer Library modes/search/filter/sort/selection, reusable track actions, playlist editing/building, expanded Now Playing, responsive layouts and full accessibility refinement are still pending.
 - Emulator and physical acceptance remain pending. No AVD is installed; the Pixel was not accessed or updated. Tomorrow's consolidated phone checklist remains the only physical-device acceptance session.
+
+### Android Home follow-up
+
+- Home now reads account-scoped `/api/preferences`, `/api/stats`, and smart-playlist routes. It renders configured sections in the saved order, allows accessible Up/Down reordering and section toggles, saves changes to the server, and opens playable collection details. Smart-playlist cards resolve their current membership through the server before playback.
+- Added pure JVM coverage for section normalization, toggling, order preservation and move boundaries. Android build and JVM suite pass with 40 tests, 0 failures/errors/skips. Backend regression remains 68 passed and one Windows symlink-fixture skip from the same API checkpoint.
+- This remains emulator-unverified; Android UI automation is pending an installed emulator image. The full rules editor and advanced Library/playlist workflows are still pending.

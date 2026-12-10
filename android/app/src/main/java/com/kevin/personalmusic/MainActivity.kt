@@ -82,6 +82,15 @@ class MainActivity : ComponentActivity() {
     private var statisticsLoadingFor: String? = null
     private var statisticsError: String? = null
     private var statisticsRequestGeneration = 0
+    private var homeSections = mutableListOf<String>()
+    private var homePreferencesAccountId = ""
+    private var homeLoadingFor: String? = null
+    private var homeError: String? = null
+    private var homeRequestGeneration = 0
+    private var homeSmartPlaylists = emptyList<SmartPlaylistSummary>()
+    private var homeCollectionTitle = ""
+    private var homeCollectionTracks = emptyList<Track>()
+    private val pendingHomeSections = mutableListOf<String>()
     private val uiHandler = Handler(Looper.getMainLooper())
     private val playbackTicker = object : Runnable {
         override fun run() {
@@ -296,6 +305,8 @@ class MainActivity : ComponentActivity() {
             "playlists" -> "Playlists"
             "downloads" -> "Downloads"
             "statistics" -> "Statistics"
+            "customize_home" -> "Customize Home"
+            "home_collection" -> homeCollectionTitle
             "account" -> "Settings & account"
             else -> "Home"
         }
@@ -322,6 +333,8 @@ class MainActivity : ComponentActivity() {
             "playlists" -> renderPlaylists(body)
             "downloads" -> renderDownloads(body)
             "statistics" -> renderStatistics(body)
+            "customize_home" -> renderHomeCustomization(body)
+            "home_collection" -> renderHomeCollection(body)
             "account" -> renderAccount(body)
             else -> renderHome(body)
         }
@@ -341,19 +354,266 @@ class MainActivity : ComponentActivity() {
         })
         favorites.addView(quick)
         body.addView(favorites)
+        body.addView(AndroidUi.action(this, "Customize Home") { showDestination("customize_home") }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
+        })
 
-        val recent = tracks.filter { it.lastPlayedAt.isNotBlank() }.sortedByDescending { it.lastPlayedAt }.take(8)
-        addSectionTitle(body, "Recently played", "Actual listening history")
-        if (recent.isEmpty()) {
-            body.addView(emptyState("No listening activity yet", "Tracks will appear here after you listen to them."))
-        } else recent.forEach { track -> body.addView(trackRow(track, showDownload = false) { playTracks(tracks, track.id, "Recently played") }) }
+        if (!homeReady()) {
+            val detail = homeError ?: if (homeLoadingFor == accountId) "Loading your saved Home sections…" else "Loading your saved Home sections…"
+            body.addView(emptyState(if (homeError == null) "Your Home" else "Could not load Home", detail))
+            if (homeError != null) body.addView(AndroidUi.action(this, "Retry Home refresh") { loadHomeData(force = true) })
+            if (homeLoadingFor != accountId && homeError == null) loadHomeData()
+            body.addView(AndroidUi.action(this, "Browse your library") { showDestination("library") })
+            return
+        }
 
-        val added = tracks.take(6)
-        addSectionTitle(body, "Your library", "${tracks.size} tracks available to browse")
-        if (added.isNotEmpty()) added.forEach { track -> body.addView(trackRow(track, showDownload = false) { playTracks(tracks, track.id, "Library") }) }
-        body.addView(AndroidUi.action(this, "Browse your library") { showDestination("library") }.apply {
+        if (homeSections.isEmpty()) {
+            body.addView(emptyState("Your Home is clear", "Enable one or more sections with Customize Home."))
+            return
+        }
+        homeSections.forEach { section -> renderHomeSection(body, section) }
+    }
+
+    private fun homeReady(): Boolean = if (offlineMode) true else homePreferencesAccountId == accountId
+
+    private fun renderHomeSection(body: LinearLayout, section: String) {
+        if (section == "manual_playlists") {
+            val manual = playlists.filter { it.kind == "manual" }
+            addSectionTitle(body, "Your playlists", "${manual.size} manual playlists")
+            if (manual.isEmpty()) body.addView(emptyState("No personal playlists yet", "Create and edit playlists from the browser playlist builder."))
+            manual.take(6).forEach { playlist ->
+                val items = playlist.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+                val card = AndroidUi.card(this)
+                card.addView(AndroidUi.label(this, playlist.name, 15f, bold = true).apply {
+                    isClickable = true; isFocusable = true; contentDescription = "Open ${playlist.name}"
+                    setOnClickListener { openHomeCollection(playlist.name, items) }
+                })
+                card.addView(AndroidUi.label(this, "${items.size} tracks", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
+                card.addView(AndroidUi.action(this, "Play", primary = true) { playTracks(items, null, playlist.name) })
+                body.addView(card)
+            }
+            return
+        }
+        if (section == "smart_playlists") {
+            addSectionTitle(body, "Smart playlists")
+            if (homeSmartPlaylists.isEmpty()) body.addView(emptyState("No smart playlists yet", "Create smart playlists in the browser playlist builder."))
+            homeSmartPlaylists.take(6).forEach { playlist ->
+                val card = AndroidUi.card(this)
+                card.addView(AndroidUi.label(this, playlist.name, 15f, bold = true))
+                card.addView(AndroidUi.label(this, "${playlist.count} matching tracks", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
+                val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                actions.addView(AndroidUi.action(this, "Play", primary = true) { openSmartPlaylist(playlist, play = true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                actions.addView(AndroidUi.action(this, "View tracks") { openSmartPlaylist(playlist, play = false) }.apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8.dp }
+                })
+                card.addView(actions)
+                body.addView(card)
+            }
+            return
+        }
+        val collections = statistics?.optJSONObject("home_collections")
+        val rows = collections?.optJSONArray(section)
+        val items = if (offlineMode) fallbackHomeTracks(section) else (0 until (rows?.length() ?: 0)).mapNotNull { index ->
+            val id = rows?.optJSONObject(index)?.optString("video_id") ?: return@mapNotNull null
+            tracks.firstOrNull { it.id == id }
+        }
+        val title = homeSectionTitle(section)
+        val total = statistics?.optJSONObject("home_collection_counts")?.optInt(section, items.size) ?: items.size
+        val featured = section == "forgotten_favorites"
+        val card = AndroidUi.card(this, if (featured) AndroidUi.ACTIVE else AndroidUi.CONTENT)
+        card.addView(AndroidUi.label(this, title, 17f, bold = true))
+        card.addView(AndroidUi.label(this, "$total tracks in your collection", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
+        if (items.isEmpty()) {
+            card.addView(AndroidUi.label(this, homeSectionEmptyMessage(section), 13f, AndroidUi.SECONDARY_TEXT))
+        } else {
+            val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            actions.addView(AndroidUi.action(this, "Play mix", primary = true) { playTracks(items, null, title) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            actions.addView(AndroidUi.action(this, "View tracks") { openHomeCollection(title, items) }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8.dp }
+            })
+            card.addView(actions)
+            items.take(3).forEach { track -> card.addView(trackRow(track, showDownload = false) { playTracks(items, track.id, title) }) }
+        }
+        body.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 9.dp })
+    }
+
+    private fun fallbackHomeTracks(section: String): List<Track> = when (section) {
+        "favorites" -> tracks.filter { it.favorite }.take(8)
+        "recently_played" -> tracks.filter { it.lastPlayedAt.isNotBlank() }.sortedByDescending { it.lastPlayedAt }.take(8)
+        "frequently_played" -> tracks.sortedByDescending { it.playCount }.filter { it.playCount > 0 }.take(8)
+        "rarely_played" -> tracks.filter { it.playCount in 1..2 }.sortedBy { it.lastPlayedAt }.take(8)
+        "forgotten_favorites" -> tracks.filter { it.favorite }.sortedBy { it.lastPlayedAt }.take(8)
+        "unplayed_tracks" -> tracks.filter { it.playCount == 0 }.take(8)
+        "recently_added" -> tracks.take(8)
+        else -> emptyList()
+    }
+
+    private fun homeSectionTitle(section: String): String = when (section) {
+        "recently_played" -> "Recently played"
+        "favorites" -> "Rediscover your favorites"
+        "recently_added" -> "Recently added"
+        "forgotten_favorites" -> "Forgotten favorites"
+        "frequently_played" -> "Frequently played"
+        "rarely_played" -> "Rarely played"
+        "unplayed_tracks" -> "Unplayed music"
+        else -> section.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+
+    private fun homeSectionEmptyMessage(section: String): String = when (section) {
+        "recently_played" -> "Tracks will appear here after you listen to them."
+        "favorites", "forgotten_favorites" -> "Favorite tracks will appear here when available."
+        "recently_added" -> "Newly added tracks will appear here."
+        "frequently_played", "rarely_played" -> "More listening history is needed to build this collection."
+        "unplayed_tracks" -> "Every track in this collection has listening history."
+        else -> "No tracks are available in this collection."
+    }
+
+    private fun openHomeCollection(title: String, items: List<Track>) {
+        homeCollectionTitle = title
+        homeCollectionTracks = items
+        showDestination("home_collection")
+    }
+
+    private fun openSmartPlaylist(playlist: SmartPlaylistSummary, play: Boolean) {
+        val owner = accountId
+        val server = api.serverUrl()
+        appStatusMessage = "Loading ${playlist.name}…"
+        status.text = appStatusMessage
+        lifecycleScope.launch {
+            try {
+                val ids = withContext(Dispatchers.IO) { api.loadSmartPlaylistTrackIds(playlist.id) }
+                if (owner != accountId || server != api.serverUrl()) return@launch
+                val items = ids.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+                if (play) playTracks(items, null, playlist.name)
+                else {
+                    homeCollectionTitle = playlist.name
+                    homeCollectionTracks = items
+                    showDestination("home_collection")
+                }
+            } catch (error: Exception) {
+                if (owner == accountId && server == api.serverUrl()) {
+                    appStatusMessage = error.message ?: "Could not open ${playlist.name}."
+                    status.text = appStatusMessage
+                }
+            }
+        }
+    }
+
+    private fun renderHomeCollection(body: LinearLayout) {
+        body.addView(AndroidUi.action(this, "Back to Home") { showDestination("home") })
+        body.addView(AndroidUi.action(this, "Play all") { playTracks(homeCollectionTracks, null, homeCollectionTitle) }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
+        })
+        if (homeCollectionTracks.isEmpty()) body.addView(emptyState("This collection is empty", "Return to Home and choose another collection."))
+        homeCollectionTracks.forEach { track -> body.addView(trackRow(track) { playTracks(homeCollectionTracks, track.id, homeCollectionTitle) }) }
+    }
+
+    private fun renderHomeCustomization(body: LinearLayout) {
+        if (offlineMode) {
+            body.addView(emptyState("Connect to customize Home", "Home layout changes are saved to your account on the server."))
+            return
+        }
+        if (!homeReady()) {
+            body.addView(emptyState("Loading Home preferences", homeError ?: "Connect to load your account-specific sections."))
+            if (homeError != null) body.addView(AndroidUi.action(this, "Retry Home refresh") { loadHomeData(force = true) })
+            if (homeLoadingFor != accountId && homeError == null) loadHomeData()
+            return
+        }
+        body.addView(AndroidUi.label(this, "Choose sections and change their order. Changes apply to this account.", 13f, AndroidUi.SECONDARY_TEXT))
+        body.addView(AndroidUi.action(this, "Save Home layout", primary = true) { saveHomeLayout() }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10.dp }
         })
+        body.addView(AndroidUi.action(this, "Cancel") { showDestination("home") })
+        val all = HomeSectionSelection.ids
+        (pendingHomeSections.toList() + all.filterNot { it in pendingHomeSections }).forEach { id ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val enabled = id in pendingHomeSections
+            row.addView(CheckBox(this).apply {
+                text = homeSectionTitle(id); setTextColor(AndroidUi.PRIMARY_TEXT); isChecked = enabled
+                setOnCheckedChangeListener { _, checked ->
+                    val updated = HomeSectionSelection.toggle(pendingHomeSections, id, checked)
+                    pendingHomeSections.clear()
+                    pendingHomeSections.addAll(updated)
+                    renderDestination("customize_home")
+                }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val index = pendingHomeSections.indexOf(id)
+            if (enabled) {
+                row.addView(AndroidUi.action(this, "Up") { moveHomeSection(id, -1) }.apply { isEnabled = index > 0 })
+                row.addView(AndroidUi.action(this, "Down") { moveHomeSection(id, 1) }.apply { isEnabled = index < pendingHomeSections.lastIndex; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 5.dp } })
+            }
+            body.addView(row)
+            body.addView(AndroidUi.divider(this))
+        }
+    }
+
+    private fun moveHomeSection(id: String, delta: Int) {
+        val reordered = HomeSectionSelection.move(pendingHomeSections, id, delta)
+        if (reordered == pendingHomeSections) return
+        pendingHomeSections.clear()
+        pendingHomeSections.addAll(reordered)
+        renderDestination("customize_home")
+    }
+
+    private fun loadHomeData(force: Boolean = false) {
+        if (offlineMode || accountId.isBlank()) return
+        if (!force && homePreferencesAccountId == accountId && statistics != null) return
+        if (homeLoadingFor == accountId) return
+        val owner = accountId
+        val server = api.serverUrl()
+        val generation = ++homeRequestGeneration
+        homeLoadingFor = owner
+        homeError = null
+        if (appShellVisible) renderDestination(activeDestination)
+        lifecycleScope.launch {
+            try {
+                val (stats, preferences, smart) = withContext(Dispatchers.IO) {
+                    Triple(api.loadStatistics(), api.loadHomePreferences(), api.loadSmartPlaylists())
+                }
+                if (generation != homeRequestGeneration || owner != accountId || server != api.serverUrl()) return@launch
+                statistics = stats
+                statisticsAccountId = owner
+                statisticsServerUrl = server
+                homeSmartPlaylists = smart
+                val stored = preferences.optJSONArray("home_sections") ?: org.json.JSONArray()
+                homeSections = HomeSectionSelection.normalize(List(stored.length()) { stored.optString(it) }).toMutableList()
+                homePreferencesAccountId = owner
+                pendingHomeSections.clear()
+                pendingHomeSections.addAll(homeSections)
+                homeError = null
+            } catch (error: Exception) {
+                if (generation == homeRequestGeneration && owner == accountId) homeError = error.message ?: "Could not load your Home collections."
+            } finally {
+                if (generation == homeRequestGeneration) homeLoadingFor = null
+                if (generation == homeRequestGeneration && appShellVisible && activeDestination in setOf("home", "customize_home") && owner == accountId) renderDestination(activeDestination)
+            }
+        }
+    }
+
+    private fun saveHomeLayout() {
+        if (offlineMode || accountId.isBlank()) return
+        val owner = accountId
+        val server = api.serverUrl()
+        val requested = pendingHomeSections.toList()
+        appStatusMessage = "Saving Home layout…"
+        status.text = appStatusMessage
+        lifecycleScope.launch {
+            try {
+                val preferences = withContext(Dispatchers.IO) { api.saveHomeSections(requested) }
+                if (owner != accountId || server != api.serverUrl()) return@launch
+                val saved = preferences.optJSONArray("home_sections") ?: org.json.JSONArray()
+                homeSections = MutableList(saved.length()) { saved.optString(it) }
+                pendingHomeSections.clear()
+                pendingHomeSections.addAll(homeSections)
+                homePreferencesAccountId = owner
+                homeError = null
+                appStatusMessage = "Home layout saved."
+                showDestination("home")
+            } catch (error: Exception) {
+                appStatusMessage = error.message ?: "Could not save your Home layout."
+                status.text = appStatusMessage
+            }
+        }
     }
 
     private fun renderLibrary(body: LinearLayout) {
@@ -867,15 +1127,27 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showLibrary(library: LibrarySnapshot, offline: Boolean) {
-        if (accountId != library.userId || statisticsServerUrl != api.serverUrl()) {
+        val accountChanged = accountId != library.userId
+        val serverChanged = statisticsServerUrl.isNotBlank() && statisticsServerUrl != api.serverUrl()
+        val reconnectingFromOffline = offlineMode && !offline
+        if (accountChanged || serverChanged || reconnectingFromOffline) {
             statisticsRequestGeneration++
             statisticsLoadingFor = null
             statistics = null
             statisticsError = null
             statisticsAccountId = ""
+            homeRequestGeneration++
+            homeLoadingFor = null
+            homePreferencesAccountId = ""
+            homeError = null
+            homeSections.clear()
+        }
+        if (offline && homeSections.isEmpty()) {
+            homeSections.addAll(HomeSectionSelection.offlineDefaults)
         }
         tracks = library.tracks
         accountId = library.userId
+        if (offline) homePreferencesAccountId = accountId
         playlists = library.playlists
         offlineMode = offline
         favoritesOnly = false
