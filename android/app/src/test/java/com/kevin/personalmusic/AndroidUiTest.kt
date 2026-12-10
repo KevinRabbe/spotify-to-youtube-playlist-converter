@@ -99,6 +99,15 @@ class AndroidUiTest {
     }
 
     @Test
+    fun statisticsPeriodAndMetricLabelsUseDistinctAvailableWindows() {
+        assertEquals(listOf("30d", "12m", "all"), StatisticsPresentationModel.periods)
+        assertEquals("12 months", StatisticsPresentationModel.periodLabel("12m"))
+        assertEquals("Meaningful plays", StatisticsPresentationModel.metricLabel("meaningful_plays"))
+        assertEquals("1 h 30 min", StatisticsPresentationModel.metricValue(90 * 60_000L, "listened_ms"))
+        assertEquals("7", StatisticsPresentationModel.metricValue(7, "plays"))
+    }
+
+    @Test
     fun queueInsertPolicyAddsNextAfterCurrentAndAppendAtTail() {
         assertEquals(0, PlaybackQueuePolicy.insertionIndex(0, -1, true))
         assertEquals(3, PlaybackQueuePolicy.insertionIndex(5, 2, true))

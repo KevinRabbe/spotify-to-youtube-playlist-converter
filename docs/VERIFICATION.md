@@ -290,6 +290,24 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Android query integration | Source implemented; app-to-server round trip pending | The app posts the shared nested schema to authenticated `/api/library/query`, stores returned track IDs for the current context, and composes them in `LibraryBrowserModel`. The isolated smart-playlist/API suite exercises `/api/library/query` with all supported rule properties (10/10 passed). No emulator AVD is installed; no Android UI automation was run. |
 | Physical device | Pending | Pixel was not accessed or updated. Tomorrow's acceptance list includes composing a nested rule with collection scope, quick filters and search, reopening/clearing it, and checking server errors leave the prior filter active. |
 
+## 2026-12-10 — Android Statistics periods
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Android build and JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 51 tests, 0 failures, 0 errors, 0 skips. New policy checks cover period/metric labels and listened-time formatting. |
+| Statistics API | Pass | `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -p test_stats_and_rename.py -v` — 6/6 passed, including 30-day, 12-month, all-time and account-isolated activity. |
+| Android period/ranking workflow | Source implemented; app-to-server round trip pending | Android requests the selected account activity period, shows period totals/trend, selects listening-time/meaningful-play/start rankings, and offers Play for authorized returned track rows. No emulator AVD is installed; no Android UI automation was run. |
+| Physical device | Pending | Pixel was not accessed or updated. Tomorrow's acceptance list includes all three time windows, switching ranking metrics, refresh/error recovery and playing a ranked track. |
+
+## 2026-12-10 — Android Statistics periods
+
+| Area | Result | Evidence |
+| --- | --- | --- |
+| Android build and JVM suite | Pass | `JAVA_HOME=F:\\android_studio\\jbr; .\\gradlew.bat :app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` — build successful; 51 tests, 0 failures, 0 errors, 0 skips. New policy checks cover period/metric labels and listened-time formatting. |
+| Statistics API | Pass | `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -p test_stats_and_rename.py -v` — 6/6 passed, including 30-day, 12-month, all-time and account-isolated activity. |
+| Android period/ranking workflow | Source implemented; app-to-server round trip pending | Android requests the selected account activity period, shows period totals/trend, selects listening-time/meaningful-play/start rankings, and offers Play for authorized returned track rows. No emulator AVD is installed; no Android UI automation was run. |
+| Physical device | Pending | Pixel was not accessed or updated. Tomorrow's acceptance list includes all three time windows, switching ranking metrics, refresh/error recovery and playing a ranked track. |
+
 ## 2026-12-10 — Android Library browse modes
 
 | Area | Result | Evidence |

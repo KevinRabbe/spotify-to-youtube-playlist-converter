@@ -15,6 +15,8 @@ Navigation aid based on the `ui/website-shell` implementation (2026-12-10), inco
 | Android screen, queue construction and interaction | `android/app/src/main/java/com/kevin/personalmusic/MainActivity.kt` | Android UI tests |
 | Android smart-playlist editor and rule policy | `NativeSmartRuleEditorDialog.kt`, `RuleEditorModel.kt` in the Android package | `AndroidUiTest.kt`; backend smart-playlist contract tests |
 | Android Library filtering and browse policy | `LibraryBrowserModel.kt` in the Android package | `AndroidUiTest.kt`; backend library-rule contract tests |
+| Android Statistics presentation policy | `StatisticsPresentationModel.kt` in the Android package | `AndroidUiTest.kt`; backend stats period contract tests |
+| Android Statistics presentation policy | `StatisticsPresentationModel.kt` in the Android package | `AndroidUiTest.kt`; backend stats period contract tests |
 | Android playback | `PlaybackService.kt` in the same package | Media3/session instrumentation |
 | Android API, parsing and transfer requests | `ServerApi.kt`, `ResumableDownload.kt` | parser, HTTP contract and OkHttp range-resume integration tests |
 | Android credentials | `SecureStore.kt` | Keystore/device tests |

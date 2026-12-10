@@ -111,6 +111,14 @@ class MainActivity : ComponentActivity() {
     private var statisticsLoadingFor: String? = null
     private var statisticsError: String? = null
     private var statisticsRequestGeneration = 0
+    private var statisticsActivity: JSONObject? = null
+    private var statisticsActivityAccountId = ""
+    private var statisticsActivityServerUrl = ""
+    private var statisticsActivityLoadingFor: String? = null
+    private var statisticsActivityError: String? = null
+    private var statisticsActivityGeneration = 0
+    private var statisticsPeriod = "30d"
+    private var statisticsMetric = "listened_ms"
     private var homeSections = mutableListOf<String>()
     private var homePreferencesAccountId = ""
     private var homeLoadingFor: String? = null
@@ -1162,31 +1170,87 @@ class MainActivity : ComponentActivity() {
 
         val activity = AndroidUi.card(this)
         activity.addView(AndroidUi.label(this, "Recorded activity", 16f, bold = true))
-        activity.addView(AndroidUi.label(this, "${data.optInt("meaningful_play_count")} meaningful plays · ${data.optInt("skip_count")} skips · ${data.optInt("listening_sessions")} sessions", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 4.dp, 0, 0) })
+        activity.addView(AndroidUi.label(this, "Account-authenticated listening events, grouped by period.", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 4.dp, 0, 8.dp) })
         body.addView(activity)
 
-        renderStatsTrend(body, "Listening · recent days", data.optJSONArray("daily_listening"), "date", 8)
-        renderStatsTrend(body, "Listening · recent months", data.optJSONArray("monthly_listening"), "month", 12)
-        renderStatsRanking(body, "Most played tracks", data.optJSONArray("top_songs"), "title", "play_count")
-        renderStatsRanking(body, "Top artists", data.optJSONArray("top_artists"), "artist", "play_count")
+        val periods = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        StatisticsPresentationModel.periods.forEach { period ->
+            periods.addView(AndroidUi.action(this, StatisticsPresentationModel.periodLabel(period), primary = statisticsPeriod == period) {
+                statisticsPeriod = period
+                renderDestination("statistics")
+            }.apply { layoutParams = weightedAction(4.dp); minHeight = 38.dp; setPadding(3.dp, 5.dp, 3.dp, 5.dp) })
+        }
+        body.addView(periods)
+        val metrics = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 5.dp, 0, 5.dp) }
+        StatisticsPresentationModel.metrics.forEach { metric ->
+            val label = when (metric) { "listened_ms" -> "Time"; "meaningful_plays" -> "Meaningful"; else -> "Starts" }
+            metrics.addView(AndroidUi.action(this, label, primary = statisticsMetric == metric) {
+                statisticsMetric = metric
+                renderDestination("statistics")
+            }.apply { layoutParams = weightedAction(4.dp); minHeight = 36.dp; setPadding(3.dp, 4.dp, 3.dp, 4.dp); contentDescription = StatisticsPresentationModel.metricLabel(metric) })
+        }
+        body.addView(metrics)
+        renderRecordedActivity(body)
     }
 
-    private fun renderStatsTrend(parent: LinearLayout, title: String, rows: org.json.JSONArray?, periodKey: String, limit: Int) {
+    private fun renderRecordedActivity(parent: LinearLayout) {
+        if (offlineMode) {
+            parent.addView(emptyState("Recorded activity unavailable offline", "Connect to load server-synchronized listening events."))
+            return
+        }
+        val current = statisticsActivity?.takeIf {
+            it.optString("period") == statisticsPeriod && statisticsActivityAccountId == accountId && statisticsActivityServerUrl == api.serverUrl()
+        }
+        if (current == null) {
+            val detail = when {
+                statisticsActivityError != null -> statisticsActivityError.orEmpty()
+                statisticsActivityLoadingFor == statisticsActivityKey() -> "Loading ${StatisticsPresentationModel.periodLabel(statisticsPeriod).lowercase()} activity…"
+                else -> "Load recorded listening for ${StatisticsPresentationModel.periodLabel(statisticsPeriod).lowercase()}."
+            }
+            parent.addView(emptyState(if (statisticsActivityError == null) "Listening activity" else "Activity unavailable", detail))
+            if (statisticsActivityError != null) parent.addView(AndroidUi.action(this, "Retry activity") { loadStatisticsActivity(force = true) })
+            if (statisticsActivityLoadingFor != statisticsActivityKey() && statisticsActivityError == null) loadStatisticsActivity()
+            return
+        }
+
+        val start = current.optString("start").takeUnless { it.isBlank() || it == "null" }
+        val anchor = current.optString("anchor")
+        val totals = current.optJSONObject("totals") ?: JSONObject()
+        val periodCard = AndroidUi.card(this)
+        periodCard.addView(AndroidUi.label(this, if (statisticsPeriod == "all") "All time through $anchor" else "${start ?: anchor} – $anchor", 13f, AndroidUi.SECONDARY_TEXT))
+        periodCard.addView(AndroidUi.label(this, "${totals.optInt("sessions")} sessions · ${totals.optInt("plays")} starts · ${totals.optInt("meaningful_plays")} meaningful plays · ${totals.optInt("skips")} skips", 14f).apply { setPadding(0, 4.dp, 0, 3.dp) })
+        periodCard.addView(AndroidUi.label(this, "${StatisticsPresentationModel.metricValue(totals.optLong("listened_ms"), "listened_ms")} listened", 14f, AndroidUi.ACCENT))
+        periodCard.addView(AndroidUi.action(this, "Refresh listening activity") { loadStatisticsActivity(force = true) }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 6.dp } })
+        parent.addView(periodCard)
+
+        val trendTitle = when {
+            statisticsPeriod == "30d" -> "Listening per day"
+            statisticsPeriod == "all" -> "Monthly listening · recent 12 months"
+            else -> "Listening per month"
+        }
+        renderActivityTrend(parent, trendTitle, current.optJSONArray("trend"))
+        val trackRanks = current.optJSONObject("top_tracks")?.optJSONArray(statisticsMetric)
+        val artistRanks = current.optJSONObject("top_artists")?.optJSONArray(statisticsMetric)
+        renderStatsRanking(parent, "Top tracks · ${StatisticsPresentationModel.metricLabel(statisticsMetric)}", trackRanks, "title", statisticsMetric, isArtist = false)
+        renderStatsRanking(parent, "Top artists · ${StatisticsPresentationModel.metricLabel(statisticsMetric)}", artistRanks, "artist", statisticsMetric, isArtist = true)
+    }
+
+    private fun renderActivityTrend(parent: LinearLayout, title: String, rows: org.json.JSONArray?) {
         addSectionTitle(parent, title)
         if (rows == null || rows.length() == 0) {
             parent.addView(emptyState("No recorded listening events", "Listening history will appear here after the server receives playback events."))
             return
         }
-        val start = (rows.length() - limit).coerceAtLeast(0)
+        val start = (rows.length() - if (statisticsPeriod == "30d") 30 else 12).coerceAtLeast(0)
         val latest = (start until rows.length()).mapNotNull { rows.optJSONObject(it) }.maxOfOrNull { it.optLong("listened_ms").coerceAtLeast(0L) } ?: 0L
         for (index in start until rows.length()) {
             val row = rows.optJSONObject(index) ?: continue
-            val bucket = row.optString(periodKey)
+            val bucket = row.optString("bucket")
             val listened = row.optLong("listened_ms").coerceAtLeast(0L)
-            val minutes = listened / 60_000L
             val rowView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(4.dp, 5.dp, 4.dp, 5.dp) }
-            rowView.addView(AndroidUi.label(this, "$bucket · ${minutes / 60}h ${minutes % 60}m", 13f, AndroidUi.PRIMARY_TEXT).apply {
-                contentDescription = "$bucket, ${minutes / 60} hours ${minutes % 60} minutes listened"
+            val amount = StatisticsPresentationModel.metricValue(listened, "listened_ms")
+            rowView.addView(AndroidUi.label(this, "$bucket · $amount", 13f, AndroidUi.PRIMARY_TEXT).apply {
+                contentDescription = "$bucket, $amount listened"
             })
             val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 1000
@@ -1201,7 +1265,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun renderStatsRanking(parent: LinearLayout, title: String, rows: org.json.JSONArray?, titleKey: String, countKey: String) {
+    private fun renderStatsRanking(parent: LinearLayout, title: String, rows: org.json.JSONArray?, titleKey: String, metric: String, isArtist: Boolean) {
         addSectionTitle(parent, title)
         if (rows == null || rows.length() == 0) {
             parent.addView(emptyState("Nothing to rank yet", "Ranks use listening history recorded by your account."))
@@ -1210,10 +1274,18 @@ class MainActivity : ComponentActivity() {
         for (index in 0 until minOf(rows.length(), 5)) {
             val row = rows.optJSONObject(index) ?: continue
             val name = row.optString(titleKey).ifBlank { "Unknown" }
-            parent.addView(AndroidUi.label(this, "${index + 1}. $name · ${row.optInt(countKey)} plays", 14f).apply {
-                contentDescription = "${index + 1}, $name, ${row.optInt(countKey)} plays"
+            val amount = StatisticsPresentationModel.metricValue(row.optLong(metric), metric)
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            line.addView(AndroidUi.label(this, "${index + 1}. $name · $amount", 14f).apply {
+                contentDescription = "${index + 1}, $name, $amount ${StatisticsPresentationModel.metricLabel(metric).lowercase()}"
                 setPadding(8.dp, 6.dp, 8.dp, 6.dp)
-            })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (!isArtist) {
+                val trackId = row.optString("video_id")
+                val track = tracks.firstOrNull { it.id == trackId }
+                if (track != null) line.addView(AndroidUi.action(this, "Play") { playTracks(tracks, track.id, "Listening statistics") })
+            }
+            parent.addView(line)
         }
     }
 
@@ -1244,6 +1316,41 @@ class MainActivity : ComponentActivity() {
             } finally {
                 if (generation == statisticsRequestGeneration) statisticsLoadingFor = null
                 if (generation == statisticsRequestGeneration && appShellVisible && activeDestination == "statistics" && owner == accountId) renderDestination("statistics")
+            }
+        }
+    }
+
+    private fun statisticsActivityKey(owner: String = accountId, period: String = statisticsPeriod, server: String = api.serverUrl()): String = "$owner|$server|$period"
+
+    private fun loadStatisticsActivity(force: Boolean = false) {
+        if (offlineMode || accountId.isBlank()) return
+        val owner = accountId
+        val server = api.serverUrl()
+        val period = statisticsPeriod
+        val key = statisticsActivityKey(owner, period, server)
+        if (!force && statisticsActivity?.optString("period") == period && statisticsActivityAccountId == owner && statisticsActivityServerUrl == server) return
+        if (statisticsActivityLoadingFor == key) return
+        val generation = ++statisticsActivityGeneration
+        statisticsActivityLoadingFor = key
+        statisticsActivityError = null
+        if (appShellVisible && activeDestination == "statistics") renderDestination("statistics")
+        lifecycleScope.launch {
+            try {
+                val activity = withContext(Dispatchers.IO) { api.loadStatisticsActivity(period) }
+                if (generation != statisticsActivityGeneration || owner != accountId || server != api.serverUrl() || period != statisticsPeriod || offlineMode) return@launch
+                statisticsActivity = activity
+                statisticsActivityAccountId = owner
+                statisticsActivityServerUrl = server
+                statisticsActivityError = null
+            } catch (error: Exception) {
+                if (generation == statisticsActivityGeneration && owner == accountId && server == api.serverUrl() && period == statisticsPeriod && !offlineMode) {
+                    statisticsActivityError = error.message ?: "Could not load recorded listening activity."
+                }
+            } finally {
+                if (generation == statisticsActivityGeneration) {
+                    statisticsActivityLoadingFor = null
+                    if (appShellVisible && activeDestination == "statistics" && owner == accountId && server == api.serverUrl() && !offlineMode) renderDestination("statistics")
+                }
             }
         }
     }
@@ -1432,6 +1539,12 @@ class MainActivity : ComponentActivity() {
         statisticsLoadingFor = null
         statistics = null
         statisticsAccountId = ""
+        statisticsActivityGeneration++
+        statisticsActivity = null
+        statisticsActivityAccountId = ""
+        statisticsActivityServerUrl = ""
+        statisticsActivityLoadingFor = null
+        statisticsActivityError = null
         homeRequestGeneration++
         homeLoadingFor = null
         homePreferencesAccountId = ""
@@ -2045,6 +2158,16 @@ class MainActivity : ComponentActivity() {
             statistics = null
             statisticsError = null
             statisticsAccountId = ""
+            statisticsActivityGeneration++
+            statisticsActivity = null
+            statisticsActivityAccountId = ""
+            statisticsActivityServerUrl = ""
+            statisticsActivityLoadingFor = null
+            statisticsActivityError = null
+            if (accountChanged || serverChanged) {
+                statisticsPeriod = "30d"
+                statisticsMetric = "listened_ms"
+            }
             homeRequestGeneration++
             homeLoadingFor = null
             homePreferencesAccountId = ""

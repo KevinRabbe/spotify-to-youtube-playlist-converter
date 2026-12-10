@@ -350,3 +350,15 @@ Updated: 2026-12-10
 - The Library's Advanced rules action reuses the native nested rule editor and applies the saved draft through authenticated `/api/library/query`. Its returned track IDs compose with collection scope, text search, favorites/offline filters and sort; users can reopen or clear the temporary filter. Rules are held only in the current account/library context and are cleared when that context changes or the library is opened offline.
 - Android assembles and all 50 JVM tests pass (0 failures/errors/skips), including advanced-rule result intersection with authorized collection and favorite filters. The backend rule-engine suite passes 7/7, and its smart-playlist/API suite passes 10/10 including the authenticated library-query contract.
 - UI interaction and the Android app-to-server round trip remain pending emulator/physical acceptance. No emulator AVD is installed; the Pixel was not accessed or updated. M8 remains partial.
+
+### Android Statistics periods and rankings
+
+- Android Statistics now reads the account-scoped `/api/stats/activity` endpoint for the last 30 days, last 12 months or all time. The screen presents per-period listening sessions, starts, meaningful plays, skips and listened time; daily/monthly trends; and metric-selectable top-track/top-artist rankings with direct track play actions. Ranking results include only tracks returned for the signed-in account by the existing authorized API.
+- Requests are guarded by account, server, selected period and a generation token so a late response cannot overwrite a newer period or account. JVM tests cover period/metric labels and listening-time formatting. The Android build/JVM suite passes with 51 tests (0 failures/errors/skips), and the isolated stats API suite passes 6/6 including period windows and account separation.
+- Android rendering, period switching and track actions remain emulator/physical acceptance pending; no AVD is installed and the Pixel was not accessed or updated. M9 remains partial.
+
+### Android Statistics periods and rankings
+
+- Android Statistics now reads the account-scoped `/api/stats/activity` endpoint for the last 30 days, last 12 months or all time. The screen presents per-period listening sessions, starts, meaningful plays, skips and listened time; daily/monthly trends; and metric-selectable top-track/top-artist rankings with direct track play actions. Ranking results include only tracks returned for the signed-in account by the existing authorized API.
+- Requests are guarded by account, server, selected period and a generation token so a late response cannot overwrite a newer period or account. JVM tests cover period/metric labels and listening-time formatting. The Android build/JVM suite passes with 51 tests (0 failures/errors/skips), and the isolated stats API suite passes 6/6 including period windows and account separation.
+- Android rendering, period switching and track actions remain emulator/physical acceptance pending; no AVD is installed and the Pixel was not accessed or updated. M9 remains partial.

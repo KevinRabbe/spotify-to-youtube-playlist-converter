@@ -230,6 +230,15 @@ class ServerApi(context: Context) {
         }
     }
 
+    fun loadStatisticsActivity(period: String): JSONObject {
+        require(period in StatisticsPresentationModel.periods) { "Choose a supported listening period." }
+        val response = client.newCall(Request.Builder().url(url("api/stats/activity?period=${Uri.encode(period)}")).header("Accept", "application/json").build()).execute()
+        response.use {
+            if (!it.isSuccessful) throw IOException("Could not load recorded activity (${it.code}).")
+            return JSONObject(it.body?.string().orEmpty())
+        }
+    }
+
     fun loadHomePreferences(): JSONObject {
         val response = client.newCall(Request.Builder().url(url("api/preferences")).header("Accept", "application/json").build()).execute()
         response.use {
