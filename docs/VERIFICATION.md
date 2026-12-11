@@ -427,7 +427,7 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Check | Result | Evidence |
 | --- | --- | --- |
 | Storage display policy | Pass | Two Android JVM tests verify limited and unlimited presentation using only the signed-in account's attributed bytes, quota and remaining allowance. `MainActivityUiTest.offlineShellNavigatesHomeLibraryPlaylistsAndDownloads` verifies the Account screen shows the synthetic `2 MB of 5 MB · 3 MB remaining` summary after the offline state is replaced with an online model, while omitting administrator-wide storage metrics. |
-| Authenticated API integration | Pass | A TLS MockWebServer test logs in, fetches `/api/storage` with the session cookie and parses account fields while ignoring administrator-wide fields. |
+| Authenticated API integration | Pass | A TLS MockWebServer test logs in, fetches `/api/storage` with the session cookie and parses account fields while ignoring administrator-wide fields. The isolated Android-to-FastAPI HTTPS harness also imports a generated WAV, fetches `/api/storage` through `ServerApi`, and verifies first-contributor attribution equals the WAV byte size and produces the expected unlimited-account summary; test passed on the Android 17 AVD. |
 | Android build and regression | Pass | `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --console=plain` — latest full run on Android 17 `Pixel_9_Pro_XL` reports 23 instrumentation cases (20 pass, 0 failures, 3 intentional harness/process-death skips), JVM 71/71, and debug APK assembly. The new Account quota UI assertion passed. Physical Pixel is untouched; visual acceptance remains pending. |
 
 ## 2026-12-11 — Android system-bar inset and account navigation fix

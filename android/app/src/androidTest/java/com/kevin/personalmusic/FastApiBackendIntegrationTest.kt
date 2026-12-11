@@ -83,6 +83,11 @@ class FastApiBackendIntegrationTest {
         assertTrue(track.byteSize > 0)
         assertTrue(track.contentSha256.matches(Regex("[a-fA-F0-9]{64}")))
 
+        val storageUsage = client.loadStorageUsage()
+        assertEquals("The importing account should receive attribution for its unique audio", track.byteSize, storageUsage.attributedBytes)
+        assertTrue("The default account should be unlimited before an administrator configures a quota", storageUsage.unlimited)
+        assertEquals("${AndroidUi.bytes(track.byteSize)} contributed · no individual limit", StorageUsagePresentation.summary(storageUsage))
+
         val playlistId = client.createManualPlaylist("AVD integration playlist")
         client.addTrackToPlaylist(playlistId, track.id)
         val playlistSnapshot = client.loadLibrary()
