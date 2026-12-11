@@ -243,6 +243,14 @@ body.app-console {
 .app-console #builder_search{grid-column:1/-1}
 .app-console .playlist-builder-list{max-height:45vh}
 }
+@media(max-width:650px){
+.app-console .builder-current-row{grid-template-columns:38px minmax(0,1fr);grid-template-rows:auto auto;align-items:start;row-gap:2px}
+.app-console .builder-current-row .builder-track-position{grid-column:1;grid-row:1/span 2;align-self:start;padding-top:3px}
+.app-console .builder-current-row .builder-track-meta{grid-column:2;grid-row:1;min-width:0}
+.app-console .builder-current-row .builder-track-meta strong{white-space:normal;overflow-wrap:anywhere}
+.app-console .builder-current-row .builder-track-duration{display:none}
+.app-console .builder-current-row .builder-track-actions{grid-column:2;grid-row:2;justify-content:flex-end}
+}
 
 .app-console .playback-state,.app-console .playback-actions{font-size:11px;color:var(--text-secondary)}
 .app-console .controls{gap:4px}

@@ -1169,7 +1169,7 @@
                 const title = song ? (song.title_override || song.title || videoId) : videoId;
                 setText($("#modal4_text"), `Remove "${title}" from your library and playlists? The audio file will remain stored.`);
             } else {
-                setText($("#modal4_text"), `Remove ${ids.length} tracks from your library and playlists? The audio files will remain stored.`);
+                setText($("#modal4_text"), `Remove ${MusicShell.countLabel(ids.length,"track")} from your library and playlists? The audio files will remain stored.`);
             }
             const isAdmin = state.library?.context?.role === "admin";
             $("#permanent_delete_wrap").hidden = !isAdmin;
@@ -2143,7 +2143,7 @@
                 const row=document.createElement("div");row.className="list-row";row.dataset.playlistId=pl.id;
                 const active=state.selectedPlaylist?.type===pl.type&&state.selectedPlaylist.id===pl.id;
                 const item=document.createElement("button");item.type="button";item.className="list-item"+(active?" active":"");
-                item.innerHTML='<div class="li-title">'+escapeHtml(pl.name)+'</div><div class="li-sub">'+(pl.type==="smart"?"Smart":pl.type==="local"?"Manual":"Imported")+' · '+(Number(pl.count)||0)+' tracks</div>';
+                item.innerHTML='<div class="li-title">'+escapeHtml(pl.name)+'</div><div class="li-sub">'+(pl.type==="smart"?"Smart":pl.type==="local"?"Manual":"Imported")+' · '+MusicShell.countLabel(Number(pl.count)||0,"track")+'</div>';
                 item.addEventListener("click",()=>selectPlaylist(pl.type,pl.id).catch(err=>toast(err.message||err)));
                 const play=document.createElement("button");play.type="button";play.className="icon-btn";MusicShell.setIcon(play,"play","Play "+pl.name);
                 play.addEventListener("click",()=>playPlaylistById(pl.type,pl.id).catch(err=>toast(err.message||err)));
@@ -2219,7 +2219,7 @@
             const search = $("#playlist_search").value.trim().toLowerCase();
             let rows = (data && data.tracks) ? data.tracks.slice() : [];
             if (search) rows = rows.filter(t => ((t.title || "").toLowerCase().includes(search)) || ((t.artist || "").toLowerCase().includes(search)) || (t.tags || []).some(tag => String(tag).toLowerCase().includes(search)));
-            updateCommandStatus(data?`${MusicShell.countLabel(rows.length,"track")} of ${MusicShell.countLabel(data.tracks.length,"track")}`:"Select a playlist");
+            updateCommandStatus(data?MusicShell.countRangeLabel(rows.length,data.tracks.length,"track"):"Select a playlist");
 
             if (!rows.length) {
                 content.innerHTML = `<div class="empty">${!data?"Select a playlist.":search?"No matching tracks.":smart?"No tracks match these rules. Edit rules to change the collection.":"This playlist is empty. Open Build playlist to add music."}</div>`;
@@ -2426,14 +2426,14 @@
             $("#builder_remove_selected").disabled=locked||!state.builderRightSelected.size;
             $("#builder_reload").hidden=!state.builderNeedsReload;$("#builder_reload").disabled=state.builderBusy;
             $("#playlist_builder_done").disabled=state.builderBusy;$("#playlist_builder_close").disabled=state.builderBusy;
-            $("#builder_available_count").textContent=available.length+" tracks · "+state.builderSelectedTracks.size+" selected";
+            $("#builder_available_count").textContent=MusicShell.countLabel(available.length,"track")+" · "+state.builderSelectedTracks.size+" selected";
             $("#builder_available").innerHTML=available.map(track=>{
                 const id=String(track.video_id),included=currentIds.has(id),selected=state.builderSelectedTracks.has(id);
                 const canPreview=state.library?.songs?.[id]?.health_status==="ok";
                 return '<div class="builder-track-row"><label class="builder-track-select"><input type="checkbox" data-builder-select="'+escapeHtml(id)+'" '+(selected?"checked ":"")+(included||addLocked?"disabled ":"")+'aria-label="Select '+escapeHtml(track.title)+'"></label><span class="builder-track-meta"><strong>'+escapeHtml(track.title||id)+'</strong><small>'+escapeHtml(track.artist||"Unknown artist")+(included?' · Already included':'')+'</small></span><span class="builder-track-duration">'+fmtDuration(track.duration_seconds)+'</span><button class="icon-btn" type="button" data-builder-preview="'+escapeHtml(id)+'" aria-label="Preview track" '+(canPreview?"":"disabled")+'>'+MusicShell.icon("play")+'</button></div>';
             }).join("")||'<div class="empty">'+(state.builderFiltering?"Loading matching tracks…":"No tracks match this filter.")+'</div>';
             const total=tracks.reduce((n,track)=>n+(Number(track.duration_seconds)||0),0);
-            $("#builder_playlist_summary").textContent=tracks.length+" tracks · "+fmtDuration(total)+(rightQuery?" · "+visibleRight.length+" matches; reorder disabled":"");
+            $("#builder_playlist_summary").textContent=MusicShell.countLabel(tracks.length,"track")+" · "+fmtDuration(total)+(rightQuery?" · "+MusicShell.countLabel(visibleRight.length,"match")+"; reorder disabled":"");
             $("#builder_current").innerHTML=visibleRight.map(({track,index})=>{
                 const id=String(track.video_id),canPreview=state.library?.songs?.[id]?.health_status==="ok";
                 const check='<input type="checkbox" data-builder-right-select="'+escapeHtml(id)+'" aria-label="Select '+escapeHtml(track.title||id)+'" '+(state.builderRightSelected.has(id)?"checked ":"")+(locked?"disabled":"")+'>';
@@ -2480,13 +2480,13 @@
             if(!ids.length)return toast("Select at least one new track");
             return runBuilderMutation("/api/local-playlists/"+encodeURIComponent(state.builderPlaylistId)+"/tracks",{video_ids:ids},(before,after)=>{
                 const previous=new Set(before),confirmed=new Set(after),added=ids.filter(id=>!previous.has(id)&&confirmed.has(id)).length;
-                return added+" tracks added · "+(ids.length-added)+" skipped or not added.";
+                return MusicShell.countLabel(added,"track")+" added · "+MusicShell.countLabel(ids.length-added,"track")+" skipped or not added.";
             });
         }
         async function removeBuilderTrack(trackId){
             const ids=Array.isArray(trackId)?trackId:[trackId];
             if(!ids.length)return;
-            return runBuilderMutation("/api/playlists/local/"+encodeURIComponent(state.builderPlaylistId)+"/remove-tracks",{video_ids:ids},(before,after)=>Math.max(0,before.length-after.length)+" tracks removed from this playlist.");
+            return runBuilderMutation("/api/playlists/local/"+encodeURIComponent(state.builderPlaylistId)+"/remove-tracks",{video_ids:ids},(before,after)=>MusicShell.countLabel(Math.max(0,before.length-after.length),"track")+" removed from this playlist.");
         }
         async function reorderBuilderTrack(from,to){
             if($("#builder_current_search").value.trim())return toast("Clear playlist search before reordering.");
@@ -2679,7 +2679,7 @@
                 const rows=await apiSend("/api/library/query","POST",rules);
                 if(version!==state.ruleEditorVersion||request!==state.rulePreviewRequest)return;
                 const duration=rows.reduce((sum,row)=>sum+(Number(row.duration_seconds)||0),0);
-                output.textContent=rows.length+" matching tracks · "+fmtDuration(duration)+(rows.length?" · "+rows.slice(0,3).map(row=>row.title||getSongTitle(row.video_id)).join(" / "):"")+". Preview reflects rule results before Library quick filters.";
+                output.textContent=MusicShell.countLabel(rows.length,"track")+(rows.length===1?" matches":" match")+" · "+fmtDuration(duration)+(rows.length?" · "+rows.slice(0,3).map(row=>row.title||getSongTitle(row.video_id)).join(" / "):"")+". Preview reflects rule results before Library quick filters.";
             } catch(error) {
                 if(version===state.ruleEditorVersion&&request===state.rulePreviewRequest)output.textContent=error.message||String(error);
             }
@@ -3125,7 +3125,7 @@
                 await refresh();
                 setView("playlists");
                 if(await selectPlaylist("local", converted.id))await openPlaylistBuilder();
-                toast(`Created “${converted.name}” with ${converted.count} tracks`);
+                toast(`Created “${converted.name}” with ${MusicShell.countLabel(converted.count,"track")}`);
                 return;
             }
 
@@ -3776,7 +3776,7 @@
                 }
                 closeTagsModal();
                 await refresh();
-                toast(videoId ? "Personal tags saved" : `Tags updated on ${videoIds.length} tracks`);
+                toast(videoId ? "Personal tags saved" : `Tags updated on ${MusicShell.countLabel(videoIds.length,"track")}`);
             } catch (err) {
                 toast(err);
             }

@@ -743,3 +743,13 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Rendered layouts | Pass | Actual Chrome captures at 1366×768, 1920×1080 and 390×844 were visually inspected. Assertions confirm no horizontal overflow, compact empty Home sections, no clipped Statistics cards, chart labels that do not wrap and visible low-activity bars. Screenshots are stored outside the repository in the Codex visualization folder noted in `STATUS.md`. |
 | Python backend regression | Pass | `MODE=local .venv\Scripts\python.exe -m unittest discover -s tests -q`: 87 passed, 1 environment-related skip. Tests use isolated data; the production library was not used. |
 | Physical acceptance | Pending | No command targeted the Pixel and no real library data was read or changed. Consolidated device acceptance remains for the release-candidate stage. |
+
+## 2026-12-11 — Mobile library gestures and responsive builder follow-up
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Android gesture and removal flow | Pass | On source revision `f083d0f`, `pwsh.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\android\scripts\verify_fastapi_android_integration.ps1 -SkipCoreIntegration` passed on only `emulator-5554`. The UI test toggled Favorite both ways, downloaded the synthetic track, confirmed library-only removal, and verified the original import source and server-managed audio file remain. |
+| Mobile browser workflow | Pass | `UX_FIXTURE_COUNT=112 node tests/browser_smoke.cjs` passed against an isolated synthetic FastAPI account. At 390×844, all 36 playlist entries rendered with wrapped titles, no horizontal overflow and zero clipped titles; builder tabs switched correctly. Chrome reported zero JavaScript exceptions. |
+| Rendered screenshot | Pass | `mobile-playlist-builder-playlist.png` was inspected from the 390×844 Chrome capture directory recorded in `STATUS.md`; titles and row controls are readable without truncation. |
+| Reusable frontend regression | Pass | `node --check tests/browser_smoke.cjs`, `node --test tests/test_ui_shell.js` (46/46) and `git diff --check` passed. |
+| Scope | Verified | The emulator integration generated its own account, HTTPS certificate and synthetic WAV under a temporary directory. No production library or physical phone was accessed. The integration script now serializes PEM material without depending on newer .NET PEM-export extensions. |

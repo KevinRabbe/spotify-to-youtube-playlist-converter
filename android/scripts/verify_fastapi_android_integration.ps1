@@ -44,8 +44,52 @@ try {
     $subjectAltNames.AddIpAddress([System.Net.IPAddress]::Parse('10.0.2.2'))
     $request.CertificateExtensions.Add($subjectAltNames.Build())
     $certificate = $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddMinutes(-2), [DateTimeOffset]::UtcNow.AddHours(2))
-    [System.IO.File]::WriteAllText($certificatePath, $certificate.ExportCertificatePem())
-    [System.IO.File]::WriteAllText($privateKeyPath, $rsa.ExportPkcs8PrivateKeyPem())
+    function ConvertTo-Pem([string]$label, [byte[]]$bytes) {
+        $base64 = [Convert]::ToBase64String($bytes)
+        $lines = for ($offset = 0; $offset -lt $base64.Length; $offset += 64) {
+            $base64.Substring($offset, [Math]::Min(64, $base64.Length - $offset))
+        }
+        return "-----BEGIN $label-----`r`n$($lines -join "`r`n")`r`n-----END $label-----`r`n"
+    }
+    function ConvertTo-DerTlv([byte]$tag, [byte[]]$content) {
+        $encoded = [System.Collections.Generic.List[byte]]::new()
+        $encoded.Add($tag)
+        if ($content.Length -lt 128) {
+            $encoded.Add([byte]$content.Length)
+        } else {
+            $lengthBytes = [System.Collections.Generic.List[byte]]::new()
+            $remaining = $content.Length
+            while ($remaining -gt 0) {
+                $lengthBytes.Insert(0, [byte]($remaining -band 0xff))
+                $remaining = $remaining -shr 8
+            }
+            $encoded.Add([byte](0x80 -bor $lengthBytes.Count))
+            $encoded.AddRange($lengthBytes)
+        }
+        $encoded.AddRange($content)
+        return ,$encoded.ToArray()
+    }
+    function ConvertTo-DerInteger([byte[]]$value) {
+        $start = 0
+        while ($start -lt ($value.Length - 1) -and $value[$start] -eq 0) { $start++ }
+        $content = [System.Collections.Generic.List[byte]]::new()
+        if (($value[$start] -band 0x80) -ne 0) { $content.Add(0) }
+        for ($index = $start; $index -lt $value.Length; $index++) { $content.Add($value[$index]) }
+        return ,(ConvertTo-DerTlv 2 $content.ToArray())
+    }
+    $rsaParameters = $rsa.ExportParameters($true)
+    $privateKeySequence = [System.Collections.Generic.List[byte]]::new()
+    $privateKeyIntegers = [System.Collections.Generic.List[byte[]]]::new()
+    $privateKeyIntegers.Add([byte[]]@(0))
+    foreach ($component in @('Modulus', 'Exponent', 'D', 'P', 'Q', 'DP', 'DQ', 'InverseQ')) {
+        $privateKeyIntegers.Add([byte[]]$rsaParameters.$component)
+    }
+    foreach ($integer in $privateKeyIntegers) {
+        $privateKeySequence.AddRange((ConvertTo-DerInteger $integer))
+    }
+    $privateKeyDer = ConvertTo-DerTlv 0x30 $privateKeySequence.ToArray()
+    [System.IO.File]::WriteAllText($certificatePath, (ConvertTo-Pem 'CERTIFICATE' $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert)))
+    [System.IO.File]::WriteAllText($privateKeyPath, (ConvertTo-Pem 'RSA PRIVATE KEY' $privateKeyDer))
 
     $sampleRate = 8000
     # Keep the integration stream alive while the emulator exercises background playback and playlist UI.
