@@ -365,6 +365,55 @@ class PlaybackServiceIntegrationTest {
         }
     }
 
+    @UnstableApi
+    @Test
+    fun equalizerChangesConfiguredToneInDecodedPcm() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val capture = CapturingPcmProcessor()
+        val equalizer = EqualizerAudioProcessor(EqualizerSettings(enabled = true, levelsMillibels = listOf(1_200, 0, 0, 0, 0)))
+        val player = ExoPlayer.Builder(context)
+            .setLooper(Looper.getMainLooper())
+            .setRenderersFactory(PlaybackRenderersFactory(context, arrayOf(equalizer, capture)))
+            .build()
+        val bassTone = wavFile("equalizer-bass-tone.wav", seconds = 2, frequency = 60)
+        val midTone = wavFile("equalizer-mid-tone.wav", seconds = 2, frequency = 1_000)
+        val ended = AtomicBoolean(false)
+        val playbackError = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        try {
+            instrumentation.runOnMainSync {
+                player.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_ENDED) ended.set(true)
+                    }
+
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        playbackError.set(error.errorCodeName)
+                    }
+                })
+                player.setAudioAttributes(
+                    AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                    false,
+                )
+                player.setMediaItems(listOf(mediaItem("eq-bass", "Bass tone", bassTone), mediaItem("eq-mid", "Mid tone", midTone)))
+                player.prepare()
+                player.play()
+            }
+            await("equalized synthetic WAVs to finish or fail") { ended.get() || playbackError.get() != null }
+            assertEquals("Media3 should decode both equalizer fixtures", null, playbackError.get())
+
+            val samples = capture.samples()
+            val boundary = findToneBoundary(samples, capture.sampleRate, 60.0, 1_000.0)
+            assertTrue("Mid-band fixture should follow at the expected track boundary: $boundary", boundary in (capture.sampleRate * 185 / 100)..(capture.sampleRate * 215 / 100))
+            val window = capture.sampleRate / 2
+            val bassRms = rms(samples, capture.sampleRate / 2, window)
+            val midRms = rms(samples, boundary + capture.sampleRate / 2, window)
+            val ratio = bassRms / midRms
+            assertTrue("The configured bass filter should measurably change the decoded PCM spectrum (bass=$bassRms mid=$midRms ratio=$ratio)", ratio > 2.5)
+        } finally {
+            instrumentation.runOnMainSync { runCatching { player.pause(); player.release() } }
+        }
+    }
+
     @Test
     fun activeMediaSessionPublishesTransportControlsInTheSystemNotificationShade() {
         val first = wavFile("notification-first.wav", seconds = 20, frequency = 440)

@@ -1,8 +1,15 @@
 package com.kevin.personalmusic
 
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 class AndroidUiTest {
     @Test
@@ -66,48 +73,76 @@ class AndroidUiTest {
     }
 
     @Test
-    fun equalizerSettingsRoundTripClampsLevelsAndMapsAcrossDeviceBands() {
+    fun equalizerSettingsRoundTripClampsLevelsAndPresetsHaveFiveBands() {
         val settings = EqualizerSettings(true, listOf(-2000, -300, 0, 400, 1800))
         val restored = EqualizerPolicy.decodeSettings(EqualizerPolicy.encodeSettings(settings))
         assertEquals(true, restored.enabled)
         assertEquals(listOf(-1200, -300, 0, 400, 1200), restored.levelsMillibels)
-        assertEquals(listOf(-900, 900, -300), EqualizerPolicy.levelsForBands(listOf(-1200, 0, 1200, 400, -300), listOf(60, 1000, 16000), -900, 900))
-        assertEquals(emptyList<Int>(), EqualizerPolicy.levelsForBands(emptyList(), emptyList(), -1200, 1200))
         assertEquals(listOf(0, 0, 0, 0, 0), EqualizerPolicy.decodeSettings("damaged").levelsMillibels)
         assertEquals(5, EqualizerPolicy.presets.getValue("Vocal").size)
     }
 
     @Test
-    fun sessionEqualizerFollowsAudioSessionAndReleasesWhenDisabled() {
-        val created = mutableListOf<FakeSessionEqualizer>()
-        val controller = SessionEqualizerController { sessionId ->
-            FakeSessionEqualizer(sessionId).also(created::add)
+    fun equalizerChangesOnlyConfiguredToneInDecodedPcm() {
+        fun rms(frequencyHz: Int, settings: EqualizerSettings): Double {
+            val processor = EqualizerAudioProcessor(settings)
+            processor.configure(AudioProcessor.AudioFormat(48_000, 1, C.ENCODING_PCM_16BIT))
+            val input = ByteBuffer.allocateDirect(48_000 * 2 * 2).order(ByteOrder.nativeOrder())
+            repeat(48_000 * 2) { index ->
+                val value = (0.1 * Short.MAX_VALUE * sin(2 * PI * frequencyHz * index / 48_000)).toInt()
+                input.putShort(value.toShort())
+            }
+            input.flip()
+            processor.queueInput(input)
+            val output = processor.getOutput().order(ByteOrder.nativeOrder())
+            output.position(48_000) // Ignore the filter startup transient.
+            var sumSquares = 0.0
+            var count = 0
+            while (output.remaining() >= Short.SIZE_BYTES) {
+                val sample = output.getShort().toDouble() / Short.MAX_VALUE
+                sumSquares += sample * sample
+                count++
+            }
+            processor.reset()
+            return sqrt(sumSquares / count)
         }
-        controller.updateSettings(EqualizerSettings(true, listOf(-600, -300, 0, 300, 600)))
-        assertEquals(0, created.size)
-        assertEquals(true, controller.updateSession(21))
-        val first = created.single()
-        assertEquals(true, first.enabled)
-        assertEquals(listOf(-600, -300, 0, 300, 600), first.levels)
-        assertEquals(true, controller.updateSession(21))
-        assertEquals(1, created.size)
-        assertEquals(true, controller.updateSession(22))
-        assertEquals(true, first.released)
-        val second = created.last()
-        assertEquals(22, second.sessionId)
-        assertEquals(true, controller.updateSettings(EqualizerSettings(false, listOf(0, 0, 0, 0, 0))))
-        assertEquals(false, second.enabled)
-        assertEquals(true, second.released)
-        controller.release()
+
+        val flat = EqualizerSettings(false, EqualizerPolicy.presets.getValue("Flat"))
+        val bassBoost = EqualizerSettings(true, listOf(1_200, 0, 0, 0, 0))
+        val lowBandGain = rms(60, bassBoost) / rms(60, flat)
+        val midBandGain = rms(1_000, bassBoost) / rms(1_000, flat)
+        assertTrue("Bass band should measurably boost its configured tone (gain=$lowBandGain)", lowBandGain > 2.5)
+        assertTrue("Bass band should leave the mid band near its flat level (gain=$midBandGain)", midBandGain in 0.8..1.2)
     }
 
     @Test
-    fun sessionEqualizerFailureDoesNotEscapeIntoPlaybackControl() {
-        val controller = SessionEqualizerController { throw IllegalArgumentException("effect unavailable") }
-        controller.updateSettings(EqualizerSettings(true, EqualizerPolicy.presets.getValue("Flat")))
-        assertEquals(false, controller.updateSession(23))
-        assertEquals(false, controller.updateSettings(EqualizerSettings(true, EqualizerPolicy.presets.getValue("Bass"))))
-        controller.release()
+    fun equalizerProcessesInterleavedFloatPcmWithoutLosingChannelAlignment() {
+        val processor = EqualizerAudioProcessor(EqualizerSettings(true, listOf(1_200, 0, 0, 0, 0)))
+        processor.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_FLOAT))
+        val frames = 48_000
+        val input = ByteBuffer.allocateDirect(frames * 2 * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
+        repeat(frames) { frame ->
+            val sample = (0.1 * sin(2 * PI * 60 * frame / 48_000)).toFloat()
+            input.putFloat(sample)
+            input.putFloat(-sample)
+        }
+        input.flip()
+        processor.queueInput(input)
+        val output = processor.getOutput().order(ByteOrder.nativeOrder())
+        output.position(24_000 * 2 * Float.SIZE_BYTES)
+        var leftSquares = 0.0
+        var rightSquares = 0.0
+        repeat(24_000) {
+            val left = output.getFloat().toDouble()
+            val right = output.getFloat().toDouble()
+            leftSquares += left * left
+            rightSquares += right * right
+        }
+        processor.reset()
+        val leftRms = sqrt(leftSquares / 24_000)
+        val rightRms = sqrt(rightSquares / 24_000)
+        assertTrue("Float PCM bass tone should be boosted", leftRms > 0.2)
+        assertTrue("Stereo channels should retain equal, opposite signal energy", kotlin.math.abs(leftRms - rightRms) < 0.0001)
     }
 
     @Test
@@ -160,22 +195,6 @@ class AndroidUiTest {
         assertEquals(1f, quiet.gainForBlock(blockRms = 0.03, durationSeconds = 0.1, enabled = false))
         loud.reset()
         assertEquals(1f, loud.gainForBlock(blockRms = 0.25, durationSeconds = 0.1, enabled = false))
-    }
-
-    private class FakeSessionEqualizer(val sessionId: Int) : SessionEqualizerEffect {
-        override val centerFrequenciesHz = EqualizerPolicy.targetFrequenciesHz
-        override val minimumMillibels = -1_000
-        override val maximumMillibels = 1_000
-        override var enabled = false
-        val levels = mutableListOf<Int>()
-        var released = false
-
-        override fun setBandLevel(index: Int, levelMillibels: Int) {
-            while (levels.size <= index) levels.add(0)
-            levels[index] = levelMillibels
-        }
-
-        override fun release() { released = true }
     }
 
     @Test

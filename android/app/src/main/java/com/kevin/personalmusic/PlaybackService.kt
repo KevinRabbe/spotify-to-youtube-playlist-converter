@@ -3,7 +3,6 @@ package com.kevin.personalmusic
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.SharedPreferences
-import android.media.audiofx.Equalizer
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -35,6 +34,7 @@ class PlaybackService : MediaSessionService() {
     private var standbyPlayer: ExoPlayer? = null
     private var activePlayerListener: Player.Listener? = null
     private var playerFactory: ((Boolean) -> ExoPlayer)? = null
+    private val equalizerProcessors = java.util.IdentityHashMap<ExoPlayer, EqualizerAudioProcessor>()
     private val loudnessNormalizers = java.util.IdentityHashMap<ExoPlayer, LoudnessNormalizationAudioProcessor>()
     private lateinit var offlineStore: OfflineStore
     private lateinit var api: ServerApi
@@ -45,15 +45,10 @@ class PlaybackService : MediaSessionService() {
     private var segmentStartedAt = 0L
     private var listeningEventId = ""
     private var listeningOccurredAt = ""
-    private lateinit var equalizerController: SessionEqualizerController
     private val audioPreferences by lazy { getSharedPreferences("playback_audio", MODE_PRIVATE) }
     private val audioPreferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
-            AudioSettingsStore.SETTINGS_KEY -> if (::equalizerController.isInitialized) {
-                if (!equalizerController.updateSettings(AudioSettingsStore.read(this))) {
-                    Log.w(TAG, "Could not apply saved equalizer settings to audio session $currentAudioSessionId")
-                }
-            }
+            AudioSettingsStore.SETTINGS_KEY -> equalizerProcessors.values.forEach { it.settings = AudioSettingsStore.read(this) }
             PlaybackVolumeStore.VOLUME_KEY -> {
                 masterVolume = PlaybackVolumeStore.read(this)
                 applyCrossfadeVolumes()
@@ -68,7 +63,6 @@ class PlaybackService : MediaSessionService() {
             }
         }
     }
-    private var currentAudioSessionId = 0
     private val playerHandler = Handler(Looper.getMainLooper())
     private var crossfadeDurationMs = CrossfadePolicy.DEFAULT_DURATION_MS
     private var crossfadeStartPositionMs = 0L
@@ -89,8 +83,6 @@ class PlaybackService : MediaSessionService() {
         Log.i(TAG, "service created")
         api = ServerApi(applicationContext)
         offlineStore = OfflineStore(applicationContext)
-        equalizerController = SessionEqualizerController { sessionId -> AndroidSessionEqualizer(Equalizer(0, sessionId)) }
-        equalizerController.updateSettings(AudioSettingsStore.read(this))
         crossfadeDurationMs = CrossfadeSettingsStore.read(this)
         masterVolume = PlaybackVolumeStore.read(this)
         audioPreferences.registerOnSharedPreferenceChangeListener(audioPreferencesListener)
@@ -101,11 +93,13 @@ class PlaybackService : MediaSessionService() {
         }
         val audioAttributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
         playerFactory = { handleAudioFocus ->
+            val equalizer = EqualizerAudioProcessor(AudioSettingsStore.read(this))
             val normalizer = LoudnessNormalizationAudioProcessor(LoudnessNormalizationSettingsStore.read(this))
             val built = ExoPlayer.Builder(this)
-                .setRenderersFactory(PlaybackRenderersFactory(this, arrayOf(normalizer)))
+                .setRenderersFactory(PlaybackRenderersFactory(this, arrayOf(equalizer, normalizer)))
                 .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
                 .build()
+            equalizerProcessors[built] = equalizer
             loudnessNormalizers[built] = normalizer
             built
                 .apply {
@@ -163,14 +157,6 @@ class PlaybackService : MediaSessionService() {
 
     private fun attachActivePlayerListener(exoPlayer: ExoPlayer) {
         val listener = object : Player.Listener {
-            override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                if (player !== exoPlayer) return
-                currentAudioSessionId = audioSessionId
-                if (!equalizerController.updateSession(audioSessionId)) {
-                    Log.w(TAG, "Could not bind equalizer to audio session $audioSessionId")
-                }
-            }
-
             override fun onPlayerError(error: PlaybackException) {
                 if (player !== exoPlayer) return
                 val trackId = exoPlayer.currentMediaItem?.mediaId.orEmpty()
@@ -372,10 +358,6 @@ class PlaybackService : MediaSessionService() {
         crossfadeStartPositionMs = 0L
         activeCrossfadeDurationMs = 0L
         attachActivePlayerListener(incoming)
-        currentAudioSessionId = incoming.audioSessionId
-        if (currentAudioSessionId > 0 && !equalizerController.updateSession(currentAudioSessionId)) {
-            Log.w(TAG, "Could not bind equalizer to crossfade audio session $currentAudioSessionId")
-        }
         beginListeningTrack(incomingItem)
         if (incoming.isPlaying) segmentStartedAt = SystemClock.elapsedRealtime()
         Log.i(TAG, "crossfade completed at mediaId=${incomingItem.mediaId} positionMs=${incoming.currentPosition}")
@@ -389,7 +371,6 @@ class PlaybackService : MediaSessionService() {
         cancelCrossfade()
         captureListeningSegment()
         flushOfflineListeningEvent()
-        if (::equalizerController.isInitialized) equalizerController.release()
         audioPreferences.unregisterOnSharedPreferenceChangeListener(audioPreferencesListener)
         session?.release()
         session = null
@@ -397,6 +378,7 @@ class PlaybackService : MediaSessionService() {
         player = null
         standbyPlayer?.release()
         standbyPlayer = null
+        equalizerProcessors.clear()
         loudnessNormalizers.clear()
         super.onDestroy()
     }
@@ -467,22 +449,4 @@ class PlaybackService : MediaSessionService() {
             MediaItem.Builder().setMediaId(track.id).setUri(audioUri).setMediaMetadata(metadata).build()
         }
     }
-}
-
-private class AndroidSessionEqualizer(private val equalizer: Equalizer) : SessionEqualizerEffect {
-    override val centerFrequenciesHz: List<Int> = (0 until equalizer.numberOfBands.toInt())
-        .map { band -> equalizer.getCenterFreq(band.toShort()) / 1_000 }
-    private val levelRange = equalizer.bandLevelRange
-    override val minimumMillibels: Int = levelRange[0].toInt()
-    override val maximumMillibels: Int = levelRange[1].toInt()
-
-    override var enabled: Boolean
-        get() = equalizer.enabled
-        set(value) { equalizer.enabled = value }
-
-    override fun setBandLevel(index: Int, levelMillibels: Int) {
-        equalizer.setBandLevel(index.toShort(), levelMillibels.toShort())
-    }
-
-    override fun release() = equalizer.release()
 }

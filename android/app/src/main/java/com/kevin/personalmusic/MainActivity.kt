@@ -2260,7 +2260,7 @@ class MainActivity : ComponentActivity() {
         })
         body.addView(AndroidUi.label(this, "Balances quieter and louder tracks from decoded audio with a bounded gain. Disable it for untouched source levels.", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 0, 0, 10.dp) })
         body.addView(AndroidUi.label(this, "Equalizer", 18f, bold = true))
-        body.addView(AndroidUi.label(this, "Five app controls are mapped to the bands exposed by Android’s active audio output. Some devices or output paths may ignore system audio effects.", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 5.dp, 0, 10.dp) })
+        body.addView(AndroidUi.label(this, "Five adjustable filters process streamed and downloaded audio before it reaches Android’s audio output.", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 5.dp, 0, 10.dp) })
         val saved = AudioSettingsStore.read(this)
         var currentLevels = EqualizerPolicy.sanitize(saved.levelsMillibels)
         body.addView(CheckBox(this).apply {
