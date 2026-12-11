@@ -2174,6 +2174,31 @@ class MainActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         transport.addView(playerAction("Next track", "›") { controller?.seekToNextMediaItem() })
         card.addView(transport)
+        val savedVolume = controller?.volume ?: PlaybackVolumeStore.read(this)
+        val volumeLabel = AndroidUi.label(this, "Volume · ${PlaybackVolumePolicy.label(savedVolume)}", 13f, AndroidUi.SECONDARY_TEXT)
+        card.addView(volumeLabel)
+        card.addView(SeekBar(this).apply {
+            max = PlaybackVolumePolicy.MAX_PROGRESS
+            progress = PlaybackVolumePolicy.progress(savedVolume)
+            contentDescription = "Playback volume"
+            progressTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+            thumbTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val volume = PlaybackVolumePolicy.volume(progress)
+                    controller?.volume = volume
+                    volumeLabel.text = "Volume · ${PlaybackVolumePolicy.label(volume)}"
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    val volume = PlaybackVolumePolicy.volume(seekBar?.progress ?: progress)
+                    PlaybackVolumeStore.write(this@MainActivity, volume)
+                }
+            })
+        })
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         nowPlayingRepeat = AndroidUi.action(this, repeatLabel(player.repeatMode)) { cycleRepeatMode() }
         modes.addView(nowPlayingRepeat, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))

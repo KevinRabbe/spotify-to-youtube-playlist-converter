@@ -17,3 +17,29 @@ internal object AudioSettingsStore {
             .apply()
     }
 }
+
+internal object PlaybackVolumePolicy {
+    const val DEFAULT = 1f
+    const val MAX_PROGRESS = 100
+
+    fun sanitize(value: Float): Float = if (value.isFinite()) value.coerceIn(0f, 1f) else DEFAULT
+    fun progress(value: Float): Int = (sanitize(value) * MAX_PROGRESS).toInt()
+    fun volume(progress: Int): Float = progress.coerceIn(0, MAX_PROGRESS) / MAX_PROGRESS.toFloat()
+    fun label(value: Float): String = "${progress(value)}%"
+}
+
+internal object PlaybackVolumeStore {
+    private const val PREFERENCES = "playback_audio"
+    private const val VOLUME_KEY = "playback_volume"
+
+    fun read(context: Context): Float = PlaybackVolumePolicy.sanitize(
+        context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .getFloat(VOLUME_KEY, PlaybackVolumePolicy.DEFAULT),
+    )
+
+    fun write(context: Context, volume: Float) {
+        context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putFloat(VOLUME_KEY, PlaybackVolumePolicy.sanitize(volume))
+            .apply()
+    }
+}

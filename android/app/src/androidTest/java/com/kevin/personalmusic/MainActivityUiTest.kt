@@ -2,6 +2,7 @@ package com.kevin.personalmusic
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.onElement
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.textAsString
 import androidx.test.uiautomator.uiAutomator
 import androidx.test.uiautomator.watcher.PermissionDialog
@@ -91,6 +92,19 @@ class MainActivityUiTest {
                 if (!playingLocalFixture) android.os.SystemClock.sleep(50)
             }
             assertTrue("Offline track should reach Media3 READY from its verified local file", playingLocalFixture)
+            onElement { contentDescription == "Open Now Playing: Offline fixture track" }.click()
+            onElement { contentDescription == "Playback volume" }
+            val volumeSlider = device.findObject(By.desc("Playback volume"))
+            val sliderBounds = volumeSlider.visibleBounds
+            val sliderPadding = (sliderBounds.width() * 0.04f).toInt()
+            val targetX = sliderBounds.left + sliderPadding + ((sliderBounds.width() - 2 * sliderPadding) * 0.35f).toInt()
+            device.swipe(sliderBounds.right - 8, sliderBounds.centerY(), targetX, sliderBounds.centerY(), 20)
+            onElement { textAsString().orEmpty().startsWith("Volume · 3") }
+            val activeVolume = floatArrayOf(-1f)
+            instrumentation.runOnMainSync { activeVolume[0] = controller.volume }
+            assertTrue("The volume control should update this MediaSession", activeVolume[0] in 0.30f..0.40f)
+            assertTrue("The volume choice should persist on this device", PlaybackVolumeStore.read(context) in 0.30f..0.40f)
+            assertTrue("Could not capture QA Now Playing preview", device.takeScreenshot(File(context.cacheDir, "qa-now-playing-volume.png")))
         } finally {
             instrumentation.runOnMainSync {
                 runCatching { controller.pause(); controller.clearMediaItems() }

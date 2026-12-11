@@ -109,6 +109,19 @@ class AndroidUiTest {
         controller.release()
     }
 
+    @Test
+    fun playbackVolumeIsClampedAndMapsToVisiblePercent() {
+        assertEquals(1f, PlaybackVolumePolicy.sanitize(Float.NaN))
+        assertEquals(1f, PlaybackVolumePolicy.sanitize(Float.POSITIVE_INFINITY))
+        assertEquals(0f, PlaybackVolumePolicy.sanitize(-0.2f))
+        assertEquals(1f, PlaybackVolumePolicy.sanitize(1.5f))
+        assertEquals(35, PlaybackVolumePolicy.progress(0.35f))
+        assertEquals(0.35f, PlaybackVolumePolicy.volume(35))
+        assertEquals(0f, PlaybackVolumePolicy.volume(-1))
+        assertEquals(1f, PlaybackVolumePolicy.volume(101))
+        assertEquals("35%", PlaybackVolumePolicy.label(0.35f))
+    }
+
     private class FakeSessionEqualizer(val sessionId: Int) : SessionEqualizerEffect {
         override val centerFrequenciesHz = EqualizerPolicy.targetFrequenciesHz
         override val minimumMillibels = -1_000
