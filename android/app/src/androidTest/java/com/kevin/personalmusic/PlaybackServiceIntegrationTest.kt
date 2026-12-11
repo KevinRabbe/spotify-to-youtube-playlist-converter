@@ -2,6 +2,7 @@ package com.kevin.personalmusic
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.os.ParcelFileDescriptor
@@ -96,6 +97,26 @@ class PlaybackServiceIntegrationTest {
             ready
         }
         InstrumentationRegistry.getInstrumentation().runOnMainSync { assertEquals("Synthetic second", player.mediaMetadata.title.toString()) }
+    }
+
+    @Test
+    fun playbackServiceRestoresSavedDeviceVolumeWhenRecreated() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            MediaController.releaseFuture(requireNotNull(controllerFuture))
+        }
+        controller = null
+        controllerFuture = null
+        context.stopService(Intent(context, PlaybackService::class.java))
+        PlaybackVolumeStore.write(context, 0.42f)
+
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        controllerFuture = MediaController.Builder(context, token).buildAsync()
+        controller = requireNotNull(controllerFuture).get(15, TimeUnit.SECONDS)
+        val restoredVolume = floatArrayOf(-1f)
+        instrumentation.runOnMainSync { restoredVolume[0] = requireNotNull(controller).volume }
+
+        assertEquals("A new Media3 service should restore the saved per-device volume", 0.42f, restoredVolume[0], 0.001f)
     }
 
     @Test
