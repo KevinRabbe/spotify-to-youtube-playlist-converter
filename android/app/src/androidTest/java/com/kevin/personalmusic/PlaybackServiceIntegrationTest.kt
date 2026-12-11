@@ -115,7 +115,9 @@ class PlaybackServiceIntegrationTest {
         val first = wavFile("preview-queue-first.wav", seconds = 8, frequency = 440)
         val second = wavFile("preview-queue-second.wav", seconds = 8, frequency = 660)
         val preview = wavFile("preview-sample.wav", seconds = 2, frequency = 550)
+        val alternatePreview = wavFile("preview-alternate.wav", seconds = 2, frequency = 770)
         val previewItem = mediaItem("preview-sample", "Preview sample", preview)
+        val alternatePreviewItem = mediaItem("preview-alternate", "Alternate preview", alternatePreview)
         val accountId = "playlist-preview-fixture"
         context.getSharedPreferences("device_state", Context.MODE_PRIVATE).edit().putString("account_id", accountId).commit()
         try {
@@ -188,9 +190,56 @@ class PlaybackServiceIntegrationTest {
                 restored
             }
 
+            val pausedPosition = longArrayOf(0L)
+            instrumentation.runOnMainSync {
+                player.pause()
+                pausedPosition[0] = player.currentPosition
+                assertTrue("The original queue should remain loaded after preview-end recovery", player.mediaItemCount == originalIds.size)
+            }
+            await("original queue pauses before the next preview") {
+                var paused = false
+                instrumentation.runOnMainSync { paused = !player.isPlaying && player.mediaItemCount == originalIds.size }
+                paused
+            }
+            instrumentation.runOnMainSync {
+                assertTrue("A paused original queue can be previewed", PlaybackService.startPlaylistPreview(previewItem))
+            }
+            await("paused-session preview starts", timeoutMs = 10_000L) {
+                var active = false
+                instrumentation.runOnMainSync { active = player.isPlaying && PlaybackService.isPlaylistPreview(player.currentMediaItem) }
+                active
+            }
+            instrumentation.runOnMainSync {
+                assertTrue("Switching preview tracks must reuse the original session snapshot", PlaybackService.startPlaylistPreview(alternatePreviewItem))
+            }
+            await("alternate preview replaces only the preview item") {
+                var active = false
+                instrumentation.runOnMainSync {
+                    active = player.isPlaying && player.currentMediaItem?.mediaId == "preview-alternate" &&
+                        PlaybackService.isPlaylistPreview(player.currentMediaItem) && player.mediaItemCount == 1
+                }
+                active
+            }
+            instrumentation.runOnMainSync { assertTrue(PlaybackService.stopPlaylistPreview()) }
+            await("manual stop restores the previously paused queue") {
+                var restored = false
+                instrumentation.runOnMainSync {
+                    restored = !player.isPlaying && !PlaybackService.isPlaylistPreview(player.currentMediaItem) &&
+                        player.mediaItemCount == originalIds.size
+                }
+                restored
+            }
+            instrumentation.runOnMainSync {
+                assertEquals(originalIds, (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId })
+                assertEquals(originalIndex[0], player.currentMediaItemIndex)
+                assertTrue("Paused queue position should be restored", kotlin.math.abs(player.currentPosition - pausedPosition[0]) < 1_000L)
+                assertEquals(Player.REPEAT_MODE_ALL, player.repeatMode)
+                assertTrue(player.shuffleModeEnabled)
+            }
+
             val store = OfflineStore(context)
             try {
-                assertTrue("Preview audio must not create listening events", store.pendingEvents(accountId).none { it.trackId == "preview-sample" })
+                assertTrue("Preview audio must not create listening events", store.pendingEvents(accountId).none { it.trackId in setOf("preview-sample", "preview-alternate") })
             } finally { store.close() }
         } finally {
             CrossfadeSettingsStore.write(context, previousCrossfade)
