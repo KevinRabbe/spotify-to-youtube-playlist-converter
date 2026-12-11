@@ -11,6 +11,13 @@
 - Backend and browser regression at the same source revision: `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -q` — 79 passed, 1 Windows symlink-fixture skip; `node --test tests/test_ui_shell.js` — 42/42; `node tests/browser_smoke.cjs` — passed rendered Chrome workflow with storage limit/account isolation, playback transitions and zero JS exceptions/overflow.
 - No physical device or live music data was accessed. The AVD name audit does not replace TalkBack output review, touch-target measurement, subjective visual review or physical-device acceptance.
 
+## Latest verification — Responsive Android playlist builder (2026-12-11)
+
+- `MainActivityUiTest.playlistBuilderShowsResponsivePanesAndRestoresDraftAcrossOrientation` passed on Android 17 `Pixel_9_Pro_XL` AVD (`emulator-5554`). A synthetic offline library verifies portrait's Available/Playlist tabs, selects a track and searches, changes orientation, then asserts both landscape panes render side by side with the selection/search/editor restored and accessible control names intact. Rotating back confirms portrait tabs and the saved draft remain.
+- Focused command: `$env:JAVA_HOME='F:\\android_studio\\jbr'; $env:ANDROID_SERIAL='emulator-5554'; .\\gradlew.bat :app:connectedQaAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.kevin.personalmusic.MainActivityUiTest#playlistBuilderShowsResponsivePanesAndRestoresDraftAcrossOrientation' --offline --console=plain` — passed 1/1.
+- Full Android regression: `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` — 34 instrumentation cases, 30 passed, 4 expected harness/process-death skips, 0 failures/errors; 74 JVM tests passed; debug APK assembled. `pwsh.exe -NoProfile -File .\\android\\scripts\\verify_fastapi_android_integration.ps1` passed 2/2 Android-to-FastAPI instrumentation cases with isolated data and audio.
+- Only the isolated QA package and named AVD were used. Tablet hardware and final product/visual acceptance remain pending; the physical Pixel was not accessed.
+
 ## Latest verification — M6 sync notification in Android SystemUI (2026-12-11)
 
 - `PlaylistSyncSchedulerIntegrationTest.runningSyncShowsItsForegroundNotificationInAndroidNotificationShade` passed on Android 17 `Pixel_9_Pro_XL` AVD (`emulator-5554`). The test holds a synthetic HTTPS `/api/library` response during real WorkManager foreground execution, opens the notification shade with UI Automator and confirms the “Syncing offline music” notification card is visible. This observes SystemUI directly and does not rely on `NotificationManager.activeNotifications`.

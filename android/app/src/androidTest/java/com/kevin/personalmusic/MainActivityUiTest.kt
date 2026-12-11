@@ -353,6 +353,102 @@ class MainActivityUiTest {
         }
     }
 
+    @Test
+    fun playlistBuilderShowsResponsivePanesAndRestoresDraftAcrossOrientation() = uiAutomator {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        clearQaAppState(context)
+        wakeAndUnlockUncredentialedDevice(context, device)
+        device.pressHome()
+        watchFor(PermissionDialog) { clickAllow() }
+
+        val account = "offline-responsive-builder-fixture"
+        val audio = syntheticWav()
+        val hash = MessageDigest.getInstance("SHA-256").digest(audio).joinToString("") { "%02x".format(it) }
+        val playlistTrack = Track("builder-in-playlist", "Builder playlist song", "Synthetic artist", "Test album", 2, "", hash, audio.size.toLong(), false)
+        val availableTrack = Track("builder-available", "Builder available song", "Synthetic artist", "Test album", 2, "", hash, audio.size.toLong(), false)
+        val playlist = MusicPlaylist("responsive-builder-playlist", "Responsive builder", listOf(playlistTrack.id), "manual")
+        context.getSharedPreferences("device_state", android.content.Context.MODE_PRIVATE).edit().putString("account_id", account).commit()
+        val store = OfflineStore(context)
+        store.saveSnapshot(account, LibrarySnapshot(account, listOf(playlistTrack, availableTrack), listOf(playlist)))
+        File(context.filesDir, "offline-audio").apply { mkdirs() }.resolve(hash).writeBytes(audio)
+        listOf(playlistTrack, availableTrack).forEach { track ->
+            val reference = ContentValues().apply {
+                put("account_id", account); put("track_id", track.id); put("sha256", hash); put("byte_size", audio.size.toLong())
+                put("source_type", "manual"); put("source_id", track.id)
+            }
+            check(store.writableDatabase.insert("offline_track_refs", null, reference) != -1L)
+        }
+        store.close()
+
+        try {
+            startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            onElement { textAsString() == "Connect to your music server" }
+            onElement { textAsString() == "Open downloaded music offline" }.click()
+            onElement { textAsString() == "Downloaded tracks" }
+            onElement { contentDescription == "Playlists" }.click()
+            onElement { textAsString() == "Playlists" }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.runOnMainSync {
+                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().single()
+                MainActivity::class.java.getDeclaredMethod("openPlaylistEditor", MusicPlaylist::class.java).apply { isAccessible = true }
+                    .invoke(activity, playlist)
+            }
+            onElement { textAsString() == "Available" }
+            onElement { textAsString() == "Playlist · 1" }
+            onElement { contentDescription == "Select Builder available song" }.click()
+            onElement { textAsString() == "Add 1 selected" }
+            device.findObject(By.desc("Search available music")).setText("available")
+            onElement { textAsString() == "Builder available song" }
+
+            device.setOrientationLeft()
+            onElement { textAsString() == "Available tracks" }
+            onElement { textAsString() == "Playlist tracks · 1" }
+            onElement { textAsString() == "Builder playlist song" }
+            onElement { textAsString() == "Builder available song" }
+            onElement { textAsString() == "Add 1 selected" }
+            assertInteractiveControlsAreNamed("Landscape playlist builder")
+            val paneCenters = IntArray(2)
+            instrumentation.runOnMainSync {
+                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().single()
+                val appRoot = MainActivity::class.java.getDeclaredField("appRoot").apply { isAccessible = true }.get(activity) as ViewGroup
+                fun findLabel(view: View, label: String): View? {
+                    if (view is android.widget.TextView && view.text.toString() == label) return view
+                    if (view is ViewGroup) for (index in 0 until view.childCount) findLabel(view.getChildAt(index), label)?.let { return it }
+                    return null
+                }
+                val available = checkNotNull(findLabel(appRoot, "Available tracks"))
+                val current = checkNotNull(findLabel(appRoot, "Playlist tracks · 1"))
+                val location = IntArray(2)
+                available.getLocationOnScreen(location)
+                paneCenters[0] = location[0] + available.width / 2
+                current.getLocationOnScreen(location)
+                paneCenters[1] = location[0] + current.width / 2
+            }
+            assertTrue("Landscape builder panes should appear side by side: ${paneCenters.contentToString()}", paneCenters[0] < paneCenters[1])
+
+            device.setOrientationNatural()
+            onElement { textAsString() == "Available" }
+            onElement { textAsString() == "Playlist · 1" }
+            onElement { textAsString() == "Add 1 selected" }
+            assertEquals("available", playlistEditorPaneForTest())
+            assertEquals("available", device.findObject(By.desc("Search available music")).text)
+        } finally {
+            device.setOrientationNatural()
+        }
+    }
+
+    private fun playlistEditorPaneForTest(): String {
+        val value = arrayOf("")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            value[0] = MainActivity::class.java.getDeclaredField("playlistEditorPane").apply { isAccessible = true }.get(activity) as String
+        }
+        return value[0]
+    }
+
     private fun syntheticWav(): ByteArray {
         val rate = 16_000
         val samples = rate * 2

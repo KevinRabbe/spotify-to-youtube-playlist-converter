@@ -71,6 +71,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var playlistEditorContent: LinearLayout
     private lateinit var playlistEditorSearch: EditText
     private lateinit var playlistEditorAddButton: TextView
+    private lateinit var playlistEditorAvailableContent: LinearLayout
+    private lateinit var playlistEditorPlaylistContent: LinearLayout
+    private var playlistEditorWideLayout = false
     private lateinit var globalSearchInput: EditText
     private lateinit var globalSearchResults: LinearLayout
     private lateinit var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>
@@ -160,6 +163,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        playlistEditorId = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_ID)
+        playlistEditorPane = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_PANE) ?: "available"
+        playlistEditorQuery = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_QUERY).orEmpty()
+        selectedEditorTrackIds.addAll(savedInstanceState?.getStringArrayList(STATE_PLAYLIST_EDITOR_SELECTION).orEmpty())
         WindowCompat.setDecorFitsSystemWindows(window, false)
         api = ServerApiProvider.create(applicationContext)
         offlineStore = OfflineStore(applicationContext)
@@ -181,6 +188,10 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(STATE_OFFLINE_MODE, offlineMode)
         outState.putString(STATE_ACTIVE_DESTINATION, activeDestination)
         outState.putString(STATE_SELECTED_PLAYLIST_ID, selectedPlaylistId)
+        outState.putString(STATE_PLAYLIST_EDITOR_ID, playlistEditorId)
+        outState.putString(STATE_PLAYLIST_EDITOR_PANE, playlistEditorPane)
+        outState.putString(STATE_PLAYLIST_EDITOR_QUERY, playlistEditorQuery)
+        outState.putStringArrayList(STATE_PLAYLIST_EDITOR_SELECTION, ArrayList(selectedEditorTrackIds))
         super.onSaveInstanceState(outState)
     }
 
@@ -1286,6 +1297,51 @@ class MainActivity : ComponentActivity() {
             }.apply { contentDescription = "Stop playlist preview" })
         }
 
+        if (isWidePlaylistEditorLayout()) {
+            playlistEditorWideLayout = true
+            val panes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val availablePane = AndroidUi.card(this, AndroidUi.NAV_PANEL, 9f).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            availablePane.addView(AndroidUi.label(this, "Available tracks", 16f, bold = true))
+            playlistEditorSearch = EditText(this).apply {
+                hint = "Search music to add"
+                contentDescription = "Search available music"
+                setSingleLine()
+                setText(playlistEditorQuery)
+                setTextColor(AndroidUi.PRIMARY_TEXT); setHintTextColor(AndroidUi.SECONDARY_TEXT)
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        playlistEditorQuery = s?.toString().orEmpty()
+                        renderPlaylistEditorContent()
+                    }
+                    override fun afterTextChanged(s: Editable?) = Unit
+                })
+            }
+            availablePane.addView(playlistEditorSearch, matchWrap())
+            playlistEditorAddButton = AndroidUi.action(this, "Add ${selectedEditorTrackIds.size} selected", primary = selectedEditorTrackIds.isNotEmpty()) {
+                addSelectedToPlaylist(playlist)
+            }.apply { isEnabled = selectedEditorTrackIds.isNotEmpty() && !playlistEditorBusy }
+            availablePane.addView(playlistEditorAddButton, matchWrap())
+            playlistEditorAvailableContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            availablePane.addView(playlistEditorAvailableContent)
+
+            val playlistPane = AndroidUi.card(this, AndroidUi.NAV_PANEL, 9f).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 10.dp }
+            }
+            playlistPane.addView(AndroidUi.label(this, "Playlist tracks · ${playlist.trackIds.size}", 16f, bold = true))
+            playlistEditorPlaylistContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            playlistPane.addView(playlistEditorPlaylistContent)
+            panes.addView(availablePane)
+            panes.addView(playlistPane)
+            body.addView(panes, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10.dp })
+            playlistEditorContent = playlistEditorAvailableContent
+            renderPlaylistEditorContent()
+            return
+        }
+        playlistEditorWideLayout = false
+
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 9.dp, 0, 9.dp) }
         tabs.addView(AndroidUi.action(this, "Available", primary = playlistEditorPane == "available") {
             playlistEditorPane = "available"; renderDestination("playlist_editor")
@@ -1298,6 +1354,7 @@ class MainActivity : ComponentActivity() {
         if (playlistEditorPane == "available") {
             playlistEditorSearch = EditText(this).apply {
                 hint = "Search music to add"
+                contentDescription = "Search available music"
                 setSingleLine()
                 setText(playlistEditorQuery)
                 setTextColor(AndroidUi.PRIMARY_TEXT); setHintTextColor(AndroidUi.SECONDARY_TEXT)
@@ -1321,14 +1378,23 @@ class MainActivity : ComponentActivity() {
 
     private fun renderPlaylistEditorContent() {
         if (!::playlistEditorContent.isInitialized) return
-        playlistEditorContent.removeAllViews()
         val playlist = playlists.firstOrNull { it.id == playlistEditorId } ?: return
-        if (playlistEditorPane == "available") {
+        if (playlistEditorWideLayout && ::playlistEditorAvailableContent.isInitialized && ::playlistEditorPlaylistContent.isInitialized) {
+            renderPlaylistEditorPane(playlistEditorAvailableContent, playlist, "available")
+            renderPlaylistEditorPane(playlistEditorPlaylistContent, playlist, "playlist")
+        } else {
+            renderPlaylistEditorPane(playlistEditorContent, playlist, playlistEditorPane)
+        }
+    }
+
+    private fun renderPlaylistEditorPane(target: LinearLayout, playlist: MusicPlaylist, pane: String) {
+        target.removeAllViews()
+        if (pane == "available") {
             val query = playlistEditorQuery.trim().lowercase(Locale.ROOT)
             val available = tracks.filter { track ->
                 query.isBlank() || listOf(track.title, track.artist, track.album).any { it.lowercase(Locale.ROOT).contains(query) } || track.tags.any { it.lowercase(Locale.ROOT).contains(query) }
             }
-            if (available.isEmpty()) playlistEditorContent.addView(emptyState("No tracks match", "Try another title, artist, album or tag."))
+            if (available.isEmpty()) target.addView(emptyState("No tracks match", "Try another title, artist, album or tag."))
             available.forEach { track ->
                 val inPlaylist = track.id in playlist.trackIds
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(4.dp, 4.dp, 4.dp, 4.dp) }
@@ -1351,14 +1417,14 @@ class MainActivity : ComponentActivity() {
                 text.addView(AndroidUi.label(this, "${track.artist.ifBlank { "Unknown artist" }} · ${if (inPlaylist) "Already in playlist" else AndroidUi.duration(track.durationSeconds)}", 12f, AndroidUi.SECONDARY_TEXT))
                 row.addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(playlistPreviewAction(track))
-                playlistEditorContent.addView(row)
-                playlistEditorContent.addView(AndroidUi.divider(this))
+                target.addView(row)
+                target.addView(AndroidUi.divider(this))
             }
             return
         }
 
         if (playlist.trackIds.isEmpty()) {
-            playlistEditorContent.addView(emptyState("This playlist is empty", "Choose tracks in Available, then add your selection."))
+            target.addView(emptyState("This playlist is empty", "Choose tracks in Available, then add your selection."))
             return
         }
         playlist.trackIds.forEachIndexed { index, id ->
@@ -1372,9 +1438,13 @@ class MainActivity : ComponentActivity() {
             actions.addView(playlistPreviewAction(track).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp } })
             actions.addView(AndroidUi.action(this, "Remove") { removePlaylistTrack(playlist, id) }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp } })
             card.addView(actions)
-            playlistEditorContent.addView(card)
+            target.addView(card)
         }
     }
+
+    private fun isWidePlaylistEditorLayout(): Boolean =
+        resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
+            resources.configuration.screenWidthDp >= 600
 
     private fun playlistPreviewAction(track: Track): TextView {
         val isCurrentPreview = PlaybackService.isPlaylistPreviewTrack(track.id)
@@ -3064,7 +3134,11 @@ class MainActivity : ComponentActivity() {
         const val STATE_OFFLINE_MODE = "personal_music.offline_mode"
         const val STATE_ACTIVE_DESTINATION = "personal_music.active_destination"
         const val STATE_SELECTED_PLAYLIST_ID = "personal_music.selected_playlist_id"
-        val RESTORABLE_DESTINATIONS = setOf("home", "library", "playlists", "downloads", "account", "statistics", "search", "queue", "now_playing")
+        const val STATE_PLAYLIST_EDITOR_ID = "personal_music.playlist_editor_id"
+        const val STATE_PLAYLIST_EDITOR_PANE = "personal_music.playlist_editor_pane"
+        const val STATE_PLAYLIST_EDITOR_QUERY = "personal_music.playlist_editor_query"
+        const val STATE_PLAYLIST_EDITOR_SELECTION = "personal_music.playlist_editor_selection"
+        val RESTORABLE_DESTINATIONS = setOf("home", "library", "playlists", "downloads", "account", "statistics", "search", "queue", "now_playing", "playlist_editor")
     }
 
     override fun onDestroy() {
