@@ -218,13 +218,27 @@ class PlaybackService : MediaSessionService() {
     private fun updateCrossfade() {
         val active = player ?: return
         if (crossfadeInProgress) {
-            if (!active.isPlaying) {
+            val standby = standbyPlayer ?: return cancelCrossfade()
+            when (CrossfadePolicy.tickAction(active.playWhenReady, active.isPlaying)) {
+                CrossfadeTickAction.CANCEL -> {
+                    cancelCrossfade()
+                    return
+                }
+                CrossfadeTickAction.HOLD_FOR_BUFFERING -> {
+                    standby.pause()
+                    return
+                }
+                CrossfadeTickAction.ADVANCE -> Unit
+            }
+            if (standby.currentMediaItem?.mediaId != crossfadeTargetMediaId) {
                 cancelCrossfade()
                 return
             }
+            // A brief renderer/source rebuffer pauses both sides; a user pause cancels above.
             val elapsed = (active.currentPosition - crossfadeStartPositionMs).coerceAtLeast(0L)
             val progress = (elapsed.toFloat() / activeCrossfadeDurationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
             applyCrossfadeVolumes(progress)
+            if (standby.playbackState == Player.STATE_READY && !standby.isPlaying) standby.play()
             if (progress >= 1f) finishCrossfade()
             return
         }

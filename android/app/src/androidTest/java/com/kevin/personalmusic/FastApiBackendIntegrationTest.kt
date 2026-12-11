@@ -71,6 +71,7 @@ class FastApiBackendIntegrationTest {
         }
 
         clearQaAppState(context)
+        wakeAndUnlockUncredentialedDevice(context, device)
         device.pressHome()
         watchFor(PermissionDialog) { clickAllow() }
         startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))

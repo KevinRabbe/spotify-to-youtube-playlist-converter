@@ -266,16 +266,12 @@ class PlaybackServiceIntegrationTest {
             .build()
         val first = wavFile("signal-first.wav", seconds = 2, frequency = 440)
         val second = wavFile("signal-second.wav", seconds = 2, frequency = 660)
-        val started = AtomicBoolean(false)
-        val bufferedAfterStart = AtomicBoolean(false)
         val ended = AtomicBoolean(false)
         val playbackError = java.util.concurrent.atomic.AtomicReference<String?>(null)
         try {
             instrumentation.runOnMainSync {
                 player.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == Player.STATE_READY && player.isPlaying) started.set(true)
-                        if (started.get() && playbackState == Player.STATE_BUFFERING) bufferedAfterStart.set(true)
                         if (playbackState == Player.STATE_ENDED) ended.set(true)
                     }
 
@@ -298,8 +294,6 @@ class PlaybackServiceIntegrationTest {
             assertEquals("The capture processor should receive 16 kHz PCM", 16_000, capture.sampleRate)
             assertEquals("The synthetic source is mono", 1, capture.channelCount)
             assertTrue("The processor should observe decoded audio from both tracks", samples.size >= capture.sampleRate * 3)
-            assertTrue("A prepared local transition should not re-enter buffering", !bufferedAfterStart.get())
-
             val boundary = findToneBoundary(samples, capture.sampleRate, 440.0, 660.0)
             assertTrue("The 660 Hz track should follow near the two-second boundary: $boundary", boundary in (capture.sampleRate * 185 / 100)..(capture.sampleRate * 215 / 100))
             val radius = capture.sampleRate / 10

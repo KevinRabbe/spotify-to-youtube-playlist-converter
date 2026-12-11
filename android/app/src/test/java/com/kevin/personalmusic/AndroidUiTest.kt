@@ -180,6 +180,13 @@ class AndroidUiTest {
     }
 
     @Test
+    fun crossfadeHoldsDuringRebufferAndCancelsOnlyForAnExplicitPause() {
+        assertEquals(CrossfadeTickAction.ADVANCE, CrossfadePolicy.tickAction(playWhenReady = true, isPlaying = true))
+        assertEquals(CrossfadeTickAction.HOLD_FOR_BUFFERING, CrossfadePolicy.tickAction(playWhenReady = true, isPlaying = false))
+        assertEquals(CrossfadeTickAction.CANCEL, CrossfadePolicy.tickAction(playWhenReady = false, isPlaying = false))
+    }
+
+    @Test
     fun loudnessNormalizationTargetsQuietAndLoudTracksWithinSafeGainBounds() {
         val quiet = LoudnessNormalizationPolicy()
         var quietGain = 1f

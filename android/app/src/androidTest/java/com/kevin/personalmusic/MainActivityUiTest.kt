@@ -3,6 +3,7 @@ package com.kevin.personalmusic
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.onElement
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
 import androidx.test.uiautomator.textAsString
 import androidx.test.uiautomator.uiAutomator
 import androidx.test.uiautomator.watcher.PermissionDialog
@@ -34,6 +35,7 @@ class MainActivityUiTest {
     fun freshInstallShowsSecureServerSignInAndOfflineEntry() = uiAutomator {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         clearQaAppState(context)
+        wakeAndUnlockUncredentialedDevice(context, device)
         device.pressHome()
         watchFor(PermissionDialog) { clickAllow() }
         startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
@@ -50,6 +52,7 @@ class MainActivityUiTest {
     fun offlineEntryShowsOnlyAHashVerifiedSyntheticLocalTrack() = uiAutomator {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         clearQaAppState(context)
+        wakeAndUnlockUncredentialedDevice(context, device)
         device.pressHome()
         watchFor(PermissionDialog) { clickAllow() }
         val previousCrossfadeDuration = CrossfadeSettingsStore.read(context)
@@ -71,6 +74,9 @@ class MainActivityUiTest {
         store.close()
 
         startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        checkNotNull(device.wait(Until.findObject(By.text("Connect to your music server")), 30_000L)) {
+            "The app sign-in screen did not appear after launch"
+        }
         onElement { textAsString() == "Connect to your music server" }
         onElement { textAsString() == "Open downloaded music offline" }.click()
         onElement { textAsString() == "Device storage" }
@@ -136,6 +142,7 @@ class MainActivityUiTest {
     fun offlineShellNavigatesHomeLibraryPlaylistsAndDownloads() = uiAutomator {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         clearQaAppState(context)
+        wakeAndUnlockUncredentialedDevice(context, device)
         device.pressHome()
         watchFor(PermissionDialog) { clickAllow() }
 
@@ -157,6 +164,9 @@ class MainActivityUiTest {
         store.close()
 
         startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        checkNotNull(device.wait(Until.findObject(By.text("Connect to your music server")), 30_000L)) {
+            "The app sign-in screen did not appear after launch"
+        }
         onElement { textAsString() == "Connect to your music server" }
         onElement { textAsString() == "Open downloaded music offline" }.click()
         onElement { textAsString() == "Downloaded tracks" }
