@@ -184,16 +184,23 @@ class MainActivityUiTest {
 
         onElement { contentDescription == "Home" }.click()
         onElement { textAsString() == "Home" }
+        assertInteractiveControlsAreNamed("Home")
         onElement { textAsString() == "1 track · 0 favorites · 1 playlist" }
         onElement { textAsString() == "1 track in your collection" }
         assertTrue("Could not capture QA Home preview", device.takeScreenshot(File(context.cacheDir, "qa-home-preview.png")))
         onElement { contentDescription == "Library" }.click()
+        onElement { textAsString() == "Library" }
+        assertInteractiveControlsAreNamed("Library")
         onElement { contentDescription == "Play Offline shell fixture by Synthetic artist" }
         onElement { contentDescription == "Playlists" }.click()
+        onElement { textAsString() == "Playlists" }
+        assertInteractiveControlsAreNamed("Playlists")
         onElement { contentDescription == "Open Offline shell playlist" }.click()
+        assertInteractiveControlsAreNamed("Playlist detail")
         onElement { contentDescription == "Play Offline shell fixture by Synthetic artist" }
         onElement { contentDescription == "Downloads" }.click()
         onElement { textAsString() == "Downloaded tracks" }
+        assertInteractiveControlsAreNamed("Downloads")
         onElement { contentDescription == "Play Offline shell fixture by Synthetic artist" }
         var accountX = 0
         var accountY = 0
@@ -251,6 +258,7 @@ class MainActivityUiTest {
         }
         onElement { contentDescription == "Open account settings" }.click()
         onElement { textAsString() == "2 MB of 5 MB · 3 MB remaining" }
+        assertInteractiveControlsAreNamed("Account")
         val connectedAccountText = mutableListOf<String>()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
@@ -356,6 +364,30 @@ class MainActivityUiTest {
         buffer.put("data".toByteArray(Charsets.US_ASCII)); buffer.putInt(dataBytes)
         repeat(samples) { index -> buffer.putShort((kotlin.math.sin(2.0 * Math.PI * 440 * index / rate) * Short.MAX_VALUE * 0.15).toInt().toShort()) }
         return buffer.array()
+    }
+
+    private fun assertInteractiveControlsAreNamed(destination: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val unnamed = mutableListOf<String>()
+        instrumentation.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            val root = MainActivity::class.java.getDeclaredField("appRoot").apply { isAccessible = true }.get(activity) as ViewGroup
+            fun inspect(view: View) {
+                val actionable = view.isClickable || view.isLongClickable || view is android.widget.SeekBar
+                if (view.isShown && view.visibility == View.VISIBLE && actionable) {
+                    val text = (view as? android.widget.TextView)?.text?.toString()?.trim().orEmpty()
+                    val description = view.contentDescription?.toString()?.trim().orEmpty()
+                    val hint = (view as? android.widget.EditText)?.hint?.toString()?.trim().orEmpty()
+                    if (text.isEmpty() && description.isEmpty() && hint.isEmpty()) {
+                        unnamed += "${view.javaClass.simpleName} clickable=${view.isClickable} focusable=${view.isFocusable}"
+                    }
+                }
+                if (view is ViewGroup) for (index in 0 until view.childCount) inspect(view.getChildAt(index))
+            }
+            inspect(root)
+        }
+        assertTrue("$destination exposes interactive views without an accessible name: $unnamed", unnamed.isEmpty())
     }
 
 }

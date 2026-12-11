@@ -2,6 +2,15 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — Android accessible control labels (2026-12-11)
+
+- Revision before this checkpoint: `0e8dc67`. The reusable `MainActivityUiTest` journey audits visible clickable/long-clickable views and `SeekBar`s across Home, Library, playlist overview/detail, Downloads and Account; controls must expose text, a content description or an input hint. It found missing accessible names on both playback-position sliders. `MainActivity` now labels the compact dock and Now Playing seek bars `Track position`.
+- Focused command: `$env:JAVA_HOME='F:\\android_studio\\jbr'; $env:ANDROID_SERIAL='emulator-5554'; .\\gradlew.bat :app:connectedQaAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.kevin.personalmusic.MainActivityUiTest' --offline --console=plain` — passed 4/4 UI tests on the Android 17 `Pixel_9_Pro_XL` AVD.
+- Full Android regression: `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` — passed on retry: 32 instrumentation cases, 28 passed, 4 expected wrapper-only skips, no failures/errors; 74 JVM tests passed; debug APK assembled. An earlier invocation aborted during fresh-install test cleanup with a Media3 `Service not registered` teardown exception. The focused class and subsequent full run both passed without source changes; retain the event as a transient emulator/test-process teardown issue rather than a fixed application defect.
+- `pwsh.exe -NoProfile -File .\\android\\scripts\\verify_fastapi_android_integration.ps1` — passed 2/2 FastAPI-to-Android instrumentation cases using disposable server data, a synthetic WAV, an ephemeral test certificate and the QA app on `emulator-5554`.
+- Backend and browser regression at the same source revision: `$env:MODE='local'; .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -q` — 79 passed, 1 Windows symlink-fixture skip; `node --test tests/test_ui_shell.js` — 42/42; `node tests/browser_smoke.cjs` — passed rendered Chrome workflow with storage limit/account isolation, playback transitions and zero JS exceptions/overflow.
+- No physical device or live music data was accessed. The AVD name audit does not replace TalkBack output review, touch-target measurement, subjective visual review or physical-device acceptance.
+
 ## Latest verification — M7 HTTPS crossfade (2026-12-11)
 
 - Focused test `PlaybackServiceIntegrationTest.configuredCrossfadePreloadsAndHandsOffHttpsStreamedTracks` passed 1/1 on `Pixel_9_Pro_XL` Android 17/API 37 (`emulator-5554`). A test-only HTTPS MockWebServer serves three generated WAVs; the production service's active and standby Media3 players stream shuffled successors, and instrumentation asserts successor fetch before handoff, an observed outgoing volume ramp, continued playback of the same queue successor, and master-volume/repeat/shuffle preservation.

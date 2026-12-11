@@ -362,6 +362,7 @@ class MainActivity : ComponentActivity() {
         dock.addView(info)
         dockSeek = SeekBar(this).apply {
             max = 1000
+            contentDescription = "Track position"
             progressTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
             thumbTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
             setPadding(0, 0, 0, 0)
@@ -2222,6 +2223,7 @@ class MainActivity : ComponentActivity() {
         card.addView(nowPlayingState)
         nowPlayingSeek = SeekBar(this).apply {
             max = 1000
+            contentDescription = "Track position"
             progressTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
             thumbTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
