@@ -2,6 +2,12 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — M7 HTTPS crossfade (2026-12-11)
+
+- Focused test `PlaybackServiceIntegrationTest.configuredCrossfadePreloadsAndHandsOffHttpsStreamedTracks` passed 1/1 on `Pixel_9_Pro_XL` Android 17/API 37 (`emulator-5554`). A test-only HTTPS MockWebServer serves three generated WAVs; the production service's active and standby Media3 players stream shuffled successors, and instrumentation asserts successor fetch before handoff, an observed outgoing volume ramp, continued playback of the same queue successor, and master-volume/repeat/shuffle preservation.
+- Full `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` passed: 32 instrumentation cases, 28 passed, 4 expected wrapper-only skips, no failures/errors; 74 JVM tests passed; the debug APK assembled. `android/scripts/verify_fastapi_android_integration.ps1` passed with temporary server data and account fixtures.
+- This verifies HTTPS stream and MediaSession state transitions on the emulator. It does not evaluate audible fade quality or device output, and it does not use the real Tailscale VPN. Physical audio acceptance remains pending.
+
 ## Latest verification — Media3 stream retry after response interruption (2026-12-11)
 
 - On the existing `Pixel_9_Pro_XL` AVD (Android 17/API 37; `emulator-5554`), `:app:connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kevin.personalmusic.PlaybackServiceIntegrationTest#productionMediaSessionRecoversStreamAfterOneInterruptedHttpResponse --offline --console=plain` passed 1/1. The reusable instrumentation test serves a generated WAV through a test-only HTTPS MockWebServer, deliberately disconnects the first throttled response body, and verifies that the production `PlaybackService` Media3 player issues a retry with a nonzero HTTP `Range` offset, retains the same media item, resumes playing past 1 second and reports no fatal playback error.

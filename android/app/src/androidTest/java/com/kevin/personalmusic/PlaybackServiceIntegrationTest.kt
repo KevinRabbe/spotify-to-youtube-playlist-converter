@@ -479,6 +479,119 @@ class PlaybackServiceIntegrationTest {
     }
 
     @Test
+    fun configuredCrossfadePreloadsAndHandsOffHttpsStreamedTracks() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val previousDuration = CrossfadeSettingsStore.read(context)
+        val oldController = requireNotNull(controller)
+        instrumentation.runOnMainSync {
+            oldController.pause()
+            oldController.clearMediaItems()
+            MediaController.releaseFuture(requireNotNull(controllerFuture))
+        }
+        controller = null
+        controllerFuture = null
+        context.stopService(Intent(context, PlaybackService::class.java))
+
+        val certificate = HeldCertificate.Builder()
+            .addSubjectAlternativeName("localhost")
+            .addSubjectAlternativeName("127.0.0.1")
+            .build()
+        val serverCertificates = HandshakeCertificates.Builder().heldCertificate(certificate).build()
+        val trustedCertificates = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+        val server = MockWebServer()
+        val originalSocketFactory = HttpsURLConnection.getDefaultSSLSocketFactory()
+        val requests = java.util.Collections.synchronizedList(mutableListOf<RecordedRequest>())
+        val trackBytes = mapOf(
+            "stream-crossfade-first" to wavFile("stream-crossfade-first.wav", seconds = 6, frequency = 440).readBytes(),
+            "stream-crossfade-second" to wavFile("stream-crossfade-second.wav", seconds = 6, frequency = 660).readBytes(),
+            "stream-crossfade-third" to wavFile("stream-crossfade-third.wav", seconds = 6, frequency = 550).readBytes(),
+        )
+        try {
+            server.useHttps(serverCertificates.sslSocketFactory(), false)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    requests += request
+                    val trackId = request.path.orEmpty().substringAfterLast('/')
+                    val body = trackBytes[trackId] ?: return MockResponse().setResponseCode(404)
+                    return MockResponse()
+                        .setHeader("Content-Type", "audio/wav")
+                        .setHeader("Accept-Ranges", "bytes")
+                        .setBody(Buffer().write(body))
+                }
+            }
+            server.start()
+            HttpsURLConnection.setDefaultSSLSocketFactory(trustedCertificates.sslSocketFactory())
+            ServerApiProvider.useTestClientConfigurer { builder ->
+                builder.sslSocketFactory(trustedCertificates.sslSocketFactory(), trustedCertificates.trustManager)
+            }
+            ServerApi(context).setServerUrl(server.url("/").toString().trimEnd('/'))
+            val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+            controllerFuture = MediaController.Builder(context, token).buildAsync()
+            controller = controllerFuture!!.get(15, TimeUnit.SECONDS)
+            val player = requireNotNull(controller)
+            val streamedItems = trackBytes.keys.map { trackId ->
+                MediaItem.Builder()
+                    .setMediaId(trackId)
+                    .setUri(Uri.parse(server.url("library/song/$trackId").toString()))
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(trackId).setArtist("HTTPS crossfade fixture").build())
+                    .build()
+            }
+            val normalVolume = PlaybackVolumeStore.read(context)
+            val observedFade = AtomicBoolean(false)
+            val expectedNextId = java.util.concurrent.atomic.AtomicReference("")
+            val listener = object : Player.Listener {
+                override fun onVolumeChanged(volume: Float) {
+                    if (volume < normalVolume * 0.9f) observedFade.set(true)
+                }
+            }
+            instrumentation.runOnMainSync {
+                player.addListener(listener)
+                CrossfadeSettingsStore.write(context, 1_000)
+                player.setMediaItems(streamedItems)
+                player.repeatMode = Player.REPEAT_MODE_ALL
+                player.shuffleModeEnabled = true
+                player.prepare()
+                player.play()
+            }
+            await("first HTTPS track starts for crossfade") {
+                var started = false
+                instrumentation.runOnMainSync {
+                    started = player.playbackState == Player.STATE_READY && player.isPlaying &&
+                        player.currentMediaItem?.mediaId == streamedItems[0].mediaId
+                    if (started) expectedNextId.set(player.getMediaItemAt(player.nextMediaItemIndex).mediaId)
+                }
+                started
+            }
+            await("Media3 crossfade hands the MediaSession from the HTTPS stream to its preloaded successor", timeoutMs = 20_000L) {
+                var handedOff = false
+                instrumentation.runOnMainSync {
+                    handedOff = player.playbackState == Player.STATE_READY && player.isPlaying &&
+                        player.currentMediaItem?.mediaId == expectedNextId.get() && player.currentPosition >= 750L
+                }
+                handedOff
+            }
+            val requestedTracks = synchronized(requests) { requests.mapNotNull { it.path?.substringAfterLast('/') }.toSet() }
+            assertTrue("The outgoing HTTPS stream must fade before handoff", observedFade.get())
+            assertTrue("The standby player must fetch the next HTTPS track before handoff; requests=$requestedTracks",
+                requestedTracks.contains(streamedItems[0].mediaId) && requestedTracks.contains(expectedNextId.get()))
+            instrumentation.runOnMainSync {
+                assertEquals("Incoming HTTPS player restores the saved master volume", normalVolume, player.volume, 0.02f)
+                assertEquals(Player.REPEAT_MODE_ALL, player.repeatMode)
+                assertTrue(player.shuffleModeEnabled)
+            }
+            instrumentation.runOnMainSync { player.removeListener(listener) }
+        } finally {
+            instrumentation.runOnMainSync {
+                controller?.pause()
+                CrossfadeSettingsStore.write(context, previousDuration)
+            }
+            ServerApiProvider.useTestClientConfigurer(null)
+            HttpsURLConnection.setDefaultSSLSocketFactory(originalSocketFactory)
+            runCatching { server.shutdown() }
+        }
+    }
+
+    @Test
     fun preparedLocalPlaylistTransitionsWithoutReturningToBuffering() {
         val first = wavFile("gapless-first.wav", seconds = 1, frequency = 440)
         val second = wavFile("gapless-second.wav", seconds = 5, frequency = 440)
