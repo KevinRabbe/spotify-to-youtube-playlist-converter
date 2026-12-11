@@ -167,7 +167,21 @@ class MainActivity : ComponentActivity() {
         buildScreen()
         connectController()
         requestNotificationPermission()
-        trySavedSession()
+        if (savedInstanceState?.getBoolean(STATE_OFFLINE_MODE) == true) {
+            openOfflineLibrary(
+                restoreDestination = savedInstanceState.getString(STATE_ACTIVE_DESTINATION),
+                restorePlaylistId = savedInstanceState.getString(STATE_SELECTED_PLAYLIST_ID),
+            )
+        } else {
+            trySavedSession(savedInstanceState?.getString(STATE_ACTIVE_DESTINATION))
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_OFFLINE_MODE, offlineMode)
+        outState.putString(STATE_ACTIVE_DESTINATION, activeDestination)
+        outState.putString(STATE_SELECTED_PLAYLIST_ID, selectedPlaylistId)
+        super.onSaveInstanceState(outState)
     }
 
     private fun buildScreen() {
@@ -2858,7 +2872,7 @@ class MainActivity : ComponentActivity() {
         refreshOfflineAvailability()
     }
 
-    private fun openOfflineLibrary() {
+    private fun openOfflineLibrary(restoreDestination: String? = null, restorePlaylistId: String? = null) {
         val savedAccount = api.savedAccountId()
         val snapshot = offlineStore.cachedSnapshot(savedAccount, onlyOfflineTracks = true)
         if (snapshot == null || snapshot.tracks.isEmpty()) {
@@ -2867,6 +2881,9 @@ class MainActivity : ComponentActivity() {
             return
         }
         showLibrary(snapshot, true)
+        selectedPlaylistId = restorePlaylistId?.takeIf { id -> playlists.any { it.id == id } }
+        val destination = restoreDestination?.takeIf { it in RESTORABLE_DESTINATIONS }
+        if (destination != null && destination != activeDestination) showDestination(destination)
         status.text = listOfNotNull("Offline library · ${CountLabels.of(snapshot.tracks.size, "downloaded track")}", offlineStore.backgroundSyncFailureMessage(savedAccount)).joinToString(" · ")
         connectController()
     }
@@ -2911,13 +2928,15 @@ class MainActivity : ComponentActivity() {
         latestListeningSyncIssue
     ).joinToString(" · ")
 
-    private fun trySavedSession() {
+    private fun trySavedSession(restoreDestination: String? = null) {
         if (api.savedAccountId().isBlank() || api.serverUrl().isBlank()) return
         status.text = "Reconnecting to your library…"
         lifecycleScope.launch {
             try {
                 val library = withContext(Dispatchers.IO) { refreshLibraryAndSync() }
                 showLibrary(library, offline = false)
+                val destination = restoreDestination?.takeIf { it in RESTORABLE_DESTINATIONS }
+                if (destination != null && destination != activeDestination) showDestination(destination)
                 status.text = syncStatus("Connected · ${CountLabels.tracks(library.tracks.size)}", latestSyncReport)
                 connectController()
             } catch (error: Exception) {
@@ -2987,37 +3006,47 @@ class MainActivity : ComponentActivity() {
         controller?.release()
         controller = null
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        controllerFuture = MediaController.Builder(this, token).buildAsync()
-        controllerFuture.addListener({
-            try {
-                controller = controllerFuture.get().also { player ->
-                    player.addListener(object : Player.Listener {
-                        override fun onMediaMetadataChanged(metadata: androidx.media3.common.MediaMetadata) {
-                            updatePlaybackDock()
-                        }
-
-                        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
-                            updatePlaybackDock()
-                            if (activeDestination == "playlist_editor") renderDestination("playlist_editor")
-                        }
-                        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-                            updatePlaybackDock()
-                            if (activeDestination == "queue") renderDestination("queue")
-                        }
-                        override fun onIsPlayingChanged(isPlaying: Boolean) = updatePlaybackDock()
-                        override fun onPlaybackStateChanged(playbackState: Int) {
-                            updatePlaybackDock()
-                            if (activeDestination == "playlist_editor" && playbackState == Player.STATE_ENDED) renderDestination("playlist_editor")
-                        }
-
-                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                            status.text = "Playback failed (${error.errorCodeName}). Check the connection and try the song again."
-                        }
-                    })
-                    updatePlaybackDock()
+        val future = MediaController.Builder(this, token).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            val player = try {
+                future.get()
+            } catch (_: Exception) {
+                runOnUiThread { if (!isFinishing && !isDestroyed && controllerFuture === future) status.text = "Could not start the audio service." }
+                return@addListener
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || controllerFuture !== future) {
+                    player.release()
+                    return@runOnUiThread
                 }
-            } catch (_: Exception) { status.text = "Could not start the audio service." }
-        }, Executor { command -> runOnUiThread(command) })
+                controller = player
+                player.addListener(object : Player.Listener {
+                    override fun onMediaMetadataChanged(metadata: androidx.media3.common.MediaMetadata) {
+                        updatePlaybackDock()
+                    }
+
+                    override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                        updatePlaybackDock()
+                        if (activeDestination == "playlist_editor") renderDestination("playlist_editor")
+                    }
+                    override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                        updatePlaybackDock()
+                        if (activeDestination == "queue") renderDestination("queue")
+                    }
+                    override fun onIsPlayingChanged(isPlaying: Boolean) = updatePlaybackDock()
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        updatePlaybackDock()
+                        if (activeDestination == "playlist_editor" && playbackState == Player.STATE_ENDED) renderDestination("playlist_editor")
+                    }
+
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        status.text = "Playback failed (${error.errorCodeName}). Check the connection and try the song again."
+                    }
+                })
+                updatePlaybackDock()
+            }
+        }, Executor { command -> Thread(command, "MediaControllerConnection").start() })
     }
 
     private fun requestNotificationPermission() {
@@ -3028,6 +3057,13 @@ class MainActivity : ComponentActivity() {
 
     private fun matchWrap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     private val Int.dp: Int get() = (this * resources.displayMetrics.density).toInt()
+
+    private companion object {
+        const val STATE_OFFLINE_MODE = "personal_music.offline_mode"
+        const val STATE_ACTIVE_DESTINATION = "personal_music.active_destination"
+        const val STATE_SELECTED_PLAYLIST_ID = "personal_music.selected_playlist_id"
+        val RESTORABLE_DESTINATIONS = setOf("home", "library", "playlists", "downloads", "account", "statistics", "search", "queue", "now_playing")
+    }
 
     override fun onDestroy() {
         uiHandler.removeCallbacks(playbackTicker)

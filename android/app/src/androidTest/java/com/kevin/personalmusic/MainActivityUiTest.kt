@@ -255,6 +255,83 @@ class MainActivityUiTest {
         assertTrue("Regular account UI must not expose administrator storage metrics: $connectedAccountText", connectedAccountText.none { it.contains("Managed music on server") || it.contains("other-account") })
     }
 
+    @Test
+    fun offlineShellRemainsReachableWithLargeSystemFont() = uiAutomator {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        clearQaAppState(context)
+        wakeAndUnlockUncredentialedDevice(context, device)
+        device.pressHome()
+        watchFor(PermissionDialog) { clickAllow() }
+
+        val account = "offline-font-scale-fixture"
+        val audio = syntheticWav()
+        val hash = MessageDigest.getInstance("SHA-256").digest(audio).joinToString("") { "%02x".format(it) }
+        val track = Track("offline-font-track", "Offline font fixture", "Synthetic artist", "Test album", 2, "", hash, audio.size.toLong(), false)
+        context.getSharedPreferences("device_state", android.content.Context.MODE_PRIVATE).edit().putString("account_id", account).commit()
+        val store = OfflineStore(context)
+        store.saveSnapshot(account, LibrarySnapshot(account, listOf(track), emptyList()))
+        File(context.filesDir, "offline-audio").apply { mkdirs() }.resolve(hash).writeBytes(audio)
+        val reference = ContentValues().apply {
+            put("account_id", account); put("track_id", track.id); put("sha256", hash); put("byte_size", audio.size.toLong())
+            put("source_type", "manual"); put("source_id", track.id)
+        }
+        check(store.writableDatabase.insert("offline_track_refs", null, reference) != -1L)
+        store.close()
+
+        val originalScale = device.executeShellCommand("settings get system font_scale").trim().toFloatOrNull() ?: 1f
+        try {
+            startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            onElement { textAsString() == "Connect to your music server" }
+            onElement { textAsString() == "Open downloaded music offline" }.click()
+            onElement { textAsString() == "Downloaded tracks" }
+
+            device.executeShellCommand("settings put system font_scale 1.3")
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val deadline = android.os.SystemClock.elapsedRealtime() + 10_000
+            var appliedScale = 1f
+            while (appliedScale < 1.25f && android.os.SystemClock.elapsedRealtime() < deadline) {
+                instrumentation.runOnMainSync {
+                    val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                        .filterIsInstance<MainActivity>().singleOrNull()
+                    appliedScale = activity?.resources?.configuration?.fontScale ?: 1f
+                }
+                if (appliedScale < 1.25f) android.os.SystemClock.sleep(100)
+            }
+            assertTrue("The emulator should apply the requested larger system font, got $appliedScale", appliedScale >= 1.25f)
+
+            val offlineDownloadsRestored = device.wait(Until.findObject(By.text("Downloaded tracks")), 5_000L)
+            val foregroundText = device.findObjects(By.pkg(context.packageName)).mapNotNull { it.text }.joinToString(" | ")
+            assertTrue("Offline Downloads should remain open after font-scale recreation; foreground text: $foregroundText", offlineDownloadsRestored != null)
+            listOf("Home", "Library", "Playlists", "Downloads").forEach { destination ->
+                onElement { contentDescription == destination }.click()
+                onElement { textAsString() == destination }
+            }
+            onElement { contentDescription == "Open account settings" }.click()
+            onElement { textAsString() == "Account & connection" }
+            val safeArea = IntArray(4)
+            instrumentation.runOnMainSync {
+                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().single()
+                val root = MainActivity::class.java.getDeclaredField("appRoot").apply { isAccessible = true }.get(activity) as LinearLayout
+                val toolbar = root.getChildAt(0) as LinearLayout
+                val accountButton = (0 until toolbar.childCount).map(toolbar::getChildAt)
+                    .filterIsInstance<android.widget.TextView>().single { it.contentDescription == "Open account settings" }
+                val location = IntArray(2)
+                accountButton.getLocationOnScreen(location)
+                val insets = activity.window.decorView.rootWindowInsets
+                safeArea[0] = location[1]
+                safeArea[1] = location[1] + accountButton.height
+                safeArea[2] = insets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0
+                safeArea[3] = activity.resources.displayMetrics.heightPixels - (insets?.getInsets(android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0)
+                assertTrue("Account navigation should remain visible and clickable", accountButton.isShown && accountButton.isClickable)
+            }
+            assertTrue("Toolbar action should not overlap the status bar: ${safeArea.contentToString()}", safeArea[0] >= safeArea[2])
+            assertTrue("Toolbar action should remain above the bottom system navigation area: ${safeArea.contentToString()}", safeArea[1] < safeArea[3])
+        } finally {
+            device.executeShellCommand("settings put system font_scale $originalScale")
+        }
+    }
+
     private fun syntheticWav(): ByteArray {
         val rate = 16_000
         val samples = rate * 2

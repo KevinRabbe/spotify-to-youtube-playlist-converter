@@ -2,6 +2,14 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — Android lifecycle, font scale and insets (2026-12-11)
+
+- `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` succeeded on the existing `Pixel_9_Pro_XL` AVD (Android 17/API 37; `emulator-5554`). Instrumentation reported 29 cases, 25 passed, 4 expected harness-only skips, 0 failures/errors; QA JVM tests passed 74/74; debug APK assembled at `android/app/build/outputs/apk/debug/app-debug.apk` (ignored artifact).
+- The new UI Automator test changes system font scale to 1.3 and verifies the offline Downloads screen and destination selection survive Activity recreation, Home/Library/Playlists/Downloads remain reachable, and the Account action remains between status and navigation system bars. It restores the original emulator font scale (1.0).
+- This test exposed an ANR: the Media3 `MediaController` future listener called blocking `get()` on the main thread while reconnecting during Activity recreation. Resolution now runs on a dedicated background thread, posts attachment to the main thread, and releases stale results after Activity destruction or a newer connection. The focused text-scale test passed after the fix; the full AVD suite also passed.
+- After the full suite, `verify_fastapi_android_integration.ps1`, `verify_process_crash_recovery.ps1` and `verify_transfer_process_death.ps1` all exited successfully on the same AVD, using temporary server data, synthetic audio and test accounts. The Python/browser source was unchanged in this Android checkpoint.
+- No physical device was connected or accessed. Physical lock-screen reliability, audible audio quality and owner visual acceptance remain pending.
+
 ## Latest verification — Browser queue drag-and-drop (2026-12-11)
 
 - `node --test tests/test_ui_shell.js` passed 42/42. The added reusable queue-move policy preserves duplicate occurrences and rejects movement of the active or played portion and invalid indexes.
@@ -183,7 +191,7 @@ Use host JVM tests for pure Android decisions and instrumentation for SQLite/Key
 | V13 | M8 organization | Rule-engine tests for AND/OR groups, inclusion/exclusion, ordering/limits, circular dependencies, smart-playlist refresh and playlist edits. Browser checks should cover tag assignment/filtering and create/edit/play/convert flows. |
 | V14 | M9 statistics/Home | Synthetic listening histories for play/skip thresholds and trends; per-user isolation; configurable Home section/rule persistence and browser regression. |
 | V15 | Metadata/artwork regression | Generated tagged audio fixtures, artwork authorization and unreadable-input rejection. Install declared Mutagen only where package access is available; preserve the current DNS limitation otherwise. |
-| V16 | Android redesigned shell | JVM tests for shared display helpers; compile and inspect generated layouts; use the installed `Pixel_9_Pro_XL` AVD to automate destination navigation, sign-in/error/loading/empty states, text scaling, insets, TalkBack labels, persistent playback dock, and offline verification. Physical-device visual/audio acceptance remains a consolidated owner check. |
+| V16 | Android redesigned shell | JVM tests for shared display helpers; compile and inspect generated layouts; use the installed `Pixel_9_Pro_XL` AVD to automate destination navigation, sign-in/error/loading/empty states, text scaling, insets, TalkBack labels, persistent playback dock, and offline verification. Font scale 1.3, offline destination restoration, Home/Library/Playlists/Downloads navigation, and toolbar system-bar insets are now AVD-verified. Landscape, larger-screen, broader TalkBack, visual and physical-device audio acceptance remain pending. |
 
 ## Reproducible commands
 
