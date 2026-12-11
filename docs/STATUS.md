@@ -2,6 +2,11 @@
 
 Updated: 2026-12-11
 
+## Current checkpoint — emulator media controls
+
+- Re-ran the two production MediaSession/SystemUI journeys separately on the Android 17 `Pixel_9_Pro_XL` AVD: `activeMediaSessionPublishesControlsOnTheSwipeLockScreen` and `activeMediaSessionPublishesTransportControlsInTheSystemNotificationShade` each passed 1/1. Both tests verify “Next track” advances the synthetic playing item; the lock-screen test restores the emulator's swipe-keyguard state.
+- This confirms Android 17 emulator notification and lock-screen controls. Physical Pixel behavior, including the intermittent lock-screen visibility previously reported, remains pending one consolidated acceptance session; the physical phone was not accessed.
+
 ## Current checkpoint — browser streamed crossfade
 
 - Browser Playback settings now expose an account-scoped Off–8 second crossfade control, defaulting Off. The player preloads the next authorized server stream and uses a two-audio-element equal-power fade; it changes the active element at handoff so existing playback controls address the current track. It does not create an offline download. Pause, seek, skip and queue updates cancel or validate the transition.

@@ -10,6 +10,12 @@
 - Same-revision regression: `$env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 83 passed, 1 Windows symlink-fixture skip; Android 17 `Pixel_9_Pro_XL` AVD command `$env:JAVA_HOME='F:\android_studio\jbr'; $env:ANDROID_SERIAL='emulator-5554'; .\gradlew.bat :app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` succeeded with 34 instrumentation cases (30 passed, 4 harness skips, 0 failures/errors), 74 JVM tests passed, and debug APK assembly. `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File .\android\scripts\verify_fastapi_android_integration.ps1` passed 2/2 using temporary server data, certificate and generated audio. The only ADB-visible device was the emulator.
 - Browser transition timing and queue handoff are verified; audible fade quality and Android-specific output remain pending physical acceptance. Android source was unchanged in this checkpoint. The physical Pixel was not accessed.
 
+## Latest verification — Android media controls (2026-12-11)
+
+- On the Android 17 `Pixel_9_Pro_XL` AVD (`emulator-5554`), `:app:connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kevin.personalmusic.PlaybackServiceIntegrationTest#activeMediaSessionPublishesControlsOnTheSwipeLockScreen --offline --console=plain` passed 1/1. It wakes the display, asserts the synthetic media title/Pause/Next controls on swipe keyguard, invokes Next and verifies the second item remains READY/playing, then restores the previous lock-screen setting.
+- `:app:connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kevin.personalmusic.PlaybackServiceIntegrationTest#activeMediaSessionPublishesTransportControlsInTheSystemNotificationShade --offline --console=plain` passed 1/1, locating the Android media card, asserting Pause/Next and verifying the Next action advances the still-playing item.
+- These are app and Android 17 AVD checks. They do not establish device-specific Pixel lock-screen policy or physical audio output. No physical device was connected or accessed.
+
 ## Latest verification — Browser M7 EQ and normalization (2026-12-11)
 
 - `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 49/49 passed. The reusable browser audio tests cover malformed and bounded settings, five peaking filters, normalized levels, master-volume compensation, optional disable/reset, Nyquist filtering and ordinary-playback fallback when Web Audio is absent or partial.
