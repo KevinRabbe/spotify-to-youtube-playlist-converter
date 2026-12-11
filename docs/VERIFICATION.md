@@ -459,7 +459,7 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Count formatting | Pass | A reusable `CountLabels` policy formats zero/one/many values for tracks, favorites, playlists and matching results. Home, Library, playlist, download, statistics and queue summaries use the shared policy. JVM tests cover zero, singular, plural and custom nouns. |
+| Count formatting | Pass | A reusable `CountLabels` policy formats zero/one/many values for tracks, favorites, playlists, matching results, sessions, starts, meaningful plays and skips. Home, Library, playlist, download, statistics, selection, status and queue summaries use the shared policy. JVM tests cover zero, singular, plural and custom nouns. |
 | Home UI assertions and preview | Pass | `MainActivityUiTest.offlineShellNavigatesHomeLibraryPlaylistsAndDownloads` asserts `1 track · 0 favorites · 1 playlist` and `1 track in your collection`, then captures a QA screenshot under app cache. The test only uses the isolated synthetic QA account and library. |
 | Full Android regression | Pass | `JAVA_HOME=F:\\android_studio\\jbr; ANDROID_SERIAL=emulator-5554; .\\gradlew.bat :app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --console=plain` — build successful; AVD instrumentation 21 cases, 0 failures, 3 intentional harness/process-death skips; JVM 70/70; debug APK assembled on `Pixel_9_Pro_XL` Android 17. The generated APK and screenshot are ignored by Git. |
 | Physical acceptance | Pending | The automated preview confirms count wording and navigation only. Touch sizing, font scaling and final visual preference remain for the consolidated device session; the physical Pixel was not accessed or updated. |

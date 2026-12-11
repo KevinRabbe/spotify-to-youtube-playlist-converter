@@ -1364,7 +1364,7 @@ class MainActivity : ComponentActivity() {
                 withContext(Dispatchers.IO) { api.addTracksToPlaylist(playlist.id, ids) }
                 updatePlaylist(playlist.id) { it.copy(trackIds = (it.trackIds + ids).distinct()) }
                 selectedEditorTrackIds.clear()
-                status.text = "Added ${ids.size} tracks to ${playlist.name}."
+                status.text = "Added ${CountLabels.tracks(ids.size)} to ${playlist.name}."
                 playlistEditorBusy = false
                 renderPlaylistEditorContent()
                 renderDestination("playlist_editor")
@@ -1647,7 +1647,7 @@ class MainActivity : ComponentActivity() {
         val totals = current.optJSONObject("totals") ?: JSONObject()
         val periodCard = AndroidUi.card(this)
         periodCard.addView(AndroidUi.label(this, if (statisticsPeriod == "all") "All time through $anchor" else "${start ?: anchor} – $anchor", 13f, AndroidUi.SECONDARY_TEXT))
-        periodCard.addView(AndroidUi.label(this, "${totals.optInt("sessions")} sessions · ${totals.optInt("plays")} starts · ${totals.optInt("meaningful_plays")} meaningful plays · ${totals.optInt("skips")} skips", 14f).apply { setPadding(0, 4.dp, 0, 3.dp) })
+        periodCard.addView(AndroidUi.label(this, "${CountLabels.of(totals.optInt("sessions"), "session")} · ${CountLabels.of(totals.optInt("plays"), "start")} · ${CountLabels.of(totals.optInt("meaningful_plays"), "meaningful play")} · ${CountLabels.of(totals.optInt("skips"), "skip")}", 14f).apply { setPadding(0, 4.dp, 0, 3.dp) })
         periodCard.addView(AndroidUi.label(this, "${StatisticsPresentationModel.metricValue(totals.optLong("listened_ms"), "listened_ms")} listened", 14f, AndroidUi.ACCENT))
         periodCard.addView(AndroidUi.action(this, "Refresh listening activity") { loadStatisticsActivity(force = true) }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 6.dp } })
         parent.addView(periodCard)
@@ -2122,7 +2122,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val snapshot = withContext(Dispatchers.IO) { refreshLibraryAndSync() }
                 showLibrary(snapshot, offline = false)
-                status.text = syncStatus("Library refreshed · ${snapshot.tracks.size} tracks", latestSyncReport)
+                status.text = syncStatus("Library refreshed · ${CountLabels.tracks(snapshot.tracks.size)}", latestSyncReport)
             } catch (error: Exception) { status.text = error.message ?: "Could not refresh the library." }
         }
     }
@@ -2364,7 +2364,7 @@ class MainActivity : ComponentActivity() {
                 }
                 passwordInput.setText("")
                 showLibrary(library, false)
-                status.text = syncStatus("Signed in · ${tracks.size} tracks", latestSyncReport)
+                status.text = syncStatus("Signed in · ${CountLabels.tracks(tracks.size)}", latestSyncReport)
                 connectController()
             } catch (error: Exception) {
                 status.text = error.message ?: "Could not connect to the server."
@@ -2406,7 +2406,7 @@ class MainActivity : ComponentActivity() {
                     refreshLibraryAndSync()
                 }
                 showLibrary(library, false)
-                status.text = syncStatus("Reconnected · ${tracks.size} tracks", latestSyncReport)
+                status.text = syncStatus("Reconnected · ${CountLabels.tracks(tracks.size)}", latestSyncReport)
                 connectController()
             } catch (error: Exception) {
                 status.text = error.message ?: "Reconnect failed. Sign in again when the server is reachable."
@@ -2461,7 +2461,7 @@ class MainActivity : ComponentActivity() {
             libraryActions.addView(AndroidUi.action(this, "Select") { selectVisibleTracks() }.apply { layoutParams = weightedAction(5.dp) })
             return
         }
-        val selected = AndroidUi.label(this, "${selectedTrackIds.size} selected", 12f, AndroidUi.ACCENT, bold = true).apply { gravity = Gravity.CENTER; contentDescription = "${selectedTrackIds.size} tracks selected" }
+        val selected = AndroidUi.label(this, "${CountLabels.of(selectedTrackIds.size, "selected track")}", 12f, AndroidUi.ACCENT, bold = true).apply { gravity = Gravity.CENTER; contentDescription = "${CountLabels.tracks(selectedTrackIds.size)} selected" }
         libraryActions.addView(selected, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         libraryActions.addView(AndroidUi.action(this, "Select visible") { selectVisibleTracks() }.apply { layoutParams = weightedAction(5.dp) })
         libraryActions.addView(AndroidUi.action(this, "Actions") { showSelectedActions() }.apply { layoutParams = weightedAction(5.dp) })
@@ -2516,13 +2516,13 @@ class MainActivity : ComponentActivity() {
                 }
                 if (updatedIds.isNotEmpty()) replaceTracks(updatedIds) { it.copy(favorite = true) }
                 invalidateAccountDerivedData()
-                status.text = "Added ${updatedIds.size} tracks to favorites."
+                status.text = "Added ${CountLabels.tracks(updatedIds.size)} to favorites."
             } catch (error: Exception) {
                 if (updatedIds.isNotEmpty()) {
                     replaceTracks(updatedIds) { it.copy(favorite = true) }
                     invalidateAccountDerivedData()
                 }
-                status.text = "Updated ${updatedIds.size} of ${selected.size} favorites. ${error.message.orEmpty()}"
+                status.text = "Updated ${CountLabels.favorites(updatedIds.size)} of ${CountLabels.favorites(selected.size)}. ${error.message.orEmpty()}"
             }
         }
     }
@@ -2530,7 +2530,7 @@ class MainActivity : ComponentActivity() {
     private fun editSelectedTags(selected: List<Track>) {
         if (offlineMode) return
         val input = EditText(this).apply { hint = "One tag per line"; minLines = 3; maxLines = 8; setTextColor(AndroidUi.PRIMARY_TEXT); setHintTextColor(AndroidUi.SECONDARY_TEXT) }
-        AlertDialog.Builder(this).setTitle("Replace tags on ${selected.size} tracks").setMessage("This replaces personal tags for each selected track.")
+        AlertDialog.Builder(this).setTitle("Replace tags on ${CountLabels.tracks(selected.size)}").setMessage("This replaces personal tags for each selected track.")
             .setView(input).setPositiveButton("Save") { _, _ ->
                 val tags = input.text.toString().lineSequence().map { it.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }.toList()
                 lifecycleScope.launch {
@@ -2538,7 +2538,7 @@ class MainActivity : ComponentActivity() {
                         val changed = withContext(Dispatchers.IO) { api.replaceTrackTags(selected.map { it.id }, tags) }
                         replaceTracks(changed) { it.copy(tags = tags) }
                         invalidateAccountDerivedData()
-                        status.text = "Saved tags on ${changed.size} tracks."
+                        status.text = "Saved tags on ${CountLabels.tracks(changed.size)}."
                     } catch (error: Exception) { status.text = error.message ?: "Could not save tags." }
                 }
             }.setNegativeButton("Cancel", null).show()
@@ -2635,7 +2635,7 @@ class MainActivity : ComponentActivity() {
                         if (generation != libraryRuleGeneration || owner != accountId || server != api.serverUrl() || offlineMode) return@launch
                         libraryRuleSet = JSONObject(editedRules.toString())
                         libraryRuleTrackIds = matchedIds
-                        status.text = "Advanced filter matched ${matchedIds.size} tracks."
+                        status.text = "Advanced filter matched ${CountLabels.tracks(matchedIds.size)}."
                     } catch (error: Exception) {
                         if (generation == libraryRuleGeneration && owner == accountId && server == api.serverUrl() && !offlineMode) status.text = error.message ?: "Could not apply library rules."
                     } finally {
@@ -2802,7 +2802,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val library = withContext(Dispatchers.IO) { refreshLibraryAndSync() }
                 showLibrary(library, offline = false)
-                status.text = syncStatus("Connected · ${library.tracks.size} tracks", latestSyncReport)
+                status.text = syncStatus("Connected · ${CountLabels.tracks(library.tracks.size)}", latestSyncReport)
                 connectController()
             } catch (error: Exception) {
                 showLoginScreen(error.message ?: "Reconnect failed. Sign in when the server is available.")

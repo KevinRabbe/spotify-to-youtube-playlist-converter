@@ -18,5 +18,8 @@ class CountLabelsTest {
         assertEquals("2 tracks", CountLabels.tracks(2))
         assertEquals("2 matching tracks", CountLabels.matchingTracks(2))
         assertEquals("2 collections", CountLabels.of(2, "collection"))
+        assertEquals("1 session", CountLabels.of(1, "session"))
+        assertEquals("1 meaningful play", CountLabels.of(1, "meaningful play"))
+        assertEquals("0 skips", CountLabels.of(0, "skip"))
     }
 }
