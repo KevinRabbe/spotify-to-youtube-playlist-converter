@@ -22,6 +22,9 @@ import android.text.Editable
 import android.text.TextWatcher
 import androidx.activity.ComponentActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -157,6 +160,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         api = ServerApi(applicationContext)
         offlineStore = OfflineStore(applicationContext)
         PlaylistSyncScheduler.refresh(applicationContext)
@@ -233,6 +237,20 @@ class MainActivity : ComponentActivity() {
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
+        applySystemBarInsets(root)
+    }
+
+    private fun applySystemBarInsets(root: View) {
+        val left = root.paddingLeft
+        val top = root.paddingTop
+        val right = root.paddingRight
+        val bottom = root.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, windowInsets ->
+            val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(left + bars.left, top + bars.top, right + bars.right, bottom + bars.bottom)
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(root)
     }
 
     private fun loginField(hintText: String) = EditText(this).apply {
@@ -263,6 +281,8 @@ class MainActivity : ComponentActivity() {
         })
         top.addView(AndroidUi.action(this, "Account") { showDestination("account") }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 8.dp }
+            contentDescription = "Open account settings"
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         })
         appRoot.addView(top)
         appStatus = AndroidUi.label(this, appStatusMessage, 12f, AndroidUi.SECONDARY_TEXT).apply {
@@ -296,6 +316,7 @@ class MainActivity : ComponentActivity() {
         appRoot.addView(nav)
         appShellVisible = true
         setContentView(appRoot)
+        applySystemBarInsets(appRoot)
         renderDestination(activeDestination)
         updatePlaybackDock()
         uiHandler.removeCallbacks(playbackTicker)

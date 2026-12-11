@@ -429,3 +429,12 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Storage display policy | Pass | Two Android JVM tests verify limited and unlimited presentation using only the signed-in account's attributed bytes, quota and remaining allowance. |
 | Authenticated API integration | Pass | A TLS MockWebServer test logs in, fetches `/api/storage` with the session cookie and parses account fields while ignoring administrator-wide fields. |
 | Android build and regression | Pass | `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug` — build/APK successful, 68 JVM tests pass, and Android 17 `Pixel_9_Pro_XL` AVD instrumentation reports 17 pass, 0 failures, 3 intentional harness/process-death skips. Physical Pixel is untouched; visual acceptance remains pending. |
+
+## 2026-12-11 — Android system-bar inset and account navigation fix
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Root cause | Resolved | On the Android 17 target-SDK edge-to-edge layout, the app shell began at the top of the display and placed the Account toolbar action under the status bar. The action existed and was clickable, but its visible screen coordinates overlapped system UI. |
+| Insets implementation | Pass | `MainActivity` applies status/navigation-bar insets to the sign-in and app-shell roots while retaining edge-to-edge window layout. The Account action has an explicit accessibility description. |
+| Emulator UI regression | Pass | `offlineShellNavigatesHomeLibraryPlaylistsAndDownloads` checks the Account action is below the status-bar boundary, taps its measured screen coordinates, then confirms navigation to Account and the offline storage message. |
+| Android regression | Pass | On the existing `Pixel_9_Pro_XL` Android 17 AVD, `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --console=plain` completed successfully: instrumentation 17 passed, 0 failed, 3 intentional wrapper-only skips; JVM 68/68; debug APK assembled. The physical Pixel was not accessed. |

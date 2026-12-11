@@ -6,17 +6,23 @@ import androidx.test.uiautomator.textAsString
 import androidx.test.uiautomator.uiAutomator
 import androidx.test.uiautomator.watcher.PermissionDialog
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ContentValues
+import android.widget.LinearLayout
+import android.view.View
+import android.view.ViewGroup
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -134,6 +140,43 @@ class MainActivityUiTest {
         onElement { contentDescription == "Downloads" }.click()
         onElement { textAsString() == "Downloaded tracks" }
         onElement { contentDescription == "Play Offline shell fixture by Synthetic artist" }
+        var accountX = 0
+        var accountY = 0
+        var accountTop = 0
+        var statusBarBottom = 0
+        var activeDestination = ""
+        val accountScreenText = mutableListOf<String>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            val appRoot = MainActivity::class.java.getDeclaredField("appRoot").apply { isAccessible = true }.get(activity) as LinearLayout
+            val toolbar = appRoot.getChildAt(0) as LinearLayout
+            val accountButton = (0 until toolbar.childCount).map(toolbar::getChildAt)
+                .filterIsInstance<android.widget.TextView>().single { it.contentDescription == "Open account settings" }
+            val location = IntArray(2)
+            accountButton.getLocationOnScreen(location)
+            accountTop = location[1]
+            accountX = location[0] + accountButton.width / 2
+            accountY = location[1] + accountButton.height / 2
+            statusBarBottom = activity.window.decorView.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.statusBars())?.top ?: 0
+            assertTrue("Account action should be shown and clickable", accountButton.isShown && accountButton.isClickable)
+            activeDestination = MainActivity::class.java.getDeclaredField("activeDestination").apply { isAccessible = true }.get(activity) as String
+        }
+        assertTrue("Account action overlaps the system status bar ($accountTop < $statusBarBottom)", accountTop >= statusBarBottom)
+        device.click(accountX, accountY)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            val appPage = MainActivity::class.java.getDeclaredField("appPage").apply { isAccessible = true }.get(activity) as ViewGroup
+            fun collectText(view: View) {
+                if (view is android.widget.TextView) accountScreenText += view.text.toString()
+                if (view is ViewGroup) for (index in 0 until view.childCount) collectText(view.getChildAt(index))
+            }
+            collectText(appPage)
+            activeDestination = MainActivity::class.java.getDeclaredField("activeDestination").apply { isAccessible = true }.get(activity) as String
+        }
+        assertEquals("account", activeDestination)
+        assertTrue("Account screen should show its offline storage state: $accountScreenText", accountScreenText.contains("Storage usage unavailable offline"))
     }
 
     private fun syntheticWav(): ByteArray {
