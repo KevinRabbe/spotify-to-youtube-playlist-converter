@@ -1264,6 +1264,12 @@ class MainActivity : ComponentActivity() {
             playTracks(ordered, null, playlist.name)
         }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 7.dp } })
         body.addView(heading)
+        if (PlaybackService.isPlaylistPreviewActive()) {
+            body.addView(AndroidUi.action(this, "Stop playlist preview") {
+                if (PlaybackService.stopPlaylistPreview()) status.text = "Preview stopped. Your previous playback session was restored."
+                renderDestination("playlist_editor")
+            }.apply { contentDescription = "Stop playlist preview" })
+        }
 
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 9.dp, 0, 9.dp) }
         tabs.addView(AndroidUi.action(this, "Available", primary = playlistEditorPane == "available") {
@@ -1329,6 +1335,7 @@ class MainActivity : ComponentActivity() {
                 text.addView(AndroidUi.label(this, track.title, 14f, bold = true))
                 text.addView(AndroidUi.label(this, "${track.artist.ifBlank { "Unknown artist" }} · ${if (inPlaylist) "Already in playlist" else AndroidUi.duration(track.durationSeconds)}", 12f, AndroidUi.SECONDARY_TEXT))
                 row.addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(playlistPreviewAction(track))
                 playlistEditorContent.addView(row)
                 playlistEditorContent.addView(AndroidUi.divider(this))
             }
@@ -1347,9 +1354,31 @@ class MainActivity : ComponentActivity() {
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             actions.addView(AndroidUi.action(this, "Up") { movePlaylistTrack(playlist, index, -1) }.apply { isEnabled = index > 0 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             actions.addView(AndroidUi.action(this, "Down") { movePlaylistTrack(playlist, index, 1) }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp }; isEnabled = index < playlist.trackIds.lastIndex })
+            actions.addView(playlistPreviewAction(track).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp } })
             actions.addView(AndroidUi.action(this, "Remove") { removePlaylistTrack(playlist, id) }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 5.dp } })
             card.addView(actions)
             playlistEditorContent.addView(card)
+        }
+    }
+
+    private fun playlistPreviewAction(track: Track): TextView {
+        val isCurrentPreview = PlaybackService.isPlaylistPreviewTrack(track.id)
+        return AndroidUi.action(this, if (isCurrentPreview) "Stop preview" else "Preview") {
+            if (isCurrentPreview) {
+                if (PlaybackService.stopPlaylistPreview()) status.text = "Preview stopped. Your previous playback session was restored."
+                else status.text = "The preview session is no longer available."
+            } else {
+                if (offlineMode && track.id !in verifiedOfflineTrackIds) {
+                    status.text = "This track is not downloaded and cannot be previewed offline."
+                    return@action
+                }
+                val item = PlaybackService.mediaItems(api, offlineStore, accountId, listOf(track)).single()
+                if (PlaybackService.startPlaylistPreview(item)) status.text = "Previewing ${track.title}. Your queue will be restored afterward."
+                else status.text = "The audio service is still connecting. Try previewing again."
+            }
+            if (activeDestination == "playlist_editor") renderDestination("playlist_editor")
+        }.apply {
+            contentDescription = if (isCurrentPreview) "Stop preview of ${track.title}" else "Preview ${track.title}"
         }
     }
 
@@ -2967,13 +2996,19 @@ class MainActivity : ComponentActivity() {
                             updatePlaybackDock()
                         }
 
-                        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) = updatePlaybackDock()
+                        override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                            updatePlaybackDock()
+                            if (activeDestination == "playlist_editor") renderDestination("playlist_editor")
+                        }
                         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                             updatePlaybackDock()
                             if (activeDestination == "queue") renderDestination("queue")
                         }
                         override fun onIsPlayingChanged(isPlaying: Boolean) = updatePlaybackDock()
-                        override fun onPlaybackStateChanged(playbackState: Int) = updatePlaybackDock()
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            updatePlaybackDock()
+                            if (activeDestination == "playlist_editor" && playbackState == Player.STATE_ENDED) renderDestination("playlist_editor")
+                        }
 
                         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                             status.text = "Playback failed (${error.errorCodeName}). Check the connection and try the song again."

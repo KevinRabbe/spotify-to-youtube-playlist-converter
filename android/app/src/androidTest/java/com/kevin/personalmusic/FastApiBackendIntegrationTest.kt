@@ -8,6 +8,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import androidx.test.uiautomator.onElement
@@ -36,6 +38,7 @@ import javax.net.ssl.X509TrustManager
 import java.security.SecureRandom
 import android.content.Intent
 import android.widget.EditText
+import android.widget.TextView
 
 /** End-to-end Android -> emulator host bridge -> isolated FastAPI server coverage. */
 @RunWith(AndroidJUnit4::class)
@@ -44,11 +47,13 @@ class FastApiBackendIntegrationTest {
     private var api: ServerApi? = null
     private var accountId = ""
     private var offlineStore: OfflineStore? = null
+    private var previousSocketFactory: javax.net.ssl.SSLSocketFactory? = null
 
     @Before
     fun setUp() {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue("Run with verify_fastapi_android_integration.ps1", args.getString("integrationBaseUrl").orEmpty().isNotBlank())
+        stopQaPlaybackAndActivity()
         clearQaAppState(context)
     }
 
@@ -57,7 +62,19 @@ class FastApiBackendIntegrationTest {
         runCatching { api?.logout() }
         offlineStore?.close()
         ServerApiProvider.useTestClientConfigurer(null)
+        previousSocketFactory?.let(HttpsURLConnection::setDefaultSSLSocketFactory)
+        previousSocketFactory = null
+        stopQaPlaybackAndActivity()
         clearQaAppState(context)
+    }
+
+    private fun stopQaPlaybackAndActivity() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().forEach { it.finish() }
+        }
+        context.stopService(Intent(context, PlaybackService::class.java))
+        SystemClock.sleep(300L)
     }
 
     @Test
@@ -67,6 +84,8 @@ class FastApiBackendIntegrationTest {
         val certificate = CertificateFactory.getInstance("X.509")
             .generateCertificate(ByteArrayInputStream(certificateDer)) as java.security.cert.X509Certificate
         val trustedCertificates = HandshakeCertificates.Builder().addTrustedCertificate(certificate).build()
+        previousSocketFactory = HttpsURLConnection.getDefaultSSLSocketFactory()
+        HttpsURLConnection.setDefaultSSLSocketFactory(trustedCertificates.sslSocketFactory())
         ServerApiProvider.useTestClientConfigurer { builder ->
             builder.sslSocketFactory(trustedCertificates.sslSocketFactory(), trustedCertificates.trustManager)
         }
@@ -76,9 +95,10 @@ class FastApiBackendIntegrationTest {
         device.pressHome()
         watchFor(PermissionDialog) { clickAllow() }
         startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        onElement { textAsString() == "Connect to your music server" }
-
-        val fields = device.findObjects(By.clazz(EditText::class.java))
+        val fields = checkNotNull(device.wait(Until.findObjects(By.clazz(EditText::class.java)), 10_000L)) {
+            "The sign-in screen did not finish rendering its text fields. Visible text: " +
+                device.findObjects(By.clazz(TextView::class.java)).mapNotNull { it.text?.toString() }.joinToString(" | ")
+        }
         assertEquals("Sign-in form should expose server, username and password fields", 3, fields.size)
         fields[0].text = args.getString("integrationBaseUrl").orEmpty()
         fields[1].text = args.getString("integrationUsername").orEmpty()
@@ -87,13 +107,92 @@ class FastApiBackendIntegrationTest {
         onElement { textAsString().orEmpty().contains("Signed in · 1 track") }
         onElement { contentDescription == "Library" }.click()
         onElement { textAsString() == "AVD FastAPI fixture" }
+        onElement { contentDescription?.toString()?.startsWith("Play AVD FastAPI fixture by ") == true }.click()
+        onElement { contentDescription == "Playlists" }.click()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            @Suppress("UNCHECKED_CAST")
+            val libraryTracks = MainActivity::class.java.getDeclaredField("tracks").apply { isAccessible = true }.get(activity) as List<Track>
+            @Suppress("UNCHECKED_CAST")
+            val existing = MainActivity::class.java.getDeclaredField("playlists").apply { isAccessible = true }.get(activity) as List<MusicPlaylist>
+            val fixture = checkNotNull(libraryTracks.singleOrNull()) { "Expected one isolated library track for the playlist preview." }
+            val playlist = MusicPlaylist("qa-preview-playlist", "QA preview collection", listOf(fixture.id), "manual")
+            MainActivity::class.java.getDeclaredField("playlists").apply { isAccessible = true }.set(activity, existing + playlist)
+            MainActivity::class.java.getDeclaredMethod("openPlaylistEditor", MusicPlaylist::class.java).apply { isAccessible = true }
+                .invoke(activity, playlist)
+        }
+        checkNotNull(device.wait(Until.findObject(By.desc("Preview AVD FastAPI fixture")), 10_000L)) {
+            "The playlist editor did not render the isolated track. Visible text: " +
+                device.findObjects(By.clazz(TextView::class.java)).mapNotNull { it.text?.toString() }.joinToString(" | ")
+        }
+        val playbackFuture = MediaController.Builder(
+            context,
+            SessionToken(context, ComponentName(context, PlaybackService::class.java)),
+        ).buildAsync()
+        val playback = playbackFuture.get(10, TimeUnit.SECONDS)
+        try {
+            val originalId = arrayOf<String?>(null)
+            val originalWasPlaying = booleanArrayOf(false)
+            val originalPosition = longArrayOf(0L)
+            val originalRepeat = intArrayOf(Player.REPEAT_MODE_OFF)
+            val originalShuffle = booleanArrayOf(false)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                originalId[0] = playback.currentMediaItem?.mediaId
+                originalWasPlaying[0] = playback.isPlaying
+                originalPosition[0] = playback.currentPosition
+                originalRepeat[0] = playback.repeatMode
+                originalShuffle[0] = playback.shuffleModeEnabled
+            }
+            val originalCapturedAtMs = SystemClock.elapsedRealtime()
+            assertNotNull("The existing playback queue should still contain the library track before preview", originalId[0])
+            onElement { contentDescription == "Preview AVD FastAPI fixture" }.click()
+            checkNotNull(device.wait(Until.findObject(By.desc("Stop playlist preview")), 10_000L)) {
+                "Preview became active but the editor did not refresh its stop control. Visible text: " +
+                    device.findObjects(By.clazz(TextView::class.java)).mapNotNull { it.text?.toString() }.joinToString(" | ")
+            }.click()
+            val deadline = SystemClock.elapsedRealtime() + 10_000L
+            var restored = false
+            var actualId: String? = null
+            var actualPlaying = false
+            var actualPosition = 0L
+            var actualRepeat = Player.REPEAT_MODE_OFF
+            var actualShuffle = false
+            var stillPreview = false
+            while (!restored && SystemClock.elapsedRealtime() < deadline) {
+                device.waitForIdle(100L)
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    actualId = playback.currentMediaItem?.mediaId
+                    actualPlaying = playback.isPlaying
+                    actualPosition = playback.currentPosition
+                    actualRepeat = playback.repeatMode
+                    actualShuffle = playback.shuffleModeEnabled
+                    stillPreview = PlaybackService.isPlaylistPreview(playback.currentMediaItem)
+                    restored = !stillPreview && actualId == originalId[0] && actualPlaying == originalWasPlaying[0] &&
+                        actualRepeat == originalRepeat[0] && actualShuffle == originalShuffle[0] &&
+                        actualPosition >= originalPosition[0] - 1_000L &&
+                        actualPosition <= originalPosition[0] + (SystemClock.elapsedRealtime() - originalCapturedAtMs) + 1_000L
+                }
+                if (!restored) SystemClock.sleep(50L)
+            }
+            assertTrue(
+                "Stopping preview should restore prior state. expectedId=${originalId[0]}, " +
+                    "actualId=$actualId, expectedPlaying=${originalWasPlaying[0]}, " +
+                    "actualPlaying=$actualPlaying, expectedPosition=${originalPosition[0]}, " +
+                    "actualPosition=$actualPosition, expectedRepeat=${originalRepeat[0]}, " +
+                    "actualRepeat=$actualRepeat, expectedShuffle=${originalShuffle[0]}, " +
+                    "actualShuffle=$actualShuffle, stillPreview=$stillPreview",
+                restored,
+            )
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { MediaController.releaseFuture(playbackFuture) }
+        }
         onElement { contentDescription == "Open account settings" }.click()
         device.waitForIdle(5_000L)
-        val statisticsButton = checkNotNull(device.wait(Until.findObject(By.text("Listening statistics")), 10_000L)) {
+        checkNotNull(device.wait(Until.findObject(By.text("Listening statistics")), 10_000L)) {
             "The Account screen did not show Listening statistics"
         }
-        val statisticsBounds = statisticsButton.getVisibleBounds()
-        check(device.click(statisticsBounds.centerX(), statisticsBounds.centerY()))
+        onElement { textAsString() == "Listening statistics" }.click()
         onElement { textAsString() == "Listening time per day" }
         onElement { contentDescription?.toString()?.contains("5 sec") == true && contentDescription?.toString()?.contains("listening time") == true }
     }
@@ -208,6 +307,9 @@ class FastApiBackendIntegrationTest {
         val previousSocketFactory = HttpsURLConnection.getDefaultSSLSocketFactory()
         HttpsURLConnection.setDefaultSSLSocketFactory(ssl.socketFactory)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val activity = instrumentation.startActivitySync(
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        ) as MainActivity
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         var controller: MediaController? = null
@@ -232,7 +334,9 @@ class FastApiBackendIntegrationTest {
             }
             assertTrue("Media3 must stream the authenticated FastAPI audio URI through the production MediaSession", readyAndPlaying)
 
-            uiAutomator { device.pressHome() }
+            var backgrounded = false
+            instrumentation.runOnMainSync { backgrounded = activity.moveTaskToBack(true) }
+            assertTrue("The QA app task should move to the background", backgrounded)
             SystemClock.sleep(750)
             var stillPlayingInBackground = false
             instrumentation.runOnMainSync {

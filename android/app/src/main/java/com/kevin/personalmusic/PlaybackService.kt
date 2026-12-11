@@ -29,6 +29,16 @@ import java.util.UUID
 
 @UnstableApi
 class PlaybackService : MediaSessionService() {
+    private data class PlaylistPreviewSnapshot(
+        val items: List<MediaItem>,
+        val currentIndex: Int,
+        val positionMs: Long,
+        val repeatMode: Int,
+        val shuffleModeEnabled: Boolean,
+        val shuffleOrder: androidx.media3.exoplayer.source.ShuffleOrder,
+        val wasPlaying: Boolean,
+    )
+
     private var session: MediaSession? = null
     private var player: ExoPlayer? = null
     private var standbyPlayer: ExoPlayer? = null
@@ -71,6 +81,8 @@ class PlaybackService : MediaSessionService() {
     private var crossfadeFromMediaId = ""
     private var crossfadeInProgress = false
     private var masterVolume = PlaybackVolumePolicy.DEFAULT
+    private var playlistPreviewSnapshot: PlaylistPreviewSnapshot? = null
+    private var playlistPreviewTrackId = ""
     private val crossfadeObserver = object : Runnable {
         override fun run() {
             updateCrossfade()
@@ -80,6 +92,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        currentInstance = this
         Log.i(TAG, "service created")
         api = ServerApiProvider.create(applicationContext)
         offlineStore = OfflineStore(applicationContext)
@@ -161,6 +174,7 @@ class PlaybackService : MediaSessionService() {
                 if (player !== exoPlayer) return
                 val trackId = exoPlayer.currentMediaItem?.mediaId.orEmpty()
                 Log.e("PersonalMusicPlayback", "Playback failed for track $trackId (${error.errorCodeName})", error)
+                if (isPlaylistPreview(exoPlayer.currentMediaItem)) stopPlaylistPreviewInternal()
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -173,6 +187,11 @@ class PlaybackService : MediaSessionService() {
                 loudnessNormalizers[exoPlayer]?.resetTrack()
                 Log.i(TAG, "media transition reason=$reason index=${exoPlayer.currentMediaItemIndex} count=${exoPlayer.mediaItemCount} playing=${exoPlayer.isPlaying} local=${mediaItem?.localConfiguration?.uri?.scheme == "file"}")
                 captureListeningSegment()
+                if (isPlaylistPreview(mediaItem)) {
+                    flushOfflineListeningEvent()
+                    clearListeningTrack()
+                    return
+                }
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && listeningMs < meaningfulListeningThreshold()) {
                     listeningEventType = "skipped"
                 }
@@ -183,7 +202,8 @@ class PlaybackService : MediaSessionService() {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (player !== exoPlayer) return
                 Log.i(TAG, "playback state=${playbackStateName(playbackState)} index=${exoPlayer.currentMediaItemIndex} count=${exoPlayer.mediaItemCount} playWhenReady=${exoPlayer.playWhenReady} playing=${exoPlayer.isPlaying}")
-                if (playbackState == Player.STATE_ENDED) cancelCrossfade()
+                if (playbackState == Player.STATE_ENDED && isPlaylistPreview(exoPlayer.currentMediaItem)) stopPlaylistPreviewInternal()
+                else if (playbackState == Player.STATE_ENDED) cancelCrossfade()
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
@@ -202,6 +222,7 @@ class PlaybackService : MediaSessionService() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (player !== exoPlayer) return
+                if (isPlaylistPreview(exoPlayer.currentMediaItem)) return
                 if (isPlaying) {
                     if (listeningTrackId.isBlank()) beginListeningTrack(player?.currentMediaItem)
                     if (segmentStartedAt == 0L) segmentStartedAt = SystemClock.elapsedRealtime()
@@ -213,6 +234,69 @@ class PlaybackService : MediaSessionService() {
         }
         activePlayerListener = listener
         exoPlayer.addListener(listener)
+    }
+
+    private fun startPlaylistPreviewInternal(item: MediaItem): Boolean {
+        val active = player ?: return false
+        if (playlistPreviewSnapshot == null) {
+            playlistPreviewSnapshot = PlaylistPreviewSnapshot(
+                items = (0 until active.mediaItemCount).map(active::getMediaItemAt),
+                currentIndex = active.currentMediaItemIndex.coerceAtLeast(0),
+                positionMs = active.currentPosition.coerceAtLeast(0L),
+                repeatMode = active.repeatMode,
+                shuffleModeEnabled = active.shuffleModeEnabled,
+                shuffleOrder = active.shuffleOrder,
+                wasPlaying = active.isPlaying,
+            )
+        }
+        cancelCrossfade()
+        active.pause()
+        val extras = android.os.Bundle(item.mediaMetadata.extras ?: android.os.Bundle()).apply {
+            putBoolean(PLAYLIST_PREVIEW_EXTRA, true)
+        }
+        val preview = item.buildUpon()
+            .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build())
+            .build()
+        playlistPreviewTrackId = item.mediaId
+        active.repeatMode = Player.REPEAT_MODE_OFF
+        active.shuffleModeEnabled = false
+        active.setMediaItems(listOf(preview), 0, 0L)
+        active.prepare()
+        active.play()
+        return true
+    }
+
+    private fun stopPlaylistPreviewInternal(): Boolean {
+        val snapshot = playlistPreviewSnapshot ?: return false
+        playlistPreviewSnapshot = null
+        playlistPreviewTrackId = ""
+        val active = player ?: return false
+        cancelCrossfade()
+        active.pause()
+        active.repeatMode = snapshot.repeatMode
+        active.shuffleModeEnabled = false
+        if (snapshot.items.isEmpty()) {
+            active.clearMediaItems()
+        } else {
+            active.setMediaItems(snapshot.items, snapshot.currentIndex.coerceIn(snapshot.items.indices), snapshot.positionMs)
+            active.setShuffleOrder(snapshot.shuffleOrder)
+            active.repeatMode = snapshot.repeatMode
+            active.shuffleModeEnabled = snapshot.shuffleModeEnabled
+            active.prepare()
+            if (snapshot.wasPlaying) active.play() else active.pause()
+        }
+        if (!snapshot.wasPlaying) clearListeningTrack()
+        return true
+    }
+
+    private fun clearListeningTrack() {
+        listeningTrackId = ""
+        listeningMs = 0L
+        listeningDurationMs = 0L
+        listeningEventType = "played"
+        segmentStartedAt = 0L
+        listeningEventId = ""
+        listeningOccurredAt = ""
     }
 
     private fun updateCrossfade() {
@@ -392,6 +476,7 @@ class PlaybackService : MediaSessionService() {
         player = null
         standbyPlayer?.release()
         standbyPlayer = null
+        if (currentInstance === this) currentInstance = null
         equalizerProcessors.clear()
         loudnessNormalizers.clear()
         super.onDestroy()
@@ -435,6 +520,15 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val TAG = "PersonalMusicPlayback"
+        const val PLAYLIST_PREVIEW_EXTRA = "personal_music_playlist_preview"
+        @Volatile private var currentInstance: PlaybackService? = null
+
+        fun startPlaylistPreview(item: MediaItem): Boolean = currentInstance?.startPlaylistPreviewInternal(item) == true
+        fun stopPlaylistPreview(): Boolean = currentInstance?.stopPlaylistPreviewInternal() == true
+        fun isPlaylistPreview(item: MediaItem?): Boolean = item?.mediaMetadata?.extras?.getBoolean(PLAYLIST_PREVIEW_EXTRA) == true
+        fun isPlaylistPreviewActive(): Boolean = currentInstance?.playlistPreviewSnapshot != null
+        fun isPlaylistPreviewTrack(trackId: String): Boolean =
+            trackId.isNotBlank() && currentInstance?.playlistPreviewTrackId == trackId && isPlaylistPreviewActive()
         private const val CROSSFADE_PRELOAD_MS = 2_500
         private const val CROSSFADE_TICK_MS = 50L
 

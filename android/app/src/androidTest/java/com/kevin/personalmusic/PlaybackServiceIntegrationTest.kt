@@ -107,6 +107,97 @@ class PlaybackServiceIntegrationTest {
     }
 
     @Test
+    fun playlistPreviewRestoresQueuePositionAndModesWithoutRecordingPreview() {
+        val player = requireNotNull(controller)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val previousCrossfade = CrossfadeSettingsStore.read(context)
+        CrossfadeSettingsStore.write(context, 0)
+        val first = wavFile("preview-queue-first.wav", seconds = 8, frequency = 440)
+        val second = wavFile("preview-queue-second.wav", seconds = 8, frequency = 660)
+        val preview = wavFile("preview-sample.wav", seconds = 2, frequency = 550)
+        val previewItem = mediaItem("preview-sample", "Preview sample", preview)
+        val accountId = "playlist-preview-fixture"
+        context.getSharedPreferences("device_state", Context.MODE_PRIVATE).edit().putString("account_id", accountId).commit()
+        try {
+            instrumentation.runOnMainSync {
+                player.setMediaItems(listOf(mediaItem("preview-first", "Queue first", first), mediaItem("preview-second", "Queue second", second)))
+                player.repeatMode = Player.REPEAT_MODE_ALL
+                player.shuffleModeEnabled = true
+                player.prepare()
+                player.play()
+            }
+            await("original queue starts before preview") {
+                var ready = false
+                instrumentation.runOnMainSync { ready = player.playbackState == Player.STATE_READY && player.isPlaying }
+                ready
+            }
+
+            val originalIds = mutableListOf<String>()
+            val originalIndex = intArrayOf(-1)
+            val originalPosition = longArrayOf(0L)
+            instrumentation.runOnMainSync {
+                originalIds += (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+                originalIndex[0] = player.currentMediaItemIndex
+                originalPosition[0] = player.currentPosition
+                assertTrue("A playing MediaSession should be saved before preview", player.isPlaying)
+                assertTrue("Preview should take over the production MediaSession", PlaybackService.startPlaylistPreview(previewItem))
+            }
+            await("preview item becomes the active MediaSession item") {
+                var active = false
+                instrumentation.runOnMainSync {
+                    active = player.playbackState == Player.STATE_READY && player.isPlaying &&
+                        PlaybackService.isPlaylistPreview(player.currentMediaItem) && player.currentMediaItem?.mediaId == "preview-sample"
+                }
+                active
+            }
+            instrumentation.runOnMainSync {
+                assertEquals("Preview runs as a one-item temporary queue", 1, player.mediaItemCount)
+                assertEquals(Player.REPEAT_MODE_OFF, player.repeatMode)
+                assertTrue("Preview must not inherit queue shuffle", !player.shuffleModeEnabled)
+                assertTrue("Stop preview should restore the saved queue", PlaybackService.stopPlaylistPreview())
+            }
+            await("manual stop restores the original playing queue") {
+                var restored = false
+                instrumentation.runOnMainSync {
+                    restored = player.playbackState == Player.STATE_READY && player.isPlaying &&
+                        !PlaybackService.isPlaylistPreview(player.currentMediaItem) && player.mediaItemCount == originalIds.size
+                }
+                restored
+            }
+            instrumentation.runOnMainSync {
+                assertEquals(originalIds, (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId })
+                assertEquals(originalIndex[0], player.currentMediaItemIndex)
+                assertTrue("Restored position should match the saved position", kotlin.math.abs(player.currentPosition - originalPosition[0]) < 1_000L)
+                assertEquals(Player.REPEAT_MODE_ALL, player.repeatMode)
+                assertTrue("Original shuffle mode should be restored", player.shuffleModeEnabled)
+                assertTrue(PlaybackService.startPlaylistPreview(previewItem))
+            }
+            await("second preview starts for automatic-end recovery") {
+                var active = false
+                instrumentation.runOnMainSync {
+                    active = player.isPlaying && PlaybackService.isPlaylistPreview(player.currentMediaItem)
+                }
+                active
+            }
+            await("preview end restores and resumes the original queue", timeoutMs = 8_000L) {
+                var restored = false
+                instrumentation.runOnMainSync {
+                    restored = player.playbackState == Player.STATE_READY && player.isPlaying &&
+                        !PlaybackService.isPlaylistPreview(player.currentMediaItem) && player.mediaItemCount == originalIds.size
+                }
+                restored
+            }
+
+            val store = OfflineStore(context)
+            try {
+                assertTrue("Preview audio must not create listening events", store.pendingEvents(accountId).none { it.trackId == "preview-sample" })
+            } finally { store.close() }
+        } finally {
+            CrossfadeSettingsStore.write(context, previousCrossfade)
+        }
+    }
+
+    @Test
     fun playbackServiceRestoresSavedDeviceVolumeWhenRecreated() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {

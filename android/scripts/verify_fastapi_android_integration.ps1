@@ -40,7 +40,9 @@ try {
     [System.IO.File]::WriteAllText($privateKeyPath, $rsa.ExportPkcs8PrivateKeyPem())
 
     $sampleRate = 8000
-    $sampleCount = 40000
+    # Keep the integration stream alive while the emulator exercises background playback and playlist UI.
+    # Listening-stat assertions use separately injected values and do not depend on fixture duration.
+    $sampleCount = 960000
     $dataBytes = $sampleCount * 2
     $memory = [System.IO.MemoryStream]::new()
     $writer = [System.IO.BinaryWriter]::new($memory)
