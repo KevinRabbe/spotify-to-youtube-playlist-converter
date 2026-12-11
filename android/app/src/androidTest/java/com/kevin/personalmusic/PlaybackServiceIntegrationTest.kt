@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import android.os.ParcelFileDescriptor
+import android.view.accessibility.AccessibilityNodeInfo
 import android.app.KeyguardManager
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -14,11 +15,12 @@ import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.onElement
-import androidx.test.uiautomator.onElements
+import androidx.test.uiautomator.onElementOrNull
 import androidx.test.uiautomator.textAsString
 import androidx.test.uiautomator.uiAutomator
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
 import org.junit.Before
@@ -41,6 +43,12 @@ class PlaybackServiceIntegrationTest {
     fun connectToTheProductionMediaSessionService() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
         clearQaAppState(context)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .grantRuntimePermission(context.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+            assertEquals(android.content.pm.PackageManager.PERMISSION_GRANTED,
+                context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS))
+        }
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         controllerFuture = MediaController.Builder(context, token).buildAsync()
         controller = controllerFuture!!.get(15, TimeUnit.SECONDS)
@@ -178,8 +186,18 @@ class PlaybackServiceIntegrationTest {
             device.pressHome()
             device.openNotification()
             onElement { textAsString() == "Notification fixture" }
-            onElements { contentDescription == "Pause" || textAsString() == "Pause" }
-            onElements { contentDescription == "Next" || textAsString() == "Next" }
+            onElement { contentDescription == "Pause" || textAsString() == "Pause" }
+            val nextControl = onElementOrNull { contentDescription == "Next track" || textAsString() == "Next" }
+            assertNotNull("Next control missing from notification UI: ${accessibilitySummary(activeWindowRoot())}", nextControl)
+            nextControl!!.click()
+        }
+        await("notification Next command advances and keeps playback active") {
+            var advanced = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                advanced = player.playbackState == Player.STATE_READY && player.isPlaying &&
+                    player.currentMediaItem?.mediaId == "notification-second"
+            }
+            advanced
         }
     }
 
@@ -211,8 +229,18 @@ class PlaybackServiceIntegrationTest {
                 device.sleep()
                 device.wakeUp()
                 onElement { textAsString() == "Lock screen fixture" }
-                onElements { contentDescription == "Pause" || textAsString() == "Pause" }
-                onElements { contentDescription == "Next" || textAsString() == "Next" }
+                onElement { contentDescription == "Pause" || textAsString() == "Pause" }
+                onElement { contentDescription == "Next track" || textAsString() == "Next" }.click()
+            }
+            await("lock-screen Next command advances and keeps playback active") {
+                var advanced = false
+                instrumentation.runOnMainSync {
+                    advanced = player.playbackState == Player.STATE_READY && player.isPlaying &&
+                        player.currentMediaItem?.mediaId == "lockscreen-second"
+                }
+                advanced
+            }
+            uiAutomator {
                 device.swipe(device.displayWidth / 2, device.displayHeight * 4 / 5, device.displayWidth / 2, device.displayHeight / 5, 24)
                 device.pressHome()
             }
@@ -224,6 +252,20 @@ class PlaybackServiceIntegrationTest {
     private fun shell(command: String): String {
         val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
         return ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }
+    }
+
+    private fun accessibilitySummary(root: AccessibilityNodeInfo): String {
+        val labels = mutableListOf<String>()
+        fun visit(node: AccessibilityNodeInfo) {
+            val text = node.text?.toString().orEmpty()
+            val description = node.contentDescription?.toString().orEmpty()
+            if (text.isNotBlank() || description.isNotBlank()) {
+                labels += "${node.className}: text='$text' description='$description'"
+            }
+            for (index in 0 until node.childCount) node.getChild(index)?.let(::visit)
+        }
+        visit(root)
+        return labels.joinToString(" | ")
     }
 
     private fun mediaItem(id: String, title: String, file: File) = MediaItem.Builder()
