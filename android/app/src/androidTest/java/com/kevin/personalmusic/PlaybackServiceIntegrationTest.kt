@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Looper
 import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.view.accessibility.AccessibilityNodeInfo
@@ -11,6 +12,12 @@ import android.app.KeyguardManager
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.C
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.audio.AudioProcessor.AudioFormat
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -185,6 +192,63 @@ class PlaybackServiceIntegrationTest {
         assertEquals("A prepared local playlist should not return to BUFFERING at its natural transition", 0, bufferingAfterFirstReady.get())
     }
 
+    @UnstableApi
+    @Test
+    fun localPlaylistTransitionEmitsContiguousDecodedPcm() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val capture = CapturingPcmProcessor()
+        val player = ExoPlayer.Builder(context)
+            .setLooper(Looper.getMainLooper())
+            .setRenderersFactory(PlaybackRenderersFactory(context, arrayOf(capture)))
+            .build()
+        val first = wavFile("signal-first.wav", seconds = 2, frequency = 440)
+        val second = wavFile("signal-second.wav", seconds = 2, frequency = 660)
+        val started = AtomicBoolean(false)
+        val bufferedAfterStart = AtomicBoolean(false)
+        val ended = AtomicBoolean(false)
+        val playbackError = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        try {
+            instrumentation.runOnMainSync {
+                player.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_READY && player.isPlaying) started.set(true)
+                        if (started.get() && playbackState == Player.STATE_BUFFERING) bufferedAfterStart.set(true)
+                        if (playbackState == Player.STATE_ENDED) ended.set(true)
+                    }
+
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        playbackError.set(error.errorCodeName)
+                    }
+                })
+                player.setAudioAttributes(
+                    AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                    false,
+                )
+                player.setMediaItems(listOf(mediaItem("signal-first", "440 Hz", first), mediaItem("signal-second", "660 Hz", second)))
+                player.prepare()
+                player.play()
+            }
+            await("both generated PCM tracks to finish or fail") { ended.get() || playbackError.get() != null }
+            assertEquals("Media3 should decode both generated tracks", null, playbackError.get())
+
+            val samples = capture.samples()
+            assertEquals("The capture processor should receive 16 kHz PCM", 16_000, capture.sampleRate)
+            assertEquals("The synthetic source is mono", 1, capture.channelCount)
+            assertTrue("The processor should observe decoded audio from both tracks", samples.size >= capture.sampleRate * 3)
+            assertTrue("A prepared local transition should not re-enter buffering", !bufferedAfterStart.get())
+
+            val boundary = findToneBoundary(samples, capture.sampleRate, 440.0, 660.0)
+            assertTrue("The 660 Hz track should follow near the two-second boundary: $boundary", boundary in (capture.sampleRate * 185 / 100)..(capture.sampleRate * 215 / 100))
+            val radius = capture.sampleRate / 10
+            val windowSize = capture.sampleRate / 100
+            val quietWindows = ((boundary - radius).coerceAtLeast(0) until (boundary + radius).coerceAtMost(samples.size - windowSize) step windowSize)
+                .count { start -> rms(samples, start, windowSize) < 2_500.0 }
+            assertEquals("Decoded PCM around the natural transition should contain no silent windows", 0, quietWindows)
+        } finally {
+            instrumentation.runOnMainSync { runCatching { player.pause(); player.release() } }
+        }
+    }
+
     @Test
     fun activeMediaSessionPublishesTransportControlsInTheSystemNotificationShade() {
         val first = wavFile("notification-first.wav", seconds = 20, frequency = 440)
@@ -320,6 +384,79 @@ class PlaybackServiceIntegrationTest {
         val file = File(context.cacheDir, name)
         file.writeBytes(buffer.array())
         return file
+    }
+
+    private fun findToneBoundary(samples: ShortArray, sampleRate: Int, firstHz: Double, secondHz: Double): Int {
+        val window = sampleRate / 20
+        val step = sampleRate / 50
+        var index = sampleRate / 4
+        while (index + window < samples.size) {
+            if (tonePower(samples, index, window, sampleRate, secondHz) > tonePower(samples, index, window, sampleRate, firstHz) * 1.2) return index
+            index += step
+        }
+        return -1
+    }
+
+    private fun tonePower(samples: ShortArray, start: Int, length: Int, sampleRate: Int, frequency: Double): Double {
+        val coefficient = 2.0 * kotlin.math.cos(2.0 * Math.PI * frequency / sampleRate)
+        var previous = 0.0
+        var previousPrevious = 0.0
+        for (index in start until start + length) {
+            val current = samples[index].toDouble() + coefficient * previous - previousPrevious
+            previousPrevious = previous
+            previous = current
+        }
+        return previous * previous + previousPrevious * previousPrevious - coefficient * previous * previousPrevious
+    }
+
+    private fun rms(samples: ShortArray, start: Int, length: Int): Double {
+        var sum = 0.0
+        for (index in start until start + length) {
+            val sample = samples[index].toDouble()
+            sum += sample * sample
+        }
+        return kotlin.math.sqrt(sum / length)
+    }
+
+    private class CapturingPcmProcessor : AudioProcessor {
+        @Volatile var sampleRate = 0
+        @Volatile var channelCount = 0
+        private val chunks = mutableListOf<ShortArray>()
+        private val emptyBuffer = java.nio.ByteBuffer.allocateDirect(0).order(java.nio.ByteOrder.nativeOrder())
+        private var configuredFormat = AudioFormat.NOT_SET
+        private var outputBuffer = emptyBuffer
+        private var inputEnded = false
+
+        override fun configure(inputAudioFormat: AudioFormat): AudioFormat {
+            sampleRate = inputAudioFormat.sampleRate
+            channelCount = inputAudioFormat.channelCount
+            configuredFormat = inputAudioFormat
+            return inputAudioFormat
+        }
+
+        override fun isActive(): Boolean = configuredFormat != AudioFormat.NOT_SET
+
+        override fun queueInput(inputBuffer: java.nio.ByteBuffer) {
+            check(!outputBuffer.hasRemaining()) { "Media3 must drain captured PCM before queuing more" }
+            val copy = inputBuffer.duplicate().order(java.nio.ByteOrder.nativeOrder())
+            val samples = ShortArray(copy.remaining() / Short.SIZE_BYTES)
+            copy.asShortBuffer().get(samples)
+            synchronized(chunks) { chunks += samples }
+            val output = java.nio.ByteBuffer.allocateDirect(inputBuffer.remaining()).order(java.nio.ByteOrder.nativeOrder())
+            output.put(inputBuffer.duplicate())
+            output.flip()
+            outputBuffer = output
+            inputBuffer.position(inputBuffer.limit())
+        }
+
+        override fun queueEndOfStream() { inputEnded = true }
+        override fun getOutput(): java.nio.ByteBuffer = outputBuffer.also { outputBuffer = emptyBuffer }
+        override fun isEnded(): Boolean = inputEnded && !outputBuffer.hasRemaining()
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun flush() { outputBuffer = emptyBuffer; inputEnded = false }
+        override fun reset() { flush(); configuredFormat = AudioFormat.NOT_SET; sampleRate = 0; channelCount = 0 }
+
+        fun samples(): ShortArray = synchronized(chunks) { chunks.flatMap { it.asIterable() }.toShortArray() }
     }
 
     private fun await(description: String, timeoutMs: Long = 15_000, condition: () -> Boolean) {

@@ -64,6 +64,7 @@ class PlaybackService : MediaSessionService() {
             dataSpec.withRequestHeaders(api.mediaRequestHeadersFor(dataSpec.uri.toString()))
         }
         val exoPlayer = ExoPlayer.Builder(this)
+            .setRenderersFactory(PlaybackRenderersFactory(this))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
             .apply {

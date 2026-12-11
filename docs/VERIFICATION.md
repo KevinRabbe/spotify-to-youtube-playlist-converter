@@ -444,7 +444,7 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Check | Result | Evidence |
 | --- | --- | --- |
 | Prepared local playlist transition | Pass | Focused `:app:connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kevin.personalmusic.PlaybackServiceIntegrationTest#preparedLocalPlaylistTransitionsWithoutReturningToBuffering --console=plain` passed 1/1 on `Pixel_9_Pro_XL` Android 17. Two generated local PCM WAV items play through the production MediaSession; the natural transition reaches the second item without a post-start `STATE_BUFFERING` event. |
-| Scope of evidence | Partial | This verifies Media3 state continuity for prebuffered local PCM fixtures. The test does not capture output samples or establish acoustic continuity, and does not cover streamed transitions. Crossfade, true volume normalization, streamed gapless behavior, and physical audio remain unverified. The physical Pixel was not accessed. |
+| Scope of evidence | Partial | This verifies Media3 state continuity for prebuffered local PCM fixtures. A separate decoded-PCM capture test is recorded below. Neither test establishes acoustic continuity after Android's AudioTrack/device output, and neither covers streamed transitions. Crossfade, true volume normalization, streamed gapless behavior, and physical audio remain unverified. The physical Pixel was not accessed. |
 
 ## 2026-12-11 — Android notification and lock-screen transport controls
 
@@ -473,3 +473,12 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Android regressions | Pass | `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --console=plain` completed successfully on Android 17 `Pixel_9_Pro_XL`: 22 instrumentation cases, 0 failures, 3 intentional skips; JVM 71/71; APK assembled. The focused volume journey and service-recreation restore test also passed independently. |
 | Service-recreation restore | Pass | `PlaybackServiceIntegrationTest.playbackServiceRestoresSavedDeviceVolumeWhenRecreated` releases the current controller, stops the QA service, stores a synthetic 42% preference, reconnects to a newly created MediaSession service, and verifies its ExoPlayer volume is 0.42. |
 | Verification limits | Pending | This proves the slider updates Media3 state and persists a preference. It does not measure sound pressure or verify the equalizer/volume effect on physical speakers, wired headphones or Bluetooth. The physical Pixel remains untouched. |
+
+## 2026-12-11 — Android decoded-PCM playlist continuity
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| PCM signal capture | Pass | `PlaybackServiceIntegrationTest.localPlaylistTransitionEmitsContiguousDecodedPcm` uses `PlaybackRenderersFactory`, the same renderer factory used by `PlaybackService`, with an injected pass-through capture processor. On `Pixel_9_Pro_XL` Android 17, it plays two generated 16 kHz mono WAVs (440 Hz and 660 Hz), captures decoded PCM from both, locates the second tone near the two-second playlist boundary, and confirms no 10 ms RMS window below threshold within 100 ms of that boundary. Test result: 1/1 pass. |
+| Production player continuity | Pass | `preparedLocalPlaylistTransitionsWithoutReturningToBuffering` still runs two local PCM items through the production MediaSession and confirms the natural transition stays READY/playing without a post-start `STATE_BUFFERING` event. |
+| Full Android regression | Pass | `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --console=plain` succeeded on the existing Android 17 AVD: 23 instrumentation cases, 0 failures, 3 intentional harness/process-death skips; 71 JVM tests, 0 failures; debug APK assembled. |
+| Scope limits | Pending | PCM is observed before `AudioTrack` and the physical output path. This does not prove acoustic gaplessness, speaker/headphone output quality, streamed-transition continuity, crossfade, or volume normalization. The physical Pixel was not accessed. |
