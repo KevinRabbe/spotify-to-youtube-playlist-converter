@@ -16,6 +16,7 @@ Updated: 2026-12-11
 ## Current checkpoint — Android revalidation on storage audit
 
 - The guarded `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` run succeeded on `Pixel_9_Pro_XL` at source head `769b92b`: 36 instrumentation cases, 32 passed, 4 expected harness/process-death skips, 0 failures/errors; QA JVM 74/74; debug APK assembled. The guard required `emulator-5554` to be the only ADB device and confirmed `ro.kernel.qemu=1`; the physical Pixel was not targeted.
+- The isolated FastAPI-to-Android integration wrapper now independently refuses to run unless `emulator-5554` is the only connected device and identifies as an emulator. Its generated temp cleanup verifies that the target is a 32-character GUID directory directly beneath the system temp root. The full HTTPS Android journey passed 2/2 on the emulator. Its API case checked that the signed-in account's attributed bytes match the synthetic file size and that the Android storage-summary presentation reflects that allowance; it also verified streaming, playlist preview and offline synchronization. The native sign-in UI case checked Statistics. Separate UI Automator tests verify storage text is rendered in Account. All server/account/audio/certificate data was synthetic and temporary.
 
 ## Current checkpoint — emulator media controls
 

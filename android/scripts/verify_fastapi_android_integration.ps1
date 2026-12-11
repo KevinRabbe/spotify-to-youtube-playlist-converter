@@ -12,6 +12,13 @@ foreach ($required in @($python, $adb)) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Required tool was not found: $required" }
 }
 
+$connectedDevices = @(& $adb devices | Select-Object -Skip 1 | Where-Object { $_ -match '\S' } | ForEach-Object { ($_ -split '\s+')[0] })
+if ($connectedDevices.Count -ne 1 -or $connectedDevices[0] -ne $serial) {
+    throw "Refusing Android integration QA: expected only $serial, found $($connectedDevices -join ', ')."
+}
+$emulatorFlag = (& $adb -s $serial shell getprop ro.kernel.qemu).Trim()
+if ($emulatorFlag -ne '1') { throw "Refusing Android integration QA: $serial is not an Android emulator." }
+
 $temporaryRoot = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))
 $dataRoot = Join-Path $temporaryRoot 'data'
 $mediaRoot = Join-Path $dataRoot 'songs'
@@ -139,5 +146,13 @@ try {
     if ($serverProcess -and -not $serverProcess.HasExited) { Stop-Process -Id $serverProcess.Id -Force }
     if ($certificate) { $certificate.Dispose() }
     if ($rsa) { $rsa.Dispose() }
-    Remove-Item -LiteralPath $temporaryRoot -Recurse -Force -ErrorAction SilentlyContinue
+    $resolvedTempParent = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    $resolvedTemporaryRoot = [System.IO.Path]::GetFullPath($temporaryRoot)
+    $resolvedParent = [System.IO.Path]::GetFullPath((Split-Path -Parent $resolvedTemporaryRoot)).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    $temporaryLeaf = Split-Path -Leaf $resolvedTemporaryRoot
+    if ($resolvedParent -eq $resolvedTempParent -and $temporaryLeaf -match '^[0-9a-f]{32}$') {
+        Remove-Item -LiteralPath $resolvedTemporaryRoot -Recurse -Force -ErrorAction SilentlyContinue
+    } else {
+        Write-Warning "Skipped cleanup because the generated QA temporary path did not match the validated temp-directory pattern: $resolvedTemporaryRoot"
+    }
 }
