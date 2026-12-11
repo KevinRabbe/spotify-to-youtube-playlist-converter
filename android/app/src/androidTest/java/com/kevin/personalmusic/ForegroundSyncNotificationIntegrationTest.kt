@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 
 @RunWith(AndroidJUnit4::class)
-class PlaylistSyncSchedulerIntegrationTest {
+class ForegroundSyncNotificationIntegrationTest {
     private lateinit var context: Context
     private lateinit var workManager: WorkManager
     private var store: OfflineStore? = null

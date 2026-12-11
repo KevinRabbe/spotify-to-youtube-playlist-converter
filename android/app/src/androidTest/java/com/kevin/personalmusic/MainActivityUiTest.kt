@@ -86,14 +86,16 @@ class MainActivityUiTest {
         onElement { textAsString() == "Device storage" }
         onElement { textAsString() == "Downloaded tracks" }
         assertTrue("Offline Downloads must not list a server-only track", device.findObject(By.text("Remote only fixture track")) == null)
-        onElement { contentDescription == "Play Offline fixture track by Synthetic artist" }
-            .click()
-        onElement { textAsString() == "Playing from Downloaded music" }
 
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val controllerFuture = MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java))).buildAsync()
         val controller = controllerFuture.get(10, TimeUnit.SECONDS)
+        val airplaneModeWasOn = device.executeShellCommand("settings get global airplane_mode_on").trim() == "1"
         try {
+            if (!airplaneModeWasOn) device.executeShellCommand("cmd connectivity airplane-mode enable")
+            assertEquals("The AVD should be offline during the local playback assertion", "1", device.executeShellCommand("settings get global airplane_mode_on").trim())
+            onElement { contentDescription == "Play Offline fixture track by Synthetic artist" }.click()
+            onElement { textAsString() == "Playing from Downloaded music" }
             var playingLocalFixture = false
             val deadline = android.os.SystemClock.elapsedRealtime() + 10_000
             while (!playingLocalFixture && android.os.SystemClock.elapsedRealtime() < deadline) {
@@ -145,6 +147,7 @@ class MainActivityUiTest {
                 MediaController.releaseFuture(controllerFuture)
             }
             context.stopService(Intent(context, PlaybackService::class.java))
+            if (!airplaneModeWasOn) device.executeShellCommand("cmd connectivity airplane-mode disable")
         }
     }
 
