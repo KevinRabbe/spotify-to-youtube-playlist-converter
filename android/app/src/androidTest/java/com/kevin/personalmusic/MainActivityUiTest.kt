@@ -25,6 +25,7 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -190,6 +191,10 @@ class MainActivityUiTest {
         assertInteractiveControlsAreNamed("Home")
         onElement { textAsString() == "1 track · 0 favorites · 1 playlist" }
         onElement { textAsString() == "1 track in your collection" }
+        val quickPlayActions = device.findObjects(By.text("Play"))
+        assertTrue("Home should show the empty Favorites and populated Recently added shortcuts", quickPlayActions.size >= 2)
+        assertFalse("A collection with no tracks must not offer an active Play action", quickPlayActions[0].isEnabled)
+        assertTrue("A populated collection should keep its Play action enabled", quickPlayActions[1].isEnabled)
         assertTrue("Could not capture QA Home preview", device.takeScreenshot(File(context.cacheDir, "qa-home-preview.png")))
         onElement { contentDescription == "Library" }.click()
         onElement { textAsString() == "Library" }

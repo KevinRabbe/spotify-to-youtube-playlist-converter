@@ -2,6 +2,13 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — Android Home empty-collection actions (2026-12-11)
+
+- Review of the synthetic Android 17 Home screenshot found a misleading enabled Play action on the empty Favorites quick-access card. Empty Home shortcuts, manual/smart playlist cards and collection Play actions now use the disabled control style; browsing remains available. `MainActivityUiTest.offlineShellNavigatesHomeLibraryPlaylistsAndDownloads` asserts that the empty Favorites Play action is disabled and the populated Recently added action remains enabled.
+- Focused command: `$env:JAVA_HOME='F:\\android_studio\\jbr'; $env:ANDROID_SERIAL='emulator-5554'; .\\gradlew.bat :app:connectedQaAndroidTest '-Pandroid.testInstrumentationRunnerArguments.class=com.kevin.personalmusic.MainActivityUiTest#offlineShellNavigatesHomeLibraryPlaylistsAndDownloads' --offline --console=plain` — passed.
+- Full command: `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` — passed on the named `Pixel_9_Pro_XL` AVD: 34 instrumentation cases (30 passed, 4 expected harness/process-death skips), 74 JVM tests, no failures/errors, and debug APK assembly. Airplane-mode state is restored to off. Physical visual preference and acceptance remain pending; the Pixel was untouched.
+- After the full suite, `pwsh.exe -NoProfile -File .\\android\\scripts\\verify_fastapi_android_integration.ps1` passed both isolated FastAPI-to-Android integration journeys.
+
 ## Latest verification — Android accessible control labels (2026-12-11)
 
 - Revision before this checkpoint: `0e8dc67`. The reusable `MainActivityUiTest` journey audits visible clickable/long-clickable views and `SeekBar`s across Home, Library, playlist overview/detail, Downloads and Account; controls must expose text, a content description or an input hint. It found missing accessible names on both playback-position sliders. `MainActivity` now labels the compact dock and Now Playing seek bars `Track position`.

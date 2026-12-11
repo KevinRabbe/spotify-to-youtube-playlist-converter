@@ -506,7 +506,7 @@ class MainActivity : ComponentActivity() {
                 }
                 card.addView(AndroidUi.label(this, info.first, 14f, bold = true))
                 card.addView(AndroidUi.label(this, CountLabels.tracks(info.second), 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 6.dp) })
-                card.addView(AndroidUi.action(this, "Play", primary = true) { playHomeShortcut(id) })
+                card.addView(playCollectionAction(info.second) { playHomeShortcut(id) })
                 row.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     if (index > 0) leftMargin = 8.dp
                     bottomMargin = 7.dp
@@ -589,7 +589,7 @@ class MainActivity : ComponentActivity() {
                     setOnClickListener { openHomeCollection(playlist.name, items) }
                 })
                 card.addView(AndroidUi.label(this, CountLabels.tracks(items.size), 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
-                card.addView(AndroidUi.action(this, "Play", primary = true) { playTracks(items, null, playlist.name) })
+                card.addView(playCollectionAction(items.size) { playTracks(items, null, playlist.name) })
                 body.addView(card)
             }
             return
@@ -603,7 +603,7 @@ class MainActivity : ComponentActivity() {
                 card.addView(AndroidUi.label(this, playlist.name, 15f, bold = true))
                 card.addView(AndroidUi.label(this, CountLabels.matchingTracks(playlist.count), 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
                 val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                actions.addView(AndroidUi.action(this, "Play", primary = true) { openSmartPlaylist(playlist, play = true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                actions.addView(playCollectionAction(playlist.count) { openSmartPlaylist(playlist, play = true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 actions.addView(AndroidUi.action(this, "View tracks") { openSmartPlaylist(playlist, play = false) }.apply {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8.dp }
                 })
@@ -706,6 +706,12 @@ class MainActivity : ComponentActivity() {
         else -> section.replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 
+    private fun playCollectionAction(trackCount: Int, onPlay: () -> Unit): TextView =
+        AndroidUi.action(this, "Play", primary = trackCount > 0, onClick = onPlay).apply {
+            isEnabled = trackCount > 0
+            if (trackCount == 0) setTextColor(AndroidUi.SECONDARY_TEXT)
+        }
+
     private fun homeSectionEmptyMessage(section: String): String = when (section) {
         "recently_played" -> "Tracks will appear here after you listen to them."
         "favorites", "forgotten_favorites" -> "Favorite tracks will appear here when available."
@@ -748,7 +754,7 @@ class MainActivity : ComponentActivity() {
 
     private fun renderHomeCollection(body: LinearLayout) {
         body.addView(AndroidUi.action(this, "Back to Home") { showDestination("home") })
-        body.addView(AndroidUi.action(this, "Play all") { playTracks(homeCollectionTracks, null, homeCollectionTitle) }.apply {
+        body.addView(playCollectionAction(homeCollectionTracks.size) { playTracks(homeCollectionTracks, null, homeCollectionTitle) }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
         })
         if (homeCollectionTracks.isEmpty()) body.addView(emptyState("This collection is empty", "Return to Home and choose another collection."))
