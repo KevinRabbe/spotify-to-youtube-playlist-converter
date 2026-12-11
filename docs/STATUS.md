@@ -11,6 +11,11 @@ Updated: 2026-12-11
 ## Current checkpoint — storage-management audit
 
 - The approved M8/M9 Server Storage Management feature is already implemented, documented in the roadmap and architecture, and included in the repository branch. No source changes were needed for this review. On application source revision `b02212e0ecb0a6e389ae391f955128188d616952`, the full Python suite passed (83 passed, 1 environment-related Windows symlink skip), the browser/audio DOM suite passed (49/49), and rendered Chrome smoke passed using disposable accounts and generated tracks; admin limit persistence/account isolation passed, with 0 JavaScript exceptions and no desktop/mobile horizontal overflow. On documentation-only head `ce7aa4c`, Android 17 AVD regression passed (34 instrumentation cases, 30 passed and 4 expected harness skips; 74 JVM tests freshly rerun) and isolated FastAPI-to-Android integration passed 2/2. The debug APK is at `android/app/build/outputs/apk/debug/app-debug.apk`. The ADB device guard saw only `emulator-5554`; the physical Pixel remains untouched.
+- Rechecked on source head `769b92b`: Python 83 passed with 1 environment-related symlink-fixture skip; browser audio/UI 49/49; the rendered Chrome smoke passed twice with synthetic accounts/audio, including admin quota editing, regular-account storage isolation, 0 JavaScript exceptions and no desktop/mobile overflow. The manual-Next smoke assertion now samples playback position synchronously at the click, avoiding a false failure from later CDP polling delay. Android account quota presentation and full emulator coverage remain covered by the preceding Android 17 AVD checkpoint below; no phone was accessed.
+
+## Current checkpoint — Android revalidation on storage audit
+
+- The guarded `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` run succeeded on `Pixel_9_Pro_XL` at source head `769b92b`: 36 instrumentation cases, 32 passed, 4 expected harness/process-death skips, 0 failures/errors; QA JVM 74/74; debug APK assembled. The guard required `emulator-5554` to be the only ADB device and confirmed `ro.kernel.qemu=1`; the physical Pixel was not targeted.
 
 ## Current checkpoint — emulator media controls
 
