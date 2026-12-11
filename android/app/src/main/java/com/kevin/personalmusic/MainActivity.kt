@@ -2248,6 +2248,17 @@ class MainActivity : ComponentActivity() {
                 }
             })
         })
+        body.addView(CheckBox(this).apply {
+            text = "Normalize track loudness"
+            contentDescription = "Normalize track loudness"
+            setTextColor(AndroidUi.PRIMARY_TEXT)
+            isChecked = LoudnessNormalizationSettingsStore.read(this@MainActivity)
+            setOnCheckedChangeListener { _, checked ->
+                LoudnessNormalizationSettingsStore.write(this@MainActivity, checked)
+                status.text = if (checked) "Track loudness normalization enabled for this device." else "Track loudness normalization disabled."
+            }
+        })
+        body.addView(AndroidUi.label(this, "Balances quieter and louder tracks from decoded audio with a bounded gain. Disable it for untouched source levels.", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 0, 0, 10.dp) })
         body.addView(AndroidUi.label(this, "Equalizer", 18f, bold = true))
         body.addView(AndroidUi.label(this, "Five app controls are mapped to the bands exposed by Android’s active audio output. Some devices or output paths may ignore system audio effects.", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 5.dp, 0, 10.dp) })
         val saved = AudioSettingsStore.read(this)

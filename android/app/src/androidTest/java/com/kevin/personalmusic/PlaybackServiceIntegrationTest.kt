@@ -312,6 +312,59 @@ class PlaybackServiceIntegrationTest {
         }
     }
 
+    @UnstableApi
+    @Test
+    fun enabledLoudnessNormalizationBalancesQuietAndLoudDecodedTracks() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val capture = CapturingPcmProcessor()
+        val normalizer = LoudnessNormalizationAudioProcessor(enabled = true)
+        val player = ExoPlayer.Builder(context)
+            .setLooper(Looper.getMainLooper())
+            .setRenderersFactory(PlaybackRenderersFactory(context, arrayOf(normalizer, capture)))
+            .build()
+        val quiet = wavFile("normalize-quiet.wav", seconds = 2, frequency = 440, amplitude = 0.04)
+        val loud = wavFile("normalize-loud.wav", seconds = 2, frequency = 660, amplitude = 0.2)
+        val ended = AtomicBoolean(false)
+        val playbackError = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        try {
+            instrumentation.runOnMainSync {
+                player.addListener(object : Player.Listener {
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        normalizer.resetTrack()
+                    }
+
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_ENDED) ended.set(true)
+                    }
+
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        playbackError.set(error.errorCodeName)
+                    }
+                })
+                player.setAudioAttributes(
+                    AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                    false,
+                )
+                player.setMediaItems(listOf(mediaItem("normalize-quiet", "Quiet", quiet), mediaItem("normalize-loud", "Loud", loud)))
+                player.prepare()
+                player.play()
+            }
+            await("normalized synthetic tracks to finish or fail") { ended.get() || playbackError.get() != null }
+            assertEquals("Media3 should decode both normalization fixtures", null, playbackError.get())
+
+            val samples = capture.samples()
+            val boundary = findToneBoundary(samples, capture.sampleRate, 440.0, 660.0)
+            assertTrue("The loud track should follow near the two-second boundary: $boundary", boundary in (capture.sampleRate * 185 / 100)..(capture.sampleRate * 215 / 100))
+            val windowSize = capture.sampleRate * 4 / 10
+            val quietRms = rms(samples, capture.sampleRate * 8 / 10, windowSize)
+            val loudRms = rms(samples, boundary + capture.sampleRate * 8 / 10, windowSize)
+            val ratio = quietRms / loudRms
+            assertTrue("Normalization should bring quiet/loud decoded RMS closer (quiet=$quietRms loud=$loudRms ratio=$ratio)", ratio in 0.70..1.30)
+        } finally {
+            instrumentation.runOnMainSync { runCatching { player.pause(); player.release() } }
+        }
+    }
+
     @Test
     fun activeMediaSessionPublishesTransportControlsInTheSystemNotificationShade() {
         val first = wavFile("notification-first.wav", seconds = 20, frequency = 440)
@@ -422,7 +475,7 @@ class PlaybackServiceIntegrationTest {
         .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setArtist("Instrumentation Fixture").build())
         .build()
 
-    private fun wavFile(name: String, seconds: Int, frequency: Int): File {
+    private fun wavFile(name: String, seconds: Int, frequency: Int, amplitude: Double = 0.2): File {
         val sampleRate = 16_000
         val sampleCount = sampleRate * seconds
         val dataBytes = sampleCount * 2
@@ -442,7 +495,7 @@ class PlaybackServiceIntegrationTest {
         buffer.putInt(dataBytes)
         repeat(sampleCount) { index ->
             val phase = 2.0 * Math.PI * frequency * index / sampleRate
-            buffer.putShort((Math.sin(phase) * Short.MAX_VALUE * 0.2).toInt().toShort())
+            buffer.putShort((Math.sin(phase) * Short.MAX_VALUE * amplitude).toInt().toShort())
         }
         val file = File(context.cacheDir, name)
         file.writeBytes(buffer.array())

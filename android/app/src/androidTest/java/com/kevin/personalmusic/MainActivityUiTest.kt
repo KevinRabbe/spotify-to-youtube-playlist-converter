@@ -53,6 +53,7 @@ class MainActivityUiTest {
         device.pressHome()
         watchFor(PermissionDialog) { clickAllow() }
         val previousCrossfadeDuration = CrossfadeSettingsStore.read(context)
+        val previousNormalization = LoudnessNormalizationSettingsStore.read(context)
 
         val account = "offline-ui-fixture"
         val audio = syntheticWav()
@@ -116,11 +117,14 @@ class MainActivityUiTest {
             val selectedCrossfade = CrossfadeSettingsStore.read(context)
             assertEquals("The audio settings screen should persist the selected crossfade", 2_000, selectedCrossfade)
             onElement { textAsString() == "2 sec" }
+            onElement { textAsString() == "Normalize track loudness" }.click()
+            assertTrue("The audio settings screen should persist the normalization toggle", LoudnessNormalizationSettingsStore.read(context))
             onElement { textAsString() == "Back to Now Playing" }.click()
             assertTrue("Could not capture QA Now Playing preview", device.takeScreenshot(File(context.cacheDir, "qa-now-playing-volume.png")))
         } finally {
             instrumentation.runOnMainSync {
                 CrossfadeSettingsStore.write(context, previousCrossfadeDuration)
+                LoudnessNormalizationSettingsStore.write(context, previousNormalization)
                 runCatching { controller.pause(); controller.clearMediaItems() }
                 MediaController.releaseFuture(controllerFuture)
             }

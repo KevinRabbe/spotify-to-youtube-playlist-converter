@@ -35,6 +35,7 @@ class PlaybackService : MediaSessionService() {
     private var standbyPlayer: ExoPlayer? = null
     private var activePlayerListener: Player.Listener? = null
     private var playerFactory: ((Boolean) -> ExoPlayer)? = null
+    private val loudnessNormalizers = java.util.IdentityHashMap<ExoPlayer, LoudnessNormalizationAudioProcessor>()
     private lateinit var offlineStore: OfflineStore
     private lateinit var api: ServerApi
     private var listeningTrackId = ""
@@ -60,6 +61,10 @@ class PlaybackService : MediaSessionService() {
             CrossfadeSettingsStore.DURATION_KEY -> {
                 crossfadeDurationMs = CrossfadeSettingsStore.read(this)
                 if (crossfadeDurationMs == 0) cancelCrossfade()
+            }
+            LoudnessNormalizationSettingsStore.ENABLED_KEY -> {
+                val enabled = LoudnessNormalizationSettingsStore.read(this)
+                loudnessNormalizers.values.forEach { it.enabled = enabled }
             }
         }
     }
@@ -96,10 +101,13 @@ class PlaybackService : MediaSessionService() {
         }
         val audioAttributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
         playerFactory = { handleAudioFocus ->
-            ExoPlayer.Builder(this)
-                .setRenderersFactory(PlaybackRenderersFactory(this))
+            val normalizer = LoudnessNormalizationAudioProcessor(LoudnessNormalizationSettingsStore.read(this))
+            val built = ExoPlayer.Builder(this)
+                .setRenderersFactory(PlaybackRenderersFactory(this, arrayOf(normalizer)))
                 .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
                 .build()
+            loudnessNormalizers[built] = normalizer
+            built
                 .apply {
                     volume = if (handleAudioFocus) masterVolume else 0f
                     setAudioAttributes(audioAttributes, handleAudioFocus)
@@ -176,6 +184,7 @@ class PlaybackService : MediaSessionService() {
                     return
                 }
                 if (crossfadeInProgress) cancelCrossfade()
+                loudnessNormalizers[exoPlayer]?.resetTrack()
                 Log.i(TAG, "media transition reason=$reason index=${exoPlayer.currentMediaItemIndex} count=${exoPlayer.mediaItemCount} playing=${exoPlayer.isPlaying} local=${mediaItem?.localConfiguration?.uri?.scheme == "file"}")
                 captureListeningSegment()
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && listeningMs < meaningfulListeningThreshold()) {
@@ -283,6 +292,7 @@ class PlaybackService : MediaSessionService() {
         standby.pause()
         standby.stop()
         standby.clearMediaItems()
+        loudnessNormalizers[standby]?.resetTrack()
         standby.volume = 0f
         val items = (0 until active.mediaItemCount).map(active::getMediaItemAt)
         standby.setMediaItems(items, nextIndex, C.TIME_UNSET)
@@ -387,6 +397,7 @@ class PlaybackService : MediaSessionService() {
         player = null
         standbyPlayer?.release()
         standbyPlayer = null
+        loudnessNormalizers.clear()
         super.onDestroy()
     }
 

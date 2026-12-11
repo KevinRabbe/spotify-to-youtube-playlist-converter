@@ -2,14 +2,23 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
-## Latest verification — Android crossfade checkpoint (2026-12-11)
+## Latest verification — M7 audio and Android integrations (2026-12-11)
+
+- Device: existing `Pixel_9_Pro_XL` AVD, Android 17 / API 37, serial `emulator-5554`; the physical Pixel was not accessed or updated.
+- Android QA APK build succeeds at `android/app/build/outputs/apk/qa/app-qa.apk` (ignored artifact). `:app:testQaUnitTest` reports 73 tests, 0 failures, 0 errors and 0 skips.
+- Full `:app:connectedQaAndroidTest --offline --rerun-tasks` reports 25 instrumentation cases, 0 failures/errors and 3 conditional skips (FastAPI wrapper-only test and two process-death wrapper stages). The dedicated `pwsh` harnesses each passed: `verify_fastapi_android_integration.ps1` verifies disposable-account login/device registration, authenticated library access and streamed PCM over test HTTPS, playlist offline sync, idempotent event upload, revocation and logout; `verify_process_crash_recovery.ps1` verifies offline SQLite/blob recovery after stopping the QA app process; `verify_transfer_process_death.ps1` verifies authenticated HTTPS range resume, exact bytes/hash and promotion after stopping the QA app process.
+- `PlaybackServiceIntegrationTest.enabledLoudnessNormalizationBalancesQuietAndLoudDecodedTracks` decoded synthetic 0.04- and 0.20-amplitude WAV tracks through the production renderer factory and confirmed the steady-state RMS ratio is within 0.70–1.30. The UI Automator test verifies the normalization control persists. The policy JVM test checks safe gain bounds. Captured PCM is before Android's output device and does not establish audible or subjective quality.
+- The same full AVD suite exercises MediaSession playback transitions, notification controls and swipe-keyguard controls. Crossfade overlap, shuffle/repeat preservation and pre-output PCM continuity remain as recorded below. Device output, VPN/Tailscale routing, physical lock-screen behavior and final visual/product acceptance remain pending.
+- Cross-platform regression: Python 79 passed, 1 environment-related Windows symlink skip; browser DOM 41/41; Chrome smoke passed with 12 generated tracks, streamed/natural transitions, storage limit/role isolation, zero JS exceptions and no desktop/mobile overflow. `git diff --check` passes.
+
+## Prior verification — Android crossfade checkpoint (2026-12-11)
 
 - Device: existing `Pixel_9_Pro_XL` AVD, Android 17 / API 37, serial `emulator-5554`; no physical device was connected or targeted.
 - From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:assembleQa :app:assembleQaAndroidTest :app:testQaUnitTest --offline --rerun-tasks` — QA app and instrumentation APKs compiled; 72 JVM tests passed.
 - From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:connectedQaAndroidTest --offline --rerun-tasks` — 24 instrumentation cases, 0 failures, 0 errors and 3 conditional skips. The skips are the FastAPI wrapper-only test and two authenticated process-death wrapper phases; dedicated harnesses run those checks separately.
 - `PlaybackServiceIntegrationTest.configuredCrossfadeOverlapsTracksAndTransfersTheMediaSessionAtFullVolume` played generated 8-second 440 Hz, 660 Hz and 550 Hz WAVs through the production MediaSession service with shuffle and repeat-all enabled. The latest service log records a 1,948 ms crossfade and completion at 1,796 ms into the selected next item. Assertions verified reduced outgoing player volume during the fade, continued READY/playing state, correct shuffled next item, preserved shuffle/repeat modes and restoration of saved master volume after handoff. The offline-shell UI Automator test also sets the Crossfade duration through the accessible progress action, checks the visible label and persisted 2-second value, then restores the prior setting. These tests measure app and Media3 player state/volume, not acoustic output.
 - The same run passed notification shade and swipe-lock-screen media controls, the existing Android UI journey, storage summary and offline transfer cases. Three skips remain as described above; the dedicated FastAPI and process-death wrappers remain the verification route for those cases.
-- `android/app/build/outputs/apk/qa/app-qa.apk` and the instrumentation APK are generated ignored artifacts. Physical audio quality, equalizer output and track-to-track loudness normalization remain unverified/incomplete.
+- `android/app/build/outputs/apk/qa/app-qa.apk` and the instrumentation APK are generated ignored artifacts. Physical audio quality and equalizer output remain unverified/incomplete.
 
 ## Approved storage-management regression (2026-12-11)
 

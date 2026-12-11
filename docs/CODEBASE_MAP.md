@@ -19,7 +19,7 @@ Navigation aid based on the `ui/website-shell` implementation (2026-12-10), inco
 | Android Global Search matching | `GlobalSearchModel.kt` in the Android package | `AndroidUiTest.kt` |
 | Android Statistics presentation policy | `StatisticsPresentationModel.kt` in the Android package | `AndroidUiTest.kt`; backend stats period contract tests |
 | Android own-account storage summary | `StorageUsagePresentation.kt`, `MainActivity.kt`, `/api/storage` via `ServerApi.kt` | `StorageUsagePresentationTest.kt`, authenticated HTTPS test in `ServerApiIntegrationTest.kt` |
-| Android playback, crossfade and session equalizer | `PlaybackService.kt`, `CrossfadePolicy.kt`, `EqualizerPolicy.kt`, `AudioSettingsStore.kt` in the same package | `AndroidUiTest.kt`; Media3/session and generated-audio instrumentation; physical audio acceptance |
+| Android playback, crossfade, session equalizer and PCM normalization | `PlaybackService.kt`, `PlaybackRenderersFactory.kt`, `CrossfadePolicy.kt`, `EqualizerPolicy.kt`, `AudioSettingsStore.kt`, `LoudnessNormalization.kt` in the same package | `AndroidUiTest.kt`; Media3/session and generated-audio instrumentation; physical audio acceptance |
 | Android API, parsing and transfer requests | `ServerApi.kt`, `ResumableDownload.kt` | parser, HTTP contract and OkHttp range-resume integration tests |
 | Android credentials | `SecureStore.kt` | Keystore/device tests |
 | Android offline database and blobs | `OfflineStore.kt`, `OfflineSyncLocks.kt`, `OfflineBlobRecoveryPolicy` | `OfflineReferencePolicyTest.kt`, `OfflineRecoveryTest.kt`, transfer integration tests; `verify_process_crash_recovery.ps1` and `verify_transfer_process_death.ps1` exercise separate-process recovery on the pinned AVD |

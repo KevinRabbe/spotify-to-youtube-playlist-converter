@@ -29,6 +29,7 @@
 ## Android playback
 
 - The native client owns playback in `PlaybackService` through a Media3 `MediaSession`. Crossfade is optional and device-local. When enabled, a standby ExoPlayer prepares the next queue item, copies the active player's shuffle order and repeat mode, applies an equal-power volume envelope, and transfers the session to the incoming player after the overlap. The app persists a separate master volume; the service applies that master level to either player and the fade envelope. This is Android-only behavior and remains subject to real-output acceptance.
+- Optional Android loudness normalization is a Media3 decoded-PCM `AudioProcessor`, attached to each playback player including the crossfade standby player. It targets a smoothed per-track RMS level, bounds gain from 0.25x to 4x, clamps output at full scale, and defaults off. The per-device preference is stored in app-private audio settings. Generated WAV integration tests verify relative decoded PCM levels before Android's output path; audible results remain subject to device acceptance.
 
 ## Authentication and devices
 

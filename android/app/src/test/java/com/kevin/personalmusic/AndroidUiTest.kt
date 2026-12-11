@@ -1,6 +1,7 @@
 package com.kevin.personalmusic
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AndroidUiTest {
@@ -141,6 +142,24 @@ class AndroidUiTest {
         assertEquals(1f, end.incoming)
         assertEquals(0f, CrossfadePolicy.gains(-1f).incoming)
         assertEquals(1f, CrossfadePolicy.gains(2f).incoming)
+    }
+
+    @Test
+    fun loudnessNormalizationTargetsQuietAndLoudTracksWithinSafeGainBounds() {
+        val quiet = LoudnessNormalizationPolicy()
+        var quietGain = 1f
+        repeat(30) { quietGain = quiet.gainForBlock(blockRms = 0.03, durationSeconds = 0.1, enabled = true) }
+        assertTrue("Quiet material should be raised", quietGain > 1f)
+        assertTrue("Quiet material must not exceed the configured gain ceiling", quietGain <= LoudnessNormalizationPolicy.MAX_GAIN.toFloat())
+
+        val loud = LoudnessNormalizationPolicy()
+        var loudGain = 1f
+        repeat(30) { loudGain = loud.gainForBlock(blockRms = 0.25, durationSeconds = 0.1, enabled = true) }
+        assertTrue("Loud material should be reduced", loudGain < 1f)
+        assertTrue("Loud material must not fall below the configured gain floor", loudGain >= LoudnessNormalizationPolicy.MIN_GAIN.toFloat())
+        assertEquals(1f, quiet.gainForBlock(blockRms = 0.03, durationSeconds = 0.1, enabled = false))
+        loud.reset()
+        assertEquals(1f, loud.gainForBlock(blockRms = 0.25, durationSeconds = 0.1, enabled = false))
     }
 
     private class FakeSessionEqualizer(val sessionId: Int) : SessionEqualizerEffect {
