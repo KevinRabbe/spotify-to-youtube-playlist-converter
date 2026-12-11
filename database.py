@@ -1171,6 +1171,36 @@ def accessible_media_manifest(path: str | os.PathLike[str], user_id: str) -> dic
             "AND (collections.owner_user_id=? OR collection_members.user_id=?)",
             (user_id, user_id),
         ).fetchall()
+        if not rows:
+            # Compatibility: the original single-user library can contain a
+            # populated catalog while its normalized library_items projection
+            # is empty. The legacy view intentionally exposes that catalog to
+            # the active administrator in this exact state. Supply matching
+            # manifests for the same catalog; never use this fallback for a
+            # regular account or when any normalized access rows exist.
+            account = conn.execute(
+                "SELECT role, active FROM users WHERE id=?", (user_id,)
+            ).fetchone()
+            legacy = conn.execute("SELECT state_json FROM legacy_state WHERE id=1").fetchone()
+            catalog_ids: list[str] = []
+            if account and str(account["role"]) == "admin" and int(account["active"]) == 1 and legacy:
+                try:
+                    state = json.loads(str(legacy["state_json"]))
+                    songs = ((state.get("catalog") or {}).get("songs") or {})
+                    if isinstance(songs, dict):
+                        catalog_ids = [str(source_id) for source_id in songs]
+                except (TypeError, ValueError):
+                    catalog_ids = []
+            if catalog_ids:
+                placeholders = ",".join("?" for _ in catalog_ids)
+                rows = conn.execute(
+                    "SELECT DISTINCT track_source_ids.source_id, media_files.sha256, media_files.byte_size "
+                    "FROM track_source_ids "
+                    "JOIN tracks ON tracks.id=track_source_ids.track_id "
+                    "JOIN media_files ON media_files.id=tracks.media_file_id "
+                    f"WHERE track_source_ids.source='legacy' AND track_source_ids.source_id IN ({placeholders})",
+                    catalog_ids,
+                ).fetchall()
     return {
         str(row["source_id"]): {"sha256": str(row["sha256"]), "byte_size": int(row["byte_size"])}
         for row in rows

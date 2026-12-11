@@ -107,6 +107,18 @@ class FastApiBackendIntegrationTest {
         onElement { textAsString().orEmpty().contains("Signed in · 1 track") }
         onElement { contentDescription == "Library" }.click()
         onElement { textAsString() == "AVD FastAPI fixture" }
+        checkNotNull(device.wait(Until.findObject(By.text("Download")), 5_000L)) {
+            "The isolated fixture did not expose its individual Download action"
+        }.click()
+        val savedMessage = "Saved AVD FastAPI fixture for offline playback."
+        checkNotNull(device.wait(Until.findObject(By.text(savedMessage)), 15_000L)) {
+            "The individual Download action did not finish. Visible text: " +
+                device.findObjects(By.clazz(TextView::class.java)).mapNotNull { it.text?.toString() }.joinToString(" | ")
+        }
+        onElement { contentDescription == "Downloads" }.click()
+        onElement { textAsString() == "Downloaded tracks" }
+        onElement { textAsString() == "AVD FastAPI fixture" }
+        onElement { contentDescription == "Library" }.click()
         onElement { contentDescription?.toString()?.startsWith("Play AVD FastAPI fixture by ") == true }.click()
         onElement { contentDescription == "Playlists" }.click()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {

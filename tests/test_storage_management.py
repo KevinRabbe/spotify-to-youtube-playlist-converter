@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import io
 import json
 import os
@@ -60,6 +61,43 @@ class StorageManagementTests(unittest.TestCase):
 
     def import_one(self, client, name, content):
         return client.post("/api/library/import", files={"files": (name, content, "audio/wav")})
+
+    def test_library_exposes_hash_manifest_for_accessible_legacy_tracks(self):
+        response = self.admin.get("/api/library")
+        self.assertEqual(response.status_code, 200, response.text)
+        track = response.json()["songs"]["legacy"]
+        self.assertEqual(track["content_sha256"], hashlib.sha256(b"old legacy audio").hexdigest())
+        self.assertEqual(track["byte_size"], len(b"old legacy audio"))
+
+        # A regular account with no access to the owner's collection must not receive the track or its manifest.
+        other_account = self.user.get("/api/library")
+        self.assertEqual(other_account.status_code, 200, other_account.text)
+        self.assertNotIn("legacy", other_account.json()["songs"])
+
+    def test_legacy_admin_catalog_without_library_items_still_has_download_manifest(self):
+        # Older single-user databases can retain catalog/audio rows while the
+        # normalized collection projection is empty. The admin library view
+        # already supports this state; offline downloads need matching hashes.
+        state = database.load_state(main._database_path())
+        state["user_libraries"][main.DEFAULT_USER_ID] = []
+        database.save_state(main._database_path(), state, main.SONGS_DIR, main.DEFAULT_USER_ID)
+        with database.connection(main._database_path()) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM library_items").fetchone()[0], 0)
+
+        response = self.admin.get("/api/library")
+        self.assertEqual(response.status_code, 200, response.text)
+        track = response.json()["songs"]["legacy"]
+        self.assertEqual(track["content_sha256"], hashlib.sha256(b"old legacy audio").hexdigest())
+        self.assertEqual(track["byte_size"], len(b"old legacy audio"))
+        streamed = self.admin.get("/library/song/legacy")
+        self.assertEqual(streamed.status_code, 200, streamed.text)
+        self.assertEqual(streamed.content, b"old legacy audio")
+
+        # The admin compatibility path must never grant the fallback catalog
+        # to a different account.
+        other_account = self.user.get("/api/library")
+        self.assertEqual(other_account.json()["songs"], {})
+        self.assertEqual(self.user.get("/library/song/legacy").status_code, 404)
 
     def set_limits(self, global_limit=None, account_limits=None):
         response = self.admin.put("/api/storage/limits", json={

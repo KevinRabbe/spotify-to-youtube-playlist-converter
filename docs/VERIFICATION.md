@@ -79,6 +79,17 @@
 - `node --test tests/test_ui_shell.js` — 42/42. `node tests/browser_smoke.cjs` — passed against disposable data with 12 generated WAVs, rendered playback transitions, storage and account workflows, 0 JavaScript exceptions, and no desktop/mobile horizontal overflow. `python -m py_compile main.py tests/test_metadata_import.py` and `git diff --check` passed.
 - Android code was not changed in this checkpoint; the previously recorded Android emulator/JVM results are unchanged. Physical Pixel acceptance remains pending and the device was not accessed.
 
+## 2026-12-11 — Legacy Android download manifest fallback
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Reproduction and fix | Pass | An isolated SQLite fixture with catalog/media rows and an intentionally empty `library_items` projection reproduced the screenshot's missing manifest. The active admin's `/api/library` response now includes the SHA-256 and exact byte size from its legacy catalog, matching the existing administrator-only library fallback. |
+| Security regression | Pass | The same test authenticates a regular account and confirms it sees neither the fallback song nor its manifest, and cannot stream the file. The admin's authenticated stream response is also checked against exact synthetic bytes. |
+| Targeted backend tests | Pass | `$env:MODE='local'; $env:PYTHONPATH='tests'; .venv\Scripts\python.exe -m unittest test_storage_management -v` — 9/9 passed, including the new legacy-empty-projection regression. |
+| Full Python regression | Pass | `$env:MODE='local'; .venv\Scripts\python.exe -m unittest discover -s tests -q` — 85 passed, 1 environment-related skip. |
+| Android build/instrumentation | Not run | The Gradle wrapper could not open `C:\Users\kevin\.gradle\wrapper\...\gradle-9.6.0-bin.zip.lck` due to Windows access denied. Connected instrumentation remains protected by the ADB guard because the physical Pixel is visible; no ADB command was sent to it. This change only affects the Python server. |
+| Data and acceptance | Pending | All reproduction used a disposable temporary database and synthetic audio. No live database, library files, or physical phone were modified. Restart the server with this code before retrying Download; no Android APK update is expected. |
+
 ## Latest verification — Android Home empty-collection actions (2026-12-11)
 
 - Review of the synthetic Android 17 Home screenshot found a misleading enabled Play action on the empty Favorites quick-access card. Empty Home shortcuts, manual/smart playlist cards and collection Play actions now use the disabled control style; browsing remains available. `MainActivityUiTest.offlineShellNavigatesHomeLibraryPlaylistsAndDownloads` asserts that the empty Favorites Play action is disabled and the populated Recently added action remains enabled.

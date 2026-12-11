@@ -2,6 +2,13 @@
 
 Updated: 2026-12-11
 
+## Current issue — Android downloads from legacy catalog
+
+- The Android download error was traced to an older single-user SQLite state with catalog tracks and managed media but no normalized `library_items` rows. The server already preserves an administrator-only compatibility view for this catalog, but `/api/library` did not include its SHA-256/size manifest, so Android correctly refused to start an unverified download.
+- `database.accessible_media_manifest()` now supplies manifests from that same legacy catalog only for the active administrator and only when there are no normalized access rows. Regular accounts and libraries with normalized access remain scoped as before. No live database or music files were edited.
+- Synthetic regression verifies the returned hash/size, authenticated stream bytes and regular-account isolation. The complete Python suite passed 85 tests with 1 environment-related skip. Android installation/instrumentation was not attempted; the connected-device guard sees the physical Pixel, and a Gradle-only invocation was blocked by permissions on the user Gradle cache.
+- The server must be restarted with this code before the phone's library response includes the missing manifest. Then retry Download; an Android APK update is not expected for this server-only fix. Physical-device acceptance remains under the existing pending checklist.
+
 ## Release candidate — ready for consolidated physical acceptance
 
 - The approved M4–M9 implementation has no currently identified automated code blocker. M4–M9 remain open until physical-device/product acceptance; do not mark them complete from emulator results.
