@@ -98,6 +98,8 @@ class MainActivity : ComponentActivity() {
     private var selectedLibraryGroup: LibraryEntityGroup? = null
     private val selectedTrackIds = linkedSetOf<String>()
     private val libraryRemovalInProgress = mutableSetOf<String>()
+    private var bulkDownloadRunning = false
+    private var bulkDownloadStopRequested = false
     private var selectedPlaylistId: String? = null
     private var playlistEditorId: String? = null
     private var playlistEditorPane = "available"
@@ -1023,6 +1025,18 @@ class MainActivity : ComponentActivity() {
         body.addView(filters, matchWrap())
         libraryActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         body.addView(libraryActions)
+        if (!offlineMode && libraryMode == "tracks" && selectedLibraryGroup == null && tracks.isNotEmpty()) {
+            body.addView(AndroidUi.action(this, if (bulkDownloadRunning) "Stop after current track" else "Download all tracks · ${tracks.size}") {
+                if (bulkDownloadRunning) {
+                    bulkDownloadStopRequested = true
+                    status.text = "Will stop after the current track finishes downloading."
+                } else confirmDownloadAllTracks()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = 6.dp; bottomMargin = 8.dp
+                }
+            })
+        }
         body.addView(songs, matchWrap())
         showLibraryActions()
         showFilters()
@@ -2317,6 +2331,111 @@ class MainActivity : ComponentActivity() {
                 offlineAvailabilityReady = false
                 refreshOfflineAvailability(force = true)
             } catch (error: Exception) { status.text = error.message ?: "Offline download failed." }
+        }
+    }
+
+    private fun confirmDownloadAllTracks() {
+        if (offlineMode || accountId.isBlank()) {
+            status.text = "Connect to your library before downloading music."
+            return
+        }
+        if (bulkDownloadRunning) return
+        if (offlineStore.wifiOnly() && !offlineStore.isOnWifi()) {
+            status.text = "Downloads are set to Wi-Fi only. Connect to Wi-Fi or change the setting in Downloads."
+            return
+        }
+        val count = tracks.size
+        if (count == 0) {
+            status.text = "There are no library tracks to download."
+            return
+        }
+        val estimatedBytes = tracks.filter { it.contentSha256.matches(Regex("[a-fA-F0-9]{64}")) && it.byteSize > 0 }
+            .distinctBy { it.contentSha256.lowercase(Locale.ROOT) }
+            .sumOf { it.byteSize }
+        val wifiRule = if (offlineStore.wifiOnly()) "Wi-Fi only is on." else "Mobile data is allowed."
+        AlertDialog.Builder(this)
+            .setTitle("Download all library tracks?")
+            .setMessage("This will save ${CountLabels.tracks(count)} of accessible music (up to ${AndroidUi.bytes(estimatedBytes)} of unique audio) on this device for offline playback. Existing verified audio is reused. Tracks without a verified server manifest will be skipped. $wifiRule You can stop after the current track.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Download all") { _, _ -> downloadAllTracks() }
+            .show()
+    }
+
+    private fun downloadAllTracks() {
+        if (bulkDownloadRunning || offlineMode || accountId.isBlank()) return
+        if (offlineStore.wifiOnly() && !offlineStore.isOnWifi()) {
+            status.text = "Downloads are set to Wi-Fi only. Connect to Wi-Fi or change the setting in Downloads."
+            return
+        }
+        val owner = accountId
+        val server = api.serverUrl()
+        val libraryTracks = tracks.toList()
+        bulkDownloadRunning = true
+        bulkDownloadStopRequested = false
+        if (appShellVisible && activeDestination == "library") renderDestination("library")
+        status.text = "Starting downloads for ${libraryTracks.size} library tracks…"
+        lifecycleScope.launch {
+            var saved = 0
+            var alreadySaved = 0
+            var skipped = 0
+            var networkStopped = false
+            val failures = mutableListOf<String>()
+            try {
+                libraryTracks.forEachIndexed { index, track ->
+                    if (bulkDownloadStopRequested || networkStopped || owner != accountId || server != api.serverUrl()) return@forEachIndexed
+                    if (offlineStore.wifiOnly() && !offlineStore.isOnWifi()) {
+                        skipped += libraryTracks.size - index
+                        networkStopped = true
+                        status.text = "Stopped: Wi-Fi is required for the remaining downloads."
+                        return@forEachIndexed
+                    }
+                    if (!track.contentSha256.matches(Regex("[a-fA-F0-9]{64}")) || track.byteSize <= 0) {
+                        failures += "${track.title}: no verified server audio manifest"
+                        return@forEachIndexed
+                    }
+                    val alreadyVerified = withContext(Dispatchers.IO) {
+                        offlineStore.isManuallyDownloaded(owner, track.id) &&
+                            offlineStore.localFile(owner, track.id, track.contentSha256, track.byteSize) != null
+                    }
+                    if (alreadyVerified) {
+                        alreadySaved++
+                        saved++
+                        return@forEachIndexed
+                    }
+                    status.text = "Downloading track ${index + 1} of ${libraryTracks.size} · ${track.title}…"
+                    try {
+                        withContext(Dispatchers.IO) {
+                            offlineStore.download(api, owner, track) { done, total ->
+                                runOnUiThread {
+                                    status.text = if (total > 0) {
+                                        "Downloading track ${index + 1} of ${libraryTracks.size} · ${track.title} · ${done * 100 / total}%"
+                                    } else "Downloading track ${index + 1} of ${libraryTracks.size} · ${track.title}…"
+                                }
+                            }
+                        }
+                        saved++
+                    } catch (error: Exception) {
+                        failures += "${track.title}: ${error.message ?: "download failed"}"
+                    }
+                }
+                when {
+                    owner != accountId || server != api.serverUrl() -> status.text = "Stopped because the signed-in account or server changed."
+                    bulkDownloadStopRequested -> status.text = "Stopped after the current track · saved ${CountLabels.tracks(saved)} of ${CountLabels.tracks(libraryTracks.size)}."
+                    failures.isEmpty() && skipped == 0 -> status.text = "Saved ${CountLabels.tracks(saved)} for offline playback."
+                    else -> status.text = buildString {
+                        append("Saved ${CountLabels.tracks(saved)} of ${CountLabels.tracks(libraryTracks.size)} in the library")
+                        if (alreadySaved > 0) append(" · ${CountLabels.tracks(alreadySaved)} already verified")
+                        if (skipped > 0) append(" · ${CountLabels.tracks(skipped)} deferred")
+                        if (failures.isNotEmpty()) append(" · ${CountLabels.of(failures.size, "failed track")}: ${failures.first()}")
+                    }
+                }
+            } finally {
+                bulkDownloadRunning = false
+                bulkDownloadStopRequested = false
+                offlineAvailabilityReady = false
+                refreshOfflineAvailability(force = true)
+                if (owner == accountId && appShellVisible && activeDestination == "library") renderDestination("library")
+            }
         }
     }
 

@@ -2,6 +2,14 @@
 
 Updated: 2026-12-11
 
+## Android Library Download all — implementation checkpoint
+
+- The online Library now has a full-width **Download all tracks** button for the entire account-accessible library. A confirmation shows the unique audio size estimate, the Wi-Fi-only setting, and that tracks without verified server manifests will be skipped.
+- Downloads run sequentially through the existing hash-verified OfflineStore. Existing verified files are reused, every successfully saved track gets a manual offline reference, progress appears in the app status, and a stop action ends the batch after the current track. The existing Wi-Fi-only setting is checked before starting and before each track.
+- The isolated Android UI/API test downloaded a generated HTTPS fixture through the button, confirmed the hash-verified device copy, then removed the track from the library and confirmed the local reference was pruned while the managed server audio remained. No personal music or database was used.
+- Android QA JVM suite passed 76/76; the focused Download all journey passed 1/1 on `emulator-5554`; the complete emulator instrumentation suite reported 38 tests, zero failures. Instrumentation and debug APK compilation succeeded.
+- Updated APK: `android/app/build/outputs/apk/debug/app-debug.apk`. The latest physical install could not be attempted: after automated checks, `adb devices -l` showed only `emulator-5554`; the Pixel was no longer connected to ADB. No physical command was sent in this checkpoint. Reconnect the phone in Android Studio/ADB to install and launch this APK.
+
 ## Android mobile library gestures — implementation checkpoint
 
 - Android Library track rows now support swipe right to toggle a favorite and swipe left to request removal from the signed-in user's library. A confirmation explains that the entry is also removed from playlists and this device's offline library while the managed server audio file is kept. Track actions also expose **Remove from library**.

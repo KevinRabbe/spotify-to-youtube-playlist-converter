@@ -14,6 +14,8 @@ import androidx.test.uiautomator.watcher.PermissionDialog
 import okhttp3.tls.HandshakeCertificates
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -95,22 +97,49 @@ class AndroidLibrarySwipeIntegrationTest {
         fixture = api.loadLibrary().tracks.single()
         assertEquals("The favorite toggle should be reversible", false, fixture.favorite)
 
-        val libraryRow = checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 5_000L))
-        device.swipe(libraryRow.visibleBounds.centerX(), libraryRow.visibleBounds.centerY(), 8, libraryRow.visibleBounds.centerY(), 18)
-        checkNotNull(device.wait(Until.findObject(By.textContains("Remove AVD FastAPI fixture from your library?")), 5_000L)) {
-            "Swiping left did not ask for confirmation."
-        }
-        assertTrue("Removal confirmation must state that server audio is kept", device.findObjects(By.textContains("server’s audio file is kept")).isNotEmpty())
-        val removeButton = device.findObjects(By.clazz(Button::class.java))
-            .firstOrNull { it.text?.equals("Remove from library", ignoreCase = true) == true }
-        checkNotNull(removeButton) {
-            "Could not find the positive removal button. Visible buttons: " +
-                device.findObjects(By.clazz(Button::class.java)).mapNotNull { it.text?.toString() }.joinToString(" | ")
+        checkNotNull(device.wait(Until.findObject(By.textContains("Download all tracks")), 5_000L)) {
+            "The Library did not show its Download all button."
         }.click()
-        checkNotNull(device.wait(Until.findObject(By.textContains("Removed AVD FastAPI fixture from your library")), 10_000L)) {
-            "The confirmed removal did not finish."
+        checkNotNull(device.wait(Until.findObject(By.textContains("Download all library tracks?")), 5_000L)) {
+            "Download all did not explain the bulk download before starting."
         }
-        assertTrue("The isolated server library should no longer contain the removed item", api.loadLibrary().tracks.isEmpty())
-        assertTrue("The app should finish the refreshed empty-library state", device.findObjects(By.text("Your library is empty")).isNotEmpty())
+        val confirmDownload = device.findObjects(By.clazz(Button::class.java))
+            .firstOrNull { it.text?.equals("Download all", ignoreCase = true) == true }
+        checkNotNull(confirmDownload) { "Could not find the Download all confirmation button." }.click()
+        checkNotNull(device.wait(Until.findObject(By.textContains("Saved 1 track for offline playback")), 20_000L)) {
+            "The Download all action did not finish saving the synthetic track."
+        }
+        fixture = api.loadLibrary().tracks.single()
+        val offlineStore = OfflineStore(context)
+        try {
+            assertNotNull(
+                "Download all should publish a hash-verified manual offline reference",
+                offlineStore.localFile(api.savedAccountId(), fixture.id, fixture.contentSha256, fixture.byteSize),
+            )
+
+            val libraryRow = checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 5_000L))
+            device.swipe(libraryRow.visibleBounds.centerX(), libraryRow.visibleBounds.centerY(), 8, libraryRow.visibleBounds.centerY(), 18)
+            checkNotNull(device.wait(Until.findObject(By.textContains("Remove AVD FastAPI fixture from your library?")), 5_000L)) {
+                "Swiping left did not ask for confirmation."
+            }
+            assertTrue("Removal confirmation must state that server audio is kept", device.findObjects(By.textContains("server’s audio file is kept")).isNotEmpty())
+            val removeButton = device.findObjects(By.clazz(Button::class.java))
+                .firstOrNull { it.text?.equals("Remove from library", ignoreCase = true) == true }
+            checkNotNull(removeButton) {
+                "Could not find the positive removal button. Visible buttons: " +
+                    device.findObjects(By.clazz(Button::class.java)).mapNotNull { it.text?.toString() }.joinToString(" | ")
+            }.click()
+            checkNotNull(device.wait(Until.findObject(By.textContains("Removed AVD FastAPI fixture from your library")), 10_000L)) {
+                "The confirmed removal did not finish."
+            }
+            assertTrue("The isolated server library should no longer contain the removed item", api.loadLibrary().tracks.isEmpty())
+            assertTrue("The app should finish the refreshed empty-library state", device.findObjects(By.text("Your library is empty")).isNotEmpty())
+            assertNull(
+                "Removing the library item should also release this device's offline copy",
+                offlineStore.localFile(api.savedAccountId(), fixture.id, fixture.contentSha256, fixture.byteSize),
+            )
+        } finally {
+            offlineStore.close()
+        }
     }
 }
