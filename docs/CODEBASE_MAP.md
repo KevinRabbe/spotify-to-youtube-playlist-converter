@@ -10,7 +10,7 @@ Navigation aid based on the `ui/website-shell` implementation (2026-12-10), inco
 | Persistence, migration, catalog and media | `database.py`; initialization, import, state, SHA-256 media attribution, storage quotas and serialized import reservations | `tests/test_database_migrations.py`, `tests/test_accounts_and_access.py`, `tests/test_storage_management.py` |
 | Authentication and authorization | `security.py`, `database.py`, auth middleware in `main.py` | `tests/test_accounts_and_access.py` |
 | Runtime and storage configuration | `config.py`, `.env.example`, `start_music_library.cmd` | `tests/test_arch_foundation.py` |
-| Browser player | `templates/library.html` (inline JavaScript), `static/style.css` | backend/API checks plus browser automation |
+| Browser player and optional Web Audio effects | `templates/library.html`, `static/browser-audio.js`, `static/style.css` | `tests/test_browser_audio.js`, `tests/test_ui_shell.js`, rendered `tests/browser_smoke.cjs` |
 | Legacy JSON CLI helper | `playlist_manager.py` | not the active persistence layer |
 | Android screen, queue construction and interaction | `android/app/src/main/java/com/kevin/personalmusic/MainActivity.kt` | Android UI tests |
 | Android Home shortcut, section presentation and rule customization | `MainActivity.kt`, `HomeRuleDraft.kt`, `HomeSectionSelection.kt`, `HomeShortcutSelection.kt`, `HomeSectionPresentation.kt`, `ServerApi.kt`, `/api/preferences` in `main.py` | `AndroidUiTest.kt`, `HomeShortcutSelectionTest.kt`, `HomeSectionPresentationTest.kt`; `tests/test_smart_playlists_and_tags.py` |

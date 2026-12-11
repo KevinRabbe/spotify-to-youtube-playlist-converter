@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const ui = require("../static/ui-shell.js");
+const browserAudio = require("../static/browser-audio.js");
 const html = fs.readFileSync(path.join(__dirname,"../templates/library.html"),"utf8");
 
 test("desktop and compact layout preserve a usable workspace",()=>{
@@ -41,11 +42,34 @@ test("actual inline browser script parses and IDs remain unique",()=>{
     assert.equal((html.match(/<audio id="audio"/g)||[]).length,1);
 });
 test("approved shell bindings and distinct playlist search are present",()=>{
-    for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_close_inspector","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search","library_scope","library_column_album","library_column_plays","library_column_duration","library_columns_reset","settings_density","account_storage_usage","server_storage_summary","server_storage_global_limit","server_storage_accounts","server_storage_save"]) assert.match(html,new RegExp('id="'+id+'"'));
+    for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_close_inspector","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search","library_scope","library_column_album","library_column_plays","library_column_duration","library_columns_reset","settings_density","settings_audio_eq_enabled","settings_audio_normalization","settings_audio_reset","settings_audio_band_60","settings_audio_band_250","settings_audio_band_1000","settings_audio_band_4000","settings_audio_band_16000","account_storage_usage","server_storage_summary","server_storage_global_limit","server_storage_accounts","server_storage_save"]) assert.match(html,new RegExp('id="'+id+'"'));
     assert.match(html,/Your storage allowance/);
     assert.match(html,/unique music files first contributed/);
     assert.ok(html.includes('playPlaylistRows(data,rows,rows[idx].video_id)'));
     assert.ok(!html.includes("setInspectorHidden("));
+});
+test("browser audio effects persist by account and keep optional processing off by default",async()=>{
+    const a=createHarness(html,ui);await settle();
+    assert.equal(a.get("settings_audio_eq_enabled").checked,false);
+    assert.equal(a.get("settings_audio_normalization").checked,false);
+    a.get("settings_audio_eq_enabled").checked=true;
+    a.get("settings_audio_band_60").value="7";
+    a.get("settings_audio_band_60").emit("input");
+    assert.deepEqual(JSON.parse(a.storage.get("browser_audio_settings:test-user")),{
+        equalizerEnabled:true,bands:[7,0,0,0,0],normalizationEnabled:false,
+    });
+    a.app.state.library.context.user_id="second-user";
+    a.app.loadBrowserAudioSettings();
+    assert.equal(a.get("settings_audio_eq_enabled").checked,false);
+    a.get("settings_audio_normalization").checked=true;
+    a.get("settings_audio_normalization").emit("change");
+    assert.deepEqual(JSON.parse(a.storage.get("browser_audio_settings:second-user")),{
+        equalizerEnabled:false,bands:[0,0,0,0,0],normalizationEnabled:true,
+    });
+    a.app.chooseBrowserAudioPreset("Vocal");
+    assert.deepEqual(a.app.getBrowserAudioSettings(),{equalizerEnabled:true,bands:[-2,-1,3,2,-1],normalizationEnabled:true});
+    a.app.resetBrowserAudioSettings();
+    assert.deepEqual(a.app.getBrowserAudioSettings(),{equalizerEnabled:false,bands:[0,0,0,0,0],normalizationEnabled:false});
 });
 test("library collection scope filters rows and column choices persist by account",async()=>{
     const a=createHarness(html,ui);await settle();
@@ -89,11 +113,12 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
         const id=m[0].match(/id="([^"]+)"/)?.[1];const el=get(id||"icon-"+i);el.dataset.icon=m[1];return el;
     });
     const sections=[...html.matchAll(/data-home-section="([^"]+)"/g)].map(m=>{const el=new Element();el.dataset.homeSection=m[1];return el;});
+    const audioPresetButtons=[...html.matchAll(/<button[^>]*data-audio-preset="([^"]+)"[^>]*>/g)].map(m=>{const el=new Element();el.dataset.audioPreset=m[1];return el;});
     const filter=get("song_filter"); filter.options=["all","available","favorites","never","missing"].map(value=>({value}));filter.value="all";
     const document={
         getElementById:get, createElement:()=>new Element(),
         querySelector:s=>get(s.startsWith("#")?s.slice(1):s),
-        querySelectorAll:s=>s==="[data-icon]"?iconNodes:s===".rail-nav .rail-item"?navIds.map(get):s==="[data-home-section]"?sections:[],
+        querySelectorAll:s=>s==="[data-icon]"?iconNodes:s===".rail-nav .rail-item"?navIds.map(get):s==="[data-home-section]"?sections:s==="[data-audio-preset]"?audioPresetButtons:[],
         addEventListener(){}
     };
     const storage=new Map();
@@ -172,7 +197,7 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     };
     const source=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     // Run the real boot and event wiring. Timers are stubbed to avoid background playback persistence.
-    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto","XMLHttpRequest",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,cancelMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,smartShuffleUpcoming,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox,loadStatsActivity,openStatsFocus,renderStats,restoreServerBackup};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")},FakeXHR);
+    const app=new Function("document","window","MusicShell","fetch","localStorage","navigator","setTimeout","clearTimeout","crypto","XMLHttpRequest","BrowserAudio",source+"\nreturn {state,refresh,refreshAndConnect,setView,renderSongs,renderPlaylistTracks,shellLayout,openHomePreferences,closeHomePreferences,saveHomePreferences,openHomeCollection,applyLibraryRule,clearLibraryFilters,runMusicImport,cancelMusicImport,renderPlaylistsList,selectPlaylist,openPlaylistBuilder,closePlaylistBuilder,updatePlaylistBuilderFilter,addBuilderSelection,removeBuilderTrack,moveBuilderTrack,reorderBuilderTrack,startBuilderPreview,previewController,setQueue,playCurrent,nextTrack,onEnded,setShuffle,smartShuffleUpcoming,removeQueueItem,clearUpcoming,appendQueue,stopPlayback,sendListeningCheckpoint,finishListeningEvent,listeningOutbox,loadStatsActivity,openStatsFocus,renderStats,restoreServerBackup,loadBrowserAudioSettings,saveBrowserAudioSettings,chooseBrowserAudioPreset,resetBrowserAudioSettings,getBrowserAudioSettings:()=>browserAudioSettings};")(document,window,ui,fetch,localStorage,{platform:"test"},()=>1,()=>{},{randomUUID:()=>String(++uuidCounter).padStart(32,"0")},FakeXHR,browserAudio);
     return {get,app,resize,setFailure:v=>{failed=v;},storage,window,writes:()=>writes,playlistIds:()=>playlistIds.slice(),rejectMutation:v=>{rejectedMutation=v;},listeningRequests,backupRequests,conversionRequests,smartPlaylists,xhrRequests};
 }
 async function settle(){for(let i=0;i<30;i++)await Promise.resolve();}

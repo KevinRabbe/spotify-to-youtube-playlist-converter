@@ -2,6 +2,13 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — Browser M7 EQ and normalization (2026-12-11)
+
+- `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 49/49 passed. The reusable browser audio tests cover malformed and bounded settings, five peaking filters, normalized levels, master-volume compensation, optional disable/reset, Nyquist filtering and ordinary-playback fallback when Web Audio is absent or partial.
+- `node tests/browser_smoke.cjs` passed against Chrome and a disposable FastAPI server with generated WAVs/test accounts. It saved the EQ and normalization settings under the signed-in account key, played streamed audio through the initialized browser effect graph, verified the graph-ready status and persistent playback, checked regular-account isolation, and measured no JS exceptions or horizontal overflow in Playback settings at 390 px.
+- `node --check static/browser-audio.js`, `node --check tests/browser_smoke.cjs` and `git diff --check` passed. No backend or Android source changed in this checkpoint.
+- Browser processing is verified through the Web Audio graph and synthetic playback, not subjective or physical output. Browser crossfade is still unavailable and the player uses natural transitions; M7 remains partial. The physical Pixel was not accessed.
+
 ## Latest verification — Approved storage-management checkpoint audit (2026-12-11)
 
 - Audited revision `edd10d5c04f8681f8996265630512387e9b5bc66`. Server storage management was already present across the roadmap, architecture, status, code map, API, migration, admin panel and Android Account screen; no implementation change was needed.

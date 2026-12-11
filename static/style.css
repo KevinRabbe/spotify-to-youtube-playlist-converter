@@ -768,6 +768,18 @@ input[type="search"]:focus, input[type="url"]:focus, input[type="text"]:focus {
 .settings-smart-shuffle { display: grid; gap: 0.45rem; border: 1px solid var(--panel-border); border-radius: var(--radius-sm); padding: 0.75rem; }
 .settings-smart-shuffle label { display: flex; align-items: flex-start; gap: 0.5rem; color: var(--text-secondary); }
 .settings-smart-shuffle input { margin-top: 0.2rem; }
+.settings-audio-controls { display: grid; gap: 0.7rem; border: 1px solid var(--panel-border); border-radius: var(--radius-sm); padding: 0.75rem; }
+.settings-audio-controls > label { display: flex; align-items: flex-start; gap: 0.5rem; color: var(--text-secondary); }
+.settings-audio-controls > label input { margin-top: 0.2rem; }
+.audio-band-settings { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(8rem, 2fr) 3.5rem; align-items: center; gap: 0.55rem; color: var(--text-secondary); }
+.audio-band-settings input { width: 100%; }
+.audio-band-settings output { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+    .audio-band-settings { grid-template-columns: minmax(0, 1fr) 3.5rem; }
+    .audio-band-settings label { grid-column: 1 / -1; }
+    .audio-band-settings input { grid-column: 1; }
+    .audio-band-settings output { grid-column: 2; }
+}
 .account-group { display: grid; gap: 0.45rem; padding: 0.8rem 0; border-top: 1px solid var(--panel-border); }
 .account-identity { color: var(--text-secondary); margin: 0.4rem 0 1rem; overflow-wrap: anywhere; }
 .account-list { display: grid; gap: 0.55rem; }

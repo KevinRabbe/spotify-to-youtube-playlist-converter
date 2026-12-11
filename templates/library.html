@@ -6,6 +6,7 @@
     <title>Personal Music Library</title>
     <link rel="stylesheet" href="/static/style.css">
     <link rel="stylesheet" href="/static/ui-shell.css">
+    <script src="/static/browser-audio.js"></script>
     <script src="/static/ui-shell.js"></script>
 </head>
 <body class="app app-console">
@@ -210,9 +211,22 @@
                     <div class="settings-content">
                         <section class="panel settings-panel" id="settings_panel_playback" role="tabpanel" aria-labelledby="settings_tab_playback">
                             <div class="panel-header"><div class="panel-title">Playback</div></div>
-                            <p class="stat-sub">Use the persistent player for play, pause, skip, shuffle, repeat, seek and volume. These controls apply immediately on this device.</p>
+                            <p class="stat-sub">Use the persistent player for play, pause, skip, shuffle, repeat, seek and volume. Equalizer and normalization settings apply in this browser on this device.</p>
                             <fieldset class="settings-smart-shuffle"><legend>Smart shuffle</legend><label><input id="settings_shuffle_artist" type="checkbox" checked> Avoid consecutive tracks by the same artist where possible</label><label><input id="settings_shuffle_favorites" type="checkbox"> Favor favorites</label><label><input id="settings_shuffle_discovery" type="checkbox"> Surface less-played and long-unheard tracks</label><label><input id="settings_shuffle_skips" type="checkbox"> Down-rank frequently skipped tracks</label></fieldset>
-                            <p class="stat-sub">Crossfade, equalizer and volume normalization are not available in this client yet.</p>
+                            <fieldset class="settings-audio-controls"><legend>Equalizer and volume</legend>
+                                <label><input id="settings_audio_eq_enabled" type="checkbox"> Enable five-band equalizer</label>
+                                <div class="settings-actions" aria-label="Equalizer presets"><button class="btn btn-secondary btn-sm" type="button" data-audio-preset="Flat">Flat</button><button class="btn btn-secondary btn-sm" type="button" data-audio-preset="Bass">Bass</button><button class="btn btn-secondary btn-sm" type="button" data-audio-preset="Vocal">Vocal</button><button class="btn btn-secondary btn-sm" type="button" data-audio-preset="Treble">Treble</button><button class="btn btn-secondary btn-sm" type="button" id="settings_audio_reset">Reset</button></div>
+                                <div class="audio-band-settings">
+                                    <label for="settings_audio_band_60">Bass · 60 Hz</label><input id="settings_audio_band_60" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_60_value">0 dB</output>
+                                    <label for="settings_audio_band_250">Low mid · 250 Hz</label><input id="settings_audio_band_250" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_250_value">0 dB</output>
+                                    <label for="settings_audio_band_1000">Mid · 1 kHz</label><input id="settings_audio_band_1000" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_1000_value">0 dB</output>
+                                    <label for="settings_audio_band_4000">Upper mid · 4 kHz</label><input id="settings_audio_band_4000" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_4000_value">0 dB</output>
+                                    <label for="settings_audio_band_16000">Treble · 16 kHz</label><input id="settings_audio_band_16000" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_16000_value">0 dB</output>
+                                </div>
+                                <label><input id="settings_audio_normalization" type="checkbox"> Normalize track loudness (target −18 dBFS)</label>
+                                <p id="settings_audio_status" class="stat-sub" role="status">Effects are off by default. Audio effects start after you press Play.</p>
+                            </fieldset>
+                            <p class="stat-sub">Crossfade is currently available in the Android player; this browser uses natural track transitions.</p>
                         </section>
                         <section class="panel settings-panel" id="settings_panel_appearance" role="tabpanel" aria-labelledby="settings_tab_appearance" hidden>
                             <div class="panel-header"><div class="panel-title">Appearance and layout</div></div>
@@ -634,6 +648,57 @@
             visibleSongIds: [],
             queueFlashVideoId: null,
         };
+
+        const browserAudio = BrowserAudio.createController($("#audio"), {
+            onStatus: message => setText($("#settings_audio_status"), message),
+        });
+        let browserAudioSettings = BrowserAudio.normalizeSettings(null);
+        const AUDIO_BAND_IDS = ["60", "250", "1000", "4000", "16000"];
+
+        function renderBrowserAudioSettings() {
+            $("#settings_audio_eq_enabled").checked = browserAudioSettings.equalizerEnabled;
+            $("#settings_audio_normalization").checked = browserAudioSettings.normalizationEnabled;
+            AUDIO_BAND_IDS.forEach((frequency, index) => {
+                const range = $("#settings_audio_band_" + frequency);
+                range.value = String(browserAudioSettings.bands[index]);
+                setText($("#settings_audio_band_" + frequency + "_value"), `${browserAudioSettings.bands[index]} dB`);
+            });
+            browserAudio.setSettings(browserAudioSettings);
+        }
+
+        function loadBrowserAudioSettings() {
+            try {
+                browserAudioSettings = BrowserAudio.normalizeSettings(JSON.parse(localStorage.getItem(userScopedStorageKey("browser_audio_settings")) || "null"));
+            } catch (_) { browserAudioSettings = BrowserAudio.normalizeSettings(null); }
+            renderBrowserAudioSettings();
+        }
+
+        function saveBrowserAudioSettings() {
+            browserAudioSettings = BrowserAudio.normalizeSettings({
+                equalizerEnabled: $("#settings_audio_eq_enabled").checked,
+                normalizationEnabled: $("#settings_audio_normalization").checked,
+                bands: AUDIO_BAND_IDS.map(frequency => $("#settings_audio_band_" + frequency).value),
+            });
+            renderBrowserAudioSettings();
+            try { localStorage.setItem(userScopedStorageKey("browser_audio_settings"), JSON.stringify(browserAudioSettings)); } catch (_) {}
+        }
+
+        function chooseBrowserAudioPreset(name) {
+            const preset = BrowserAudio.PRESETS[name];
+            if (!preset) return;
+            $("#settings_audio_eq_enabled").checked = true;
+            AUDIO_BAND_IDS.forEach((frequency, index) => { $("#settings_audio_band_" + frequency).value = String(preset[index]); });
+            saveBrowserAudioSettings();
+            setText($("#settings_audio_status"), `${name} equalizer preset selected.`);
+        }
+
+        function resetBrowserAudioSettings() {
+            $("#settings_audio_eq_enabled").checked = false;
+            $("#settings_audio_normalization").checked = false;
+            AUDIO_BAND_IDS.forEach(frequency => { $("#settings_audio_band_" + frequency).value = "0"; });
+            saveBrowserAudioSettings();
+            setText($("#settings_audio_status"), "Equalizer and normalization are off.");
+        }
 
         function escapeHtml(s) {
             return String(s)
@@ -1305,6 +1370,7 @@
             ]);
             if (generation !== refreshGeneration) return;
             state.library = library;
+            loadBrowserAudioSettings();
             const userId = String(library.context?.user_id || "anonymous");
             const densityKey = `sp_lite_density:${userId}`;
             try { state.libraryDensity = localStorage.getItem(densityKey) === "compact" ? "compact" : "comfortable"; } catch (_) { state.libraryDensity = "comfortable"; }
@@ -2665,7 +2731,7 @@
             audio.pause();audio.src = "/library/song/"+encodeURIComponent(videoId);
             setPlaybackState(autoplay?"Loading":"Paused");
             const generation=state.playbackGeneration;
-            if(autoplay)audio.play().catch(()=>{if(generation===state.playbackGeneration){state.playbackDesired=false;setPlaybackState("Could not start playback",true);syncPlayerIcons();}});
+            if(autoplay){browserAudio.unlock();audio.play().catch(()=>{if(generation===state.playbackGeneration){state.playbackDesired=false;setPlaybackState("Could not start playback",true);syncPlayerIcons();}});}
 
             const song = (state.library && state.library.songs && state.library.songs[videoId]) ? state.library.songs[videoId] : null;
             const title = song ? (song.title_override || song.title || videoId) : videoId;
@@ -2719,7 +2785,7 @@
                     const id=state.queue[state.queueIndex];if(!id)return;
                     state.activeListeningEvent={id:crypto.randomUUID().replaceAll("-",""),trackId:id,listenedMs:0,lastPositionSeconds:null,lastSentAt:0,occurredAt:new Date().toISOString()};
                 }
-                state.playbackDesired=true;audio.play().catch(()=>setPlaybackState("Could not start playback",true));
+                state.playbackDesired=true;browserAudio.unlock();audio.play().catch(()=>setPlaybackState("Could not start playback",true));
             }else{state.playbackDesired=false;clearTimeout(state.audioRetryTimer);audio.pause();setPlaybackState("Paused");}
         }
 
@@ -3238,6 +3304,11 @@
             state.smartShuffleOptions[key]=$("#"+id).checked;
             try{localStorage.setItem(`sp_smart_shuffle:${state.library?.context?.user_id||"anonymous"}`,JSON.stringify(state.smartShuffleOptions));}catch(_){}
         });
+        $("#settings_audio_eq_enabled").addEventListener("change", saveBrowserAudioSettings);
+        $("#settings_audio_normalization").addEventListener("change", saveBrowserAudioSettings);
+        for(const frequency of AUDIO_BAND_IDS) $("#settings_audio_band_"+frequency).addEventListener("input", saveBrowserAudioSettings);
+        document.querySelectorAll("[data-audio-preset]").forEach(button => button.addEventListener("click", () => chooseBrowserAudioPreset(button.dataset.audioPreset)));
+        $("#settings_audio_reset").addEventListener("click", resetBrowserAudioSettings);
         for (const name of ["album", "plays", "duration"]) $("#library_column_" + name).addEventListener("change", () => {
             state.libraryColumns = ["album", "plays", "duration"].filter(column => $("#library_column_" + column).checked);
             try { localStorage.setItem(`sp_lite_library_columns:${state.library?.context?.user_id || "anonymous"}`, JSON.stringify(state.libraryColumns)); } catch (_) {}
