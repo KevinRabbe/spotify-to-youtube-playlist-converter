@@ -308,6 +308,8 @@ class MainActivityUiTest {
             }
             onElement { contentDescription == "Open account settings" }.click()
             onElement { textAsString() == "Account & connection" }
+            device.setOrientationLeft()
+            onElement { textAsString() == "Account & connection" }
             val safeArea = IntArray(4)
             instrumentation.runOnMainSync {
                 val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
@@ -328,6 +330,7 @@ class MainActivityUiTest {
             assertTrue("Toolbar action should not overlap the status bar: ${safeArea.contentToString()}", safeArea[0] >= safeArea[2])
             assertTrue("Toolbar action should remain above the bottom system navigation area: ${safeArea.contentToString()}", safeArea[1] < safeArea[3])
         } finally {
+            device.setOrientationNatural()
             device.executeShellCommand("settings put system font_scale $originalScale")
         }
     }
