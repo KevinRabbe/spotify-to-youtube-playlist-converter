@@ -966,7 +966,7 @@
                 let payload={};try{payload=await response.json();}catch(_){}
                 if(!response.ok||payload.ok!==true)throw Error(payload.message||payload.detail?.message||"Import was not confirmed by the server.");
                 state.importedTrackIds=(payload.imported||[]).map(row=>row.track_id).filter(Boolean);
-                const summary=(Number(payload.imported_count)||0)+" tracks imported · "+(Number(payload.added_to_collection_count)||0)+" existing tracks added to destination · "+(Number(payload.skipped_duplicates)||0)+" duplicates already in destination · "+(Number(payload.skipped_filename_conflicts)||0)+" same-name conflicts skipped.";
+                const summary=MusicShell.countLabel(payload.imported_count,"track")+" imported · "+MusicShell.countLabel(payload.added_to_collection_count,"existing track")+" added to destination · "+MusicShell.countLabel(payload.skipped_duplicates,"duplicate")+" already in destination · "+MusicShell.countLabel(payload.skipped_filename_conflicts,"same-name conflict")+" skipped.";
                 try{await refresh();showImportStatus(summary,"done");}
                 catch(_){showImportStatus(summary+" Library refresh failed; retry the connection to see imported tracks.","done");}
             }catch(error){
@@ -1501,7 +1501,7 @@
 
             if (view === "home") {
                 setText($("#view_title"), "Home");
-                setText($("#view_status"), state.catalogReady ? `${state.songs.length} tracks in your library` : MusicShell.connectionPresentation(state.connectionPhase, false)[0]);
+                setText($("#view_status"), state.catalogReady ? `${MusicShell.countLabel(state.songs.length,"track")} in your library` : MusicShell.connectionPresentation(state.connectionPhase, false)[0]);
                 renderHome();
             } else if (view === "library") {
                 setText($("#view_title"), state.homeCollection ? homeLabel(state.homeCollection.id) : "Library");
@@ -1530,7 +1530,9 @@
                 if (!state.catalogReady) { setText($("#view_status"), MusicShell.connectionPresentation(state.connectionPhase, false)[0]); return; }
                 const total = (state.songs || []).reduce((sum, s) => sum + (Number(s.duration_seconds) || 0), 0);
                 const visible=state.visibleSongIds.length;
-                setText($("#view_status"), `${visible} of ${state.songs.length} tracks · ${fmtDuration(total)} total library`);
+                const visibleIds = new Set(state.visibleSongIds || []);
+                const visibleDuration = (state.songs || []).reduce((sum, song) => sum + (visibleIds.has(song.video_id) ? Number(song.duration_seconds) || 0 : 0), 0);
+                setText($("#view_status"), `${MusicShell.countRangeLabel(visible,state.songs.length,"track")} · ${fmtDuration(visibleDuration)}`);
                 return;
             }
             if (state.view === "playlists") {
@@ -1538,9 +1540,9 @@
                     setText($("#view_status"), extra);
                 } else if (state.currentPlaylistData) {
                     const count = (state.currentPlaylistData.tracks || []).length;
-                    setText($("#view_status"), `${count} tracks - ${state.currentPlaylistData.type}`);
+                    setText($("#view_status"), `${MusicShell.countLabel(count,"track")} · ${state.currentPlaylistData.type}`);
                 } else {
-                    setText($("#view_status"), `${(state.playlists || []).length} playlists`);
+                    setText($("#view_status"), MusicShell.countLabel((state.playlists || []).length+(state.smartPlaylists||[]).length,"playlist"));
                 }
             }
         }
@@ -1674,7 +1676,7 @@
             if (state.view === "playlists") renderPlaylistsList();
             if (state.view === "stats") {renderStats();loadStatsActivity();}
             if(state.view!=="library")updateCommandStatus();
-            if (state.view === "home") setText($("#view_status"), `${state.songs.length} tracks in your library`);
+            if (state.view === "home") setText($("#view_status"), `${MusicShell.countLabel(state.songs.length,"track")} in your library`);
             } catch (error) {
                 if (generation !== refreshGeneration) return;
                 const phase = error.status === 401 ? "auth" : error.status === 403 ? "forbidden" : error.network ? "unreachable" : "error";
@@ -1753,9 +1755,9 @@
             const trend=current?MusicShell.statBuckets(current.anchor,current.trend_unit,current.trend):[];
             if(!trend.length){chart.innerHTML='<div class="empty">Listening trend unavailable.</div>';}
             else{
-                const max=Math.max(3600000,...trend.map(row=>row.listened_ms));
-                const ceiling=Math.ceil(max/3600000)*3600000;
-                chart.innerHTML='<div class="stat-chart-scale"><span>'+MusicShell.statDuration(ceiling)+'</span><span>'+MusicShell.statDuration(ceiling/2)+'</span><span>0</span></div><div class="stat-chart-plot" style="--bucket-count:'+trend.length+'">'+trend.map((row,index)=>{
+                const max=Math.max(0,...trend.map(row=>row.listened_ms));
+                const ceiling=MusicShell.statAxisCeiling(max);
+                chart.innerHTML='<div class="stat-chart-scale"><span>'+MusicShell.statAxisDuration(ceiling)+'</span><span>'+MusicShell.statAxisDuration(ceiling/2)+'</span><span>0</span></div><div class="stat-chart-plot" style="--bucket-count:'+trend.length+'">'+trend.map((row,index)=>{
                     const label=row.bucket+": "+MusicShell.statDuration(row.listened_ms);
                     const tick=current.trend_unit==="month"?row.bucket.slice(5):index%5===0||index===trend.length-1?row.bucket.slice(5):"";
                     return '<div class="stat-chart-column"><button type="button" class="stat-chart-bar" style="--bar-height:'+Math.min(100,row.listened_ms/ceiling*100)+'%" title="'+escapeHtml(label)+'" aria-label="'+escapeHtml(label)+'" data-stat-bucket="'+escapeHtml(label)+'"></button><span class="stat-chart-tick">'+escapeHtml(tick)+'</span></div>';
@@ -1782,7 +1784,7 @@
                 section.hidden = !state.homeSections.includes(id);
                 section.style.order = String(state.homeSections.indexOf(id));
                 const count = id === "manual_playlists" ? state.playlists.length : id === "smart_playlists" ? state.smartPlaylists.length : counts[id] ?? (collections[id] || []).length;
-                setText(section.querySelector("[data-home-count]"), count + (id.endsWith("playlists") ? " collections" : " tracks"));
+                setText(section.querySelector("[data-home-count]"), MusicShell.countLabel(count,id.endsWith("playlists")?"collection":"track"));
                 const play = section.querySelector("[data-home-play-all]");
                 if (play) play.disabled = count === 0;
             }
@@ -1804,7 +1806,7 @@
             const playlistRows = (rows,smart) => rows.slice(0,8).map(pl => {
                 const type = smart ? "smart" : pl.type;
                 const attrs = ' data-home-playlist="'+escapeHtml(pl.id)+'" data-home-playlist-type="'+escapeHtml(type)+'"';
-                return '<div class="home-song-row home-collection-row"><button class="home-song-main" type="button"'+attrs+'>'+MusicShell.icon("list")+'<span><strong>'+escapeHtml(pl.name)+'</strong><small>'+escapeHtml(smart?"Smart playlist":type==="local"?"Manual playlist":"Imported playlist")+' · '+(Number(pl.count)||0)+' tracks</small></span></button><button type="button" class="icon-btn icon-btn-xs" data-home-play-playlist="'+escapeHtml(pl.id)+'" data-home-playlist-type="'+escapeHtml(type)+'" aria-label="Play '+escapeHtml(pl.name)+'">'+MusicShell.icon("play")+'</button></div>';
+                return '<div class="home-song-row home-collection-row"><button class="home-song-main" type="button"'+attrs+'>'+MusicShell.icon("list")+'<span><strong>'+escapeHtml(pl.name)+'</strong><small>'+escapeHtml(smart?"Smart playlist":type==="local"?"Manual playlist":"Imported playlist")+' · '+MusicShell.countLabel(Number(pl.count)||0,"track")+'</small></span></button><button type="button" class="icon-btn icon-btn-xs" data-home-play-playlist="'+escapeHtml(pl.id)+'" data-home-playlist-type="'+escapeHtml(type)+'" aria-label="Play '+escapeHtml(pl.name)+'">'+MusicShell.icon("play")+'</button></div>';
             }).join("") || '<div class="empty">No collections yet.</div>';
             $("#home_playlists").innerHTML = playlistRows(state.playlists,false);
             $("#home_smart").innerHTML = playlistRows(state.smartPlaylists,true);
@@ -2210,14 +2212,14 @@
             $("#btn_convert_smart_playlist").hidden = !smart;
             $("#btn_delete_playlist").hidden = !data;
             for(const id of ["playlist_play_all","playlist_shuffle"]){$("#"+id).hidden=!data;$("#"+id).disabled=!(data?.tracks||[]).some(t=>state.library?.songs?.[t.video_id]?.health_status==="ok");}
-            setText($("#playlist_detail_summary"),data?`${smart?"Smart · dynamic membership":data.type==="local"?"Manual":"Imported"} · ${data.tracks.length} tracks · ${fmtDuration(data.tracks.reduce((n,t)=>n+(Number(t.duration_seconds)||0),0))}`:"");
+            setText($("#playlist_detail_summary"),data?`${smart?"Smart · dynamic membership":data.type==="local"?"Manual":"Imported"} · ${MusicShell.countLabel(data.tracks.length,"track")} · ${fmtDuration(data.tracks.reduce((n,t)=>n+(Number(t.duration_seconds)||0),0))}`:"");
             $("#playlist_search").hidden=!data;
 
             const content = $("#playlist_content");
             const search = $("#playlist_search").value.trim().toLowerCase();
             let rows = (data && data.tracks) ? data.tracks.slice() : [];
             if (search) rows = rows.filter(t => ((t.title || "").toLowerCase().includes(search)) || ((t.artist || "").toLowerCase().includes(search)) || (t.tags || []).some(tag => String(tag).toLowerCase().includes(search)));
-            updateCommandStatus(data?`${rows.length} of ${data.tracks.length} tracks`:"Select a playlist");
+            updateCommandStatus(data?`${MusicShell.countLabel(rows.length,"track")} of ${MusicShell.countLabel(data.tracks.length,"track")}`:"Select a playlist");
 
             if (!rows.length) {
                 content.innerHTML = `<div class="empty">${!data?"Select a playlist.":search?"No matching tracks.":smart?"No tracks match these rules. Edit rules to change the collection.":"This playlist is empty. Open Build playlist to add music."}</div>`;
@@ -2770,7 +2772,7 @@
             $("#library_clear_filters").hidden=!chips.length;
             $("#library_play_all").disabled=!rows.some(row=>row.health_status==="ok");
             $("#library_select_all").disabled=!rows.length;
-            setText($("#view_status"),rows.length+" of "+state.songs.length+" tracks · "+fmtDuration(rows.reduce((sum,row)=>sum+(Number(row.duration_seconds)||0),0)));
+            setText($("#view_status"),MusicShell.countRangeLabel(rows.length,state.songs.length,"track")+" · "+fmtDuration(rows.reduce((sum,row)=>sum+(Number(row.duration_seconds)||0),0)));
             const selectedScope=(state.library.collections||[]).find(collection=>collection.id===state.libraryScopeId);
             setText($("#library_title"), state.homeCollection ? `${homeLabel(state.homeCollection.id)} (${rows.length})` : selectedScope ? `${selectedScope.name} (${rows.length})` : `Songs (${rows.length})`);
             const previousVisible=state.visibleSongIds;

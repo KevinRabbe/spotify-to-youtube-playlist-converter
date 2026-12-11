@@ -27,6 +27,29 @@ test("preferences clamp invalid panel sizes",()=>{
     assert.equal(ui.normalizePreferences({railWidth:999}).railWidth,340);
     assert.equal(ui.normalizePreferences({queueWidth:1}).queueWidth,260);
 });
+test("shared count labels use clear singular and plural forms",()=>{
+    assert.equal(ui.countLabel(0,"track"),"0 tracks");
+    assert.equal(ui.countLabel(1,"track"),"1 track");
+    assert.equal(ui.countLabel(112,"track"),"112 tracks");
+    assert.equal(ui.countLabel(1,"playlist","playlists"),"1 playlist");
+    assert.equal(ui.countLabel(2,"collection"),"2 collections");
+});
+test("count ranges avoid repeating the unit for complete and filtered libraries",()=>{
+    assert.equal(ui.countRangeLabel(112,112,"track"),"112 tracks");
+    assert.equal(ui.countRangeLabel(1,112,"track"),"1 of 112 tracks");
+    assert.equal(ui.countRangeLabel(1,1,"track"),"1 track");
+});
+test("statistics chart axes use compact durations without changing precise labels",()=>{
+    assert.equal(ui.statAxisDuration(3600000),"1h");
+    assert.equal(ui.statAxisDuration(1800000),"30m");
+    assert.equal(ui.statAxisDuration(90000),"1m");
+    assert.equal(ui.statAxisDuration(0),"0s");
+    assert.equal(ui.statDuration(3600000),"1 h 0 min");
+    assert.equal(ui.statAxisCeiling(5000),60000,"a quiet chart should still have a readable one-minute scale");
+    assert.equal(ui.statAxisCeiling(120000),120000,"a two-minute day should use a two-minute scale");
+    assert.equal(ui.statAxisCeiling(45*60000),45*60000,"moderate activity should retain its quarter-hour steps");
+    assert.equal(ui.statAxisCeiling(13*3600000),18*3600000,"long listening ranges should use six-hour steps");
+});
 test("connection states distinguish unavailability from a real empty library",()=>{
     assert.match(ui.connectionPresentation("unreachable",false)[1],/not been loaded/);
     assert.match(ui.connectionPresentation("unreachable",true)[1],/last loaded/);
@@ -338,7 +361,7 @@ test("Advanced Library filters compose with search, prune hidden selections and 
 test("confirmed import reports duplicates and exposes imported tracks without starting playback",async()=>{
     const a=createHarness(html,ui);await settle();
     await a.app.runMusicImport("/api/library/import",{},"Importing 3 files");
-    assert.match(a.get("import_result_text").textContent,/2 tracks imported · 0 existing tracks added to destination · 1 duplicates already in destination/);
+    assert.match(a.get("import_result_text").textContent,/2 tracks imported · 0 existing tracks added to destination · 1 duplicate already in destination/);
     assert.equal(a.get("import_view_tracks").hidden,false);
     a.get("import_view_tracks").emit("click");
     assert.deepEqual(a.app.state.visibleSongIds,["track-0","track-1"]);

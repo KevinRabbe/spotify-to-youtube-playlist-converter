@@ -41,6 +41,15 @@
         element.innerHTML = icon(name);
         if (label) { element.title = label; element.setAttribute("aria-label", label); }
     }
+    function countLabel(value, singular, plural) {
+        const count = Math.max(0, Math.floor(Number(value) || 0));
+        return count + " " + (count === 1 ? singular : (plural || singular + "s"));
+    }
+    function countRangeLabel(visible, total, singular) {
+        const shown = Math.max(0, Math.floor(Number(visible) || 0));
+        const all = Math.max(0, Math.floor(Number(total) || 0));
+        return shown === all ? countLabel(all, singular) : shown + " of " + countLabel(all, singular);
+    }
     const defaults = Object.freeze({ railWidth:216, queueWidth:300, railCollapsed:false, queueOpen:true });
     function clamp(value,min,max,fallback) {
         const n = Number(value);
@@ -427,6 +436,16 @@
         const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60);
         return hours?hours+" h "+minutes+" min":minutes?minutes+" min "+seconds%60+" s":seconds+" s";
     }
+    function statAxisDuration(ms){
+        const seconds=Math.max(0,Math.floor((Number(ms)||0)/1000));
+        const hours=Math.floor(seconds/3600),minutes=Math.floor(seconds%3600/60);
+        return hours?hours+"h":minutes?minutes+"m":seconds+"s";
+    }
+    function statAxisCeiling(ms){
+        const value=Math.max(60000,Number(ms)||0);
+        const step=value<=5*60000?60000:value<=30*60000?5*60000:value<=60*60000?15*60000:value<=12*3600000?3600000:6*3600000;
+        return Math.ceil(value/step)*step;
+    }
     function statBuckets(anchor,unit,values){
         const date=new Date(anchor+"T00:00:00Z");
         if(!Number.isFinite(date.getTime()))return [];
@@ -442,5 +461,5 @@
         }
         return result;
     }
-    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,intelligentShuffle,moveItem,moveUpcomingQueueItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox,statDuration,statBuckets};
+    return {icon,setIcon,countLabel,countRangeLabel,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,intelligentShuffle,moveItem,moveUpcomingQueueItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox,statDuration,statAxisDuration,statAxisCeiling,statBuckets};
 });

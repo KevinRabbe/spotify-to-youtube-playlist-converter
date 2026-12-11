@@ -84,7 +84,7 @@ body.app-console {
 .app-console .view > .panel { padding:12px; }
 .app-console .home-welcome { padding:10px 0;background:none;border:0;margin-bottom:10px; }
 .app-console .home-welcome .panel-title { font-size:18px; }
-.app-console .home-columns { grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px; }
+.app-console .home-columns { grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;align-items:start; }
 .app-console .home-track { min-height:40px;padding:6px 0;gap:8px; }
 .app-console .home-play { opacity:1; }
 .app-console .home-track strong { font-weight:550; }
@@ -248,7 +248,7 @@ body.app-console {
 .app-console .controls{gap:4px}
 .app-console .queue-item .qi-sub{white-space:normal}
 
-.app-console #view_stats{display:grid;gap:12px}
+.app-console #view_stats{display:grid;gap:12px;align-content:start;grid-auto-rows:max-content}
 .app-console #view_stats[hidden]{display:none}
 .app-console .activity-grid,.app-console .library-stat-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
 .app-console .stat-status{font-size:12px;color:var(--text-secondary);margin:5px 0}

@@ -3,7 +3,7 @@
 // Dependency-free rendered-browser smoke test. Requires the repository's Python
 // venv and an installed Chrome/Chromium binary; uses a temporary app data root.
 const assert = require("node:assert/strict");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -18,6 +18,9 @@ const chromeCandidates = [
     "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
 ];
 const chrome = chromeCandidates.find(candidate => candidate && fs.existsSync(candidate));
+const fixtureCount = Math.max(12, Number.parseInt(process.env.UX_FIXTURE_COUNT || "12", 10) || 12);
+const screenshotDir = process.env.UX_SNAPSHOT_DIR ? path.resolve(process.env.UX_SNAPSHOT_DIR) : null;
+const fixtureTitles = ["Afterglow", "Mile Marker", "Soft Focus", "Northbound", "Blue Hour", "Paper Satellites", "Halfway Home", "Quiet Weather", "Long Way Back", "Open Road", "Distant Lights", "Small Hours", "No Reply", "Wildflowers", "Static Lines", "Golden", "Last Train Home", "Slow Motion"];
 
 function freePort() {
     return new Promise((resolve, reject) => {
@@ -68,6 +71,39 @@ function wavFixture(seed) {
     return Buffer.concat([header, data]);
 }
 
+function fixtureFilename(index) {
+    if (index < 2) return `Browser Fixture ${String(index + 1).padStart(2, "0")}.wav`;
+    return `${fixtureTitles[(index - 2) % fixtureTitles.length]} ${String(index + 1).padStart(3, "0")}.wav`;
+}
+
+function seedSyntheticMetadata(databasePath, count) {
+    const seedScript = [
+        "import sqlite3, sys",
+        "import json",
+        "artists=['Northbound','Mira Sol','The Quiet Hours','Amber Coast','Lena Vale','Parallel Lines','June Static','Orion Park','Mellow Arcade']",
+        "albums=['Blue Hour','Small Mercies','City Lights','Long Way Home','Soft Focus','Open Skies','Night Drive','Paper Satellites']",
+        "connection=sqlite3.connect(sys.argv[1])",
+        "legacy=connection.execute('SELECT state_json FROM legacy_state WHERE id=1').fetchone()",
+        "state=json.loads(legacy[0])",
+        "songs=state.setdefault('catalog',{}).setdefault('songs',{})",
+        "rows=connection.execute(\"SELECT source_ids.source_id, tracks.id FROM tracks JOIN track_source_ids source_ids ON source_ids.track_id=tracks.id AND source_ids.source='legacy' ORDER BY tracks.rowid LIMIT ?\", (int(sys.argv[2]),)).fetchall()",
+        "for index,(source_id,track_id) in enumerate(rows):",
+        "    artist=artists[index%len(artists)]",
+        "    album=albums[(index//5)%len(albums)]",
+        "    duration=142+(index*37)%201",
+        "    song=songs.get(source_id)",
+        "    if isinstance(song,dict): song.update({'artist':artist,'album':album,'duration_seconds':duration})",
+        "    connection.execute('UPDATE tracks SET artist=?, album=?, duration_seconds=? WHERE id=?', (artist,album,duration,track_id))",
+        "connection.execute('UPDATE legacy_state SET state_json=? WHERE id=1', (json.dumps(state,ensure_ascii=False,separators=(',',':')),))",
+        "connection.commit()",
+        "connection.close()",
+        "print(len(rows))",
+    ].join("\n");
+    const result = spawnSync(python, ["-c", seedScript, databasePath, String(count)], { cwd: root, encoding: "utf8", env: process.env });
+    if (result.status !== 0) throw new Error(`Synthetic metadata seed failed: ${result.stderr || result.stdout}`);
+    return Number(result.stdout.trim());
+}
+
 class DevTools {
     constructor(url) {
         this.socket = new WebSocket(url);
@@ -111,6 +147,13 @@ class DevTools {
     close() { try { this.socket.close(); } catch (_) {} }
 }
 
+async function captureScreenshot(cdp, name) {
+    if (!screenshotDir) return;
+    fs.mkdirSync(screenshotDir, { recursive: true });
+    const result = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, fromSurface: true });
+    fs.writeFileSync(path.join(screenshotDir, `${name}.png`), Buffer.from(result.data, "base64"));
+}
+
 async function main() {
     if (!chrome) throw new Error("Chrome/Edge was not found. Set CHROME_PATH to its executable.");
     if (!fs.existsSync(python)) throw new Error(`Python venv not found at ${python}. Set PYTHON to the project's Python executable.`);
@@ -144,14 +187,56 @@ async function main() {
         assert.ok(cookie, "setup should create an authenticated test session");
 
         const form = new FormData();
-        for (let index = 0; index < 12; index++) {
-            form.append("files", new Blob([wavFixture(index)], { type: "audio/wav" }), `Browser Fixture ${String(index + 1).padStart(2, "0")}.wav`);
+        for (let index = 0; index < fixtureCount; index++) {
+            form.append("files", new Blob([wavFixture(index)], { type: "audio/wav" }), fixtureFilename(index));
         }
         const imported = await fetch(`${base}/api/library/import`, { method: "POST", headers: { cookie, accept: "application/json" }, body: form });
         await requireStatus(imported, 200, "synthetic audio import");
-        assert.equal(JSON.parse(await imported.text()).imported_count, 12);
-        const apiLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
-        assert.equal(Object.keys(apiLibrary.songs || {}).length, 12, "isolated server should expose the 12 imported tracks");
+        assert.equal(JSON.parse(await imported.text()).imported_count, fixtureCount);
+        if (fixtureCount > 12) {
+            const seeded = seedSyntheticMetadata(path.join(dataRoot, "music.sqlite3"), fixtureCount);
+            assert.equal(seeded, fixtureCount, "the realistic fixture should receive complete artist/album metadata");
+        }
+        let apiLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
+        assert.equal(Object.keys(apiLibrary.songs || {}).length, fixtureCount, `isolated server should expose all ${fixtureCount} imported tracks`);
+        const fixtureTrackIds = Object.keys(apiLibrary.songs);
+        if (fixtureCount > 12) {
+            const favoriteIds = fixtureTrackIds.filter((_, index) => index % 5 === 1);
+            for (const trackId of favoriteIds) {
+                const favorite = await fetch(`${base}/api/songs/${encodeURIComponent(trackId)}/favorite`, {
+                    method: "PATCH", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ favorite: true }),
+                });
+                await requireStatus(favorite, 200, "synthetic favorite setup");
+            }
+            for (const [tag, stride, offset] of [["Road trip", 6, 0], ["Mellow", 7, 2], ["Late night", 9, 4], ["Acoustic", 11, 6]]) {
+                const video_ids = fixtureTrackIds.filter((_, index) => index % stride === offset);
+                const tagged = await fetch(`${base}/api/songs/tags/bulk`, {
+                    method: "PUT", headers: { cookie, "content-type": "application/json" },
+                    body: JSON.stringify({ video_ids, mode: "add", tags: [tag] }),
+                });
+                await requireStatus(tagged, 200, `synthetic ${tag} tags setup`);
+            }
+            const historyEvents = [];
+            for (let index = 0; index < Math.min(48, fixtureTrackIds.length); index++) {
+                historyEvents.push({
+                    id: require("node:crypto").randomUUID().replaceAll("-", ""),
+                    track_id: fixtureTrackIds[(index * 7) % fixtureTrackIds.length],
+                    event_type: "played", listened_ms: 75000 + (index % 7) * 17000,
+                    occurred_at: new Date(Date.now() - index * 7 * 86400000).toISOString(),
+                });
+                if (index % 5 === 2) historyEvents.push({
+                    id: require("node:crypto").randomUUID().replaceAll("-", ""),
+                    track_id: fixtureTrackIds[(index * 7 + 3) % fixtureTrackIds.length],
+                    event_type: "skipped", listened_ms: 4000 + (index % 3) * 1000,
+                    occurred_at: new Date(Date.now() - index * 7 * 86400000 + 90000).toISOString(),
+                });
+            }
+            const seededHistory = await fetch(`${base}/api/listening-events`, {
+                method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ events: historyEvents }),
+            });
+            await requireStatus(seededHistory, 200, "synthetic listening history setup");
+            assert.equal((await seededHistory.json()).accepted.length, historyEvents.length, "all synthetic listening events should persist");
+        }
         const statsEvent = { id: require("node:crypto").randomUUID().replaceAll("-", ""), track_id: Object.keys(apiLibrary.songs)[0], event_type: "played", listened_ms: 5000, occurred_at: new Date().toISOString() };
         const eventSync = await fetch(`${base}/api/listening-events`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ events: [statsEvent] }) });
         await requireStatus(eventSync, 200, "synthetic listening-event setup");
@@ -162,6 +247,26 @@ async function main() {
         const smart = await fetch(`${base}/api/smart-playlists`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ name: "Smoke smart", rules: { logic: "and", rules: [], limit: 500 } }) });
         await requireStatus(smart, 201, "smart playlist setup");
         const smartInfo = await smart.json();
+        if (fixtureCount > 12) {
+            for (const [name, first, last] of [["Evening rotation", 0, 36], ["Long drives", 22, 72], ["Mellow favorites", 10, 64]]) {
+                const created = await fetch(`${base}/api/local-playlists`, {
+                    method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ name }),
+                });
+                await requireStatus(created, 200, `synthetic ${name} setup`);
+                const playlist = await created.json();
+                const members = fixtureTrackIds.slice(first, Math.min(last, fixtureTrackIds.length));
+                const added = await fetch(`${base}/api/local-playlists/${encodeURIComponent(playlist.id)}/tracks`, {
+                    method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ video_ids: members }),
+                });
+                await requireStatus(added, 200, `synthetic ${name} membership setup`);
+            }
+            const featuredSmart = await fetch(`${base}/api/smart-playlists`, {
+                method: "POST", headers: { cookie, "content-type": "application/json" },
+                body: JSON.stringify({ name: "Forgotten favorites", rules: { logic: "and", rules: [{ field: "favorite", operator: "eq", value: true }], limit: 50 } }),
+            });
+            await requireStatus(featuredSmart, 201, "synthetic smart playlist setup");
+            apiLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
+        }
 
         browser = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-extensions", "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check",
             "--remote-allow-origins=*", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "about:blank"], { stdio: "ignore" });
@@ -194,6 +299,15 @@ async function main() {
         assert.equal(home.title, "Home");
         assert.ok(home.addedTracks > 0, "Home should render imported synthetic tracks");
         assert.ok(home.width <= home.viewport + 1, `desktop page overflows horizontally: ${JSON.stringify(home)}`);
+        await captureScreenshot(cdp, "desktop-home");
+        await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+        await sleep(250);
+        const wideHome = await cdp.evaluate("({width:document.body.scrollWidth,viewport:innerWidth,height:innerHeight,emptySectionHeight:document.querySelector('[data-home-section=rarely_played]').getBoundingClientRect().height})");
+        assert.ok(wideHome.width<=wideHome.viewport+1,`1920px Home layout overflows: ${JSON.stringify(wideHome)}`);
+        assert.ok(wideHome.emptySectionHeight<180,`an empty Home collection should not stretch into a large blank card: ${JSON.stringify(wideHome)}`);
+        await captureScreenshot(cdp,"desktop-home-1920x1080");
+        await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
+        await sleep(250);
 
         await cdp.evaluate("document.querySelector('#home_configure').click()");
         await waitFor("Home customization dialog", async () => await cdp.evaluate("!document.querySelector('#home_preferences_modal').hidden && document.querySelectorAll('#home_section_options [data-home-enabled]').length===9"));
@@ -218,10 +332,16 @@ async function main() {
 
         await cdp.evaluate("document.querySelector('#nav_library').click()");
         await waitFor("Library navigation", async () => await cdp.evaluate("!document.querySelector('#view_library').hidden"));
-        const library = await cdp.evaluate(`(() => ({title:document.querySelector('#view_title')?.textContent.trim(), rows:document.querySelectorAll('#library_content tbody tr').length, overflow:document.body.scrollWidth-innerWidth}))()`);
+        const library = await cdp.evaluate(`(() => ({title:document.querySelector('#view_title')?.textContent.trim(), rows:document.querySelectorAll('#library_content tbody tr').length, status:document.querySelector('#view_status')?.textContent.trim(), artist:document.querySelector('#library_content tbody tr .t-sub')?.textContent.trim(), album:document.querySelector('#library_content tbody tr [data-library-column=album]')?.textContent.trim(), overflow:document.body.scrollWidth-innerWidth}))()`);
         assert.equal(library.title, "Library");
-        assert.equal(library.rows, 12, "Library table should render all imported tracks");
+        assert.equal(library.rows, fixtureCount, `Library table should render all ${fixtureCount} imported tracks`);
+        if (fixtureCount > 12) {
+            assert.match(library.status,new RegExp("^"+fixtureCount+" tracks · "),"the complete library summary should not repeat its count unit");
+            assert.match(library.artist,/Northbound|Mira Sol|The Quiet Hours|Amber Coast|Lena Vale|Parallel Lines|June Static|Orion Park|Mellow Arcade/,"realistic synthetic metadata should render a named artist");
+            assert.notEqual(library.album,"—","realistic synthetic metadata should render album names");
+        }
         assert.ok(library.overflow <= 1, `Library page overflows horizontally: ${JSON.stringify(library)}`);
+        await captureScreenshot(cdp, "desktop-library");
         await cdp.evaluate("document.querySelector('#library_play_all').click()");
         await waitFor("real streamed playback", async () => await cdp.evaluate("!document.querySelector('#audio').paused && document.querySelector('#audio').readyState>=2 && document.querySelector('#audio').currentTime>0.1"));
         const firstPlayingTitle = await cdp.evaluate("document.querySelector('#np_title').textContent.trim()");
@@ -236,16 +356,16 @@ async function main() {
         assert.equal(collectionScope.options, 3, "All music and both readable collections should be available scopes");
         assert.equal(collectionScope.destinations, 2, "both owned collections should be valid import destinations");
         await cdp.evaluate("(()=>{const select=document.querySelector('#library_scope');select.value=select.options[1].value;select.dispatchEvent(new Event('change',{bubbles:true}))})()");
-        assert.equal(await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length"), 12, "selecting the user's collection should retain its authorized tracks");
+        assert.equal(await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length"), fixtureCount, "selecting the user's collection should retain its authorized tracks");
         const linkedFixture = Buffer.from(wavFixture(0)).toString("base64");
         await cdp.evaluate(`(()=>{const select=document.querySelector('#import_destination');select.value=select.options[1].value;select.dispatchEvent(new Event('change',{bubbles:true}));const binary=atob('${linkedFixture}');const bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));const file=new File([bytes],'Linked existing track.wav',{type:'audio/wav'});const transfer=new DataTransfer();transfer.items.add(file);const input=document.querySelector('#import_music_files');Object.defineProperty(input,'files',{configurable:true,value:transfer.files});input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-        await waitFor("existing track added to destination collection", async () => await cdp.evaluate("document.querySelector('#import_result')?.dataset.phase==='done' && document.querySelector('#import_result_text')?.textContent.includes('1 existing tracks added to destination')"));
+        await waitFor("existing track added to destination collection", async () => await cdp.evaluate("document.querySelector('#import_result')?.dataset.phase==='done' && document.querySelector('#import_result_text')?.textContent.includes('1 existing track added to destination')"));
         const destinationImportSummary = await cdp.evaluate("document.querySelector('#import_result_text').textContent.trim()");
         const destinationLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
         const destinationScope = (destinationLibrary.collections || []).find(collection => collection.id === destinationCollectionId);
-        assert.equal(destinationLibrary.collections.find(collection => collection.id === "private:" + apiLibrary.context.user_id).source_ids.length, 12, "the original collection should retain all tracks");
+        assert.equal(destinationLibrary.collections.find(collection => collection.id === "private:" + apiLibrary.context.user_id).source_ids.length, fixtureCount, "the original collection should retain all tracks");
         assert.equal(destinationScope.source_ids.length, 1, "the new collection should reference the deduplicated track");
-        assert.equal(Object.keys(destinationLibrary.songs).length, 12, "adding another collection reference must not duplicate a logical track");
+        assert.equal(Object.keys(destinationLibrary.songs).length, fixtureCount, "adding another collection reference must not duplicate a logical track");
         await cdp.evaluate(`(()=>{const select=document.querySelector('#library_scope');select.value='${destinationCollectionId}';select.dispatchEvent(new Event('change',{bubbles:true}))})()`);
         assert.equal(await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length"), 1, "the destination scope should contain the existing deduplicated track");
         await cdp.evaluate("(()=>{const select=document.querySelector('#library_scope');select.value='';select.dispatchEvent(new Event('change',{bubbles:true}))})()");
@@ -254,31 +374,46 @@ async function main() {
         await cdp.evaluate("document.querySelector('#library_columns_reset').click()");
         assert.equal(await cdp.evaluate("document.querySelector('th[data-library-column=album]').hidden"), false, "reset should restore default columns");
 
-        const skipConflictFixture = Buffer.from(wavFixture(31)).toString("base64");
+        const skipConflictFixture = Buffer.from(wavFixture(31 + fixtureCount)).toString("base64");
         await cdp.evaluate(`(() => {window.confirm=message=>{window.__conflictPrompt=message;return false};const binary=atob('${skipConflictFixture}');const bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));const file=new File([bytes],'Browser Fixture 01.wav',{type:'audio/wav'});const transfer=new DataTransfer();transfer.items.add(file);const input=document.querySelector('#import_music_files');Object.defineProperty(input,'files',{configurable:true,value:transfer.files});input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-        await waitFor("skipped filename conflict import", async () => await cdp.evaluate("document.querySelector('#import_result')?.dataset.phase==='done' && document.querySelector('#import_result_text')?.textContent.includes('1 same-name conflicts skipped')"));
+        await waitFor("skipped filename conflict import", async () => await cdp.evaluate("document.querySelector('#import_result')?.dataset.phase==='done' && document.querySelector('#import_result_text')?.textContent.includes('1 same-name conflict skipped')"));
         const conflictSkip = await cdp.evaluate("({prompt:window.__conflictPrompt,summary:document.querySelector('#import_result_text').textContent.trim()})");
         assert.ok(conflictSkip.prompt.includes("Choose OK to keep"), "conflict prompt should explain both keep and skip choices");
-        assert.equal((await (await fetch(`${base}/api/library`, { headers: { cookie } })).json()).songs && Object.keys((await (await fetch(`${base}/api/library`, { headers: { cookie } })).json()).songs).length, 12, "skipping a conflict must preserve the existing library");
+        assert.equal((await (await fetch(`${base}/api/library`, { headers: { cookie } })).json()).songs && Object.keys((await (await fetch(`${base}/api/library`, { headers: { cookie } })).json()).songs).length, fixtureCount, "skipping a conflict must preserve the existing library");
 
-        const keepConflictFixture = Buffer.from(wavFixture(32)).toString("base64");
+        const keepConflictFixture = Buffer.from(wavFixture(32 + fixtureCount)).toString("base64");
         await cdp.evaluate(`(() => {window.confirm=()=>true;const binary=atob('${keepConflictFixture}');const bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));const file=new File([bytes],'Browser Fixture 01.wav',{type:'audio/wav'});const transfer=new DataTransfer();transfer.items.add(file);const input=document.querySelector('#import_music_files');Object.defineProperty(input,'files',{configurable:true,value:transfer.files});input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-        await waitFor("kept filename conflict import", async () => await cdp.evaluate("document.querySelector('#import_result')?.dataset.phase==='done' && document.querySelector('#import_result_text')?.textContent.includes('1 tracks imported')"));
+        try {
+            await waitFor("kept filename conflict import", async () => await cdp.evaluate("document.querySelector('#import_result')?.dataset.phase==='done' && document.querySelector('#import_result_text')?.textContent.includes('1 track imported')"));
+        } catch (error) {
+            const state = await cdp.evaluate("({phase:document.querySelector('#import_result')?.dataset.phase,message:document.querySelector('#import_result_text')?.textContent,files:document.querySelector('#import_music_files')?.files?.length,visibleRows:document.querySelectorAll('#library_content tbody tr').length})");
+            throw new Error(`${error.message}; kept-conflict import state: ${JSON.stringify(state)}`);
+        }
         const keptFilenameConflicts = (await (await fetch(`${base}/api/library`, { headers: { cookie } })).json()).songs;
-        assert.equal(Object.keys(keptFilenameConflicts).length, 13, "choosing keep should preserve both distinct recordings");
+        assert.equal(Object.keys(keptFilenameConflicts).length, fixtureCount + 1, "choosing keep should preserve both distinct recordings");
+        if (fixtureCount > 12) {
+            const seeded = seedSyntheticMetadata(path.join(dataRoot, "music.sqlite3"), fixtureCount + 1);
+            assert.equal(seeded, fixtureCount + 1, "the preserved same-name recording should also have realistic metadata");
+            const refreshedLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
+            assert.ok(Object.values(refreshedLibrary.songs).every(song => song.artist && song.album), "all distinct same-name recordings should remain distinguishable by metadata");
+            await cdp.send("Page.navigate", { url: base });
+            await waitFor("catalog metadata refresh after kept filename conflict", async () => await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelectorAll('#home_added .home-song-row').length>0"));
+            await cdp.evaluate("document.querySelector('#nav_library').click()");
+            await waitFor("realistic same-name tracks in Library", async () => await cdp.evaluate(`!document.querySelector('#view_library').hidden && document.querySelectorAll('#library_content tbody tr').length===${fixtureCount + 1}`));
+        }
 
         await cdp.evaluate("document.querySelector('#library_content tbody tr button[data-action=more]').click()");
         await waitFor("track action menu", async () => await cdp.evaluate("!document.querySelector('#row_menu').hidden && document.querySelector('#row_menu [data-act=tags]')"));
         await cdp.evaluate("document.querySelector('#row_menu [data-act=tags]').click()");
         await waitFor("personal tag editor", async () => await cdp.evaluate("!document.querySelector('#tags_modal').hidden"));
-        await cdp.evaluate("(() => {document.querySelector('#tags_modal_input').value='Road trip, mellow, ROAD TRIP';document.querySelector('#tags_modal_save').click()})()");
-        await waitFor("saved personal tags", async () => await cdp.evaluate("document.querySelector('#library_content tbody tr .t-sub')?.textContent.includes('Road trip, mellow')"));
+        await cdp.evaluate("(() => {document.querySelector('#tags_modal_input').value='Smoke manual, mellow, SMOKE MANUAL';document.querySelector('#tags_modal_save').click()})()");
+        await waitFor("saved personal tags", async () => await cdp.evaluate("document.querySelector('#library_content tbody tr .t-sub')?.textContent.includes('Smoke manual, mellow')"));
         const taggedTrackId = await cdp.evaluate("document.querySelector('#library_content tbody tr button[data-action=more]').dataset.video");
         const taggedLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
         const savedTags = taggedLibrary.track_tags?.[taggedTrackId] || [];
-        assert.deepEqual(savedTags, ["Road trip", "mellow"], "tag editor should normalize and deduplicate personal tags");
-        await cdp.evaluate("(() => {const search=document.querySelector('#search');search.value='mellow';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
-        await waitFor("tag-aware Library search", async () => await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length===1 && document.querySelector('#library_content tbody tr .t-sub')?.textContent.includes('mellow')"));
+        assert.deepEqual(savedTags, ["Smoke manual", "mellow"], "tag editor should normalize and deduplicate personal tags");
+        await cdp.evaluate("(() => {const search=document.querySelector('#search');search.value='Smoke manual';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        await waitFor("tag-aware Library search", async () => await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length===1 && document.querySelector('#library_content tbody tr .t-sub')?.textContent.includes('Smoke manual')"));
         const tagSearchRows = await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length");
         assert.equal(tagSearchRows, 1, "search should find a track through its personal tag");
         await cdp.evaluate("(() => {const search=document.querySelector('#search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
@@ -287,6 +422,8 @@ async function main() {
         await waitFor("playlist overview", async () => await cdp.evaluate("!document.querySelector('#view_playlists').hidden && document.querySelectorAll('#playlist_list .list-row').length >= 2"));
         const playlistRows = await cdp.evaluate(`Array.from(document.querySelectorAll('#playlist_list .list-row')).map(row=>row.dataset.playlistId)`);
         assert.ok(playlistRows.length >= 2, "manual and smart playlists should both render");
+        await waitFor("playlist overview confirmation toast dismissal", async () => await cdp.evaluate("document.querySelector('#toast').hidden"), 5000);
+        await captureScreenshot(cdp, "desktop-playlists");
 
         await cdp.evaluate("document.querySelector('#btn_new_smart_playlist').click()");
         await waitFor("smart playlist rule editor", async () => await cdp.evaluate("!document.querySelector('#smart_modal').hidden && document.querySelector('#smart_rules .smart-rule-group')"));
@@ -329,10 +466,13 @@ async function main() {
         await cdp.evaluate("document.querySelector('#btn_convert_smart_playlist').click()");
         await waitFor("manual-copy naming dialog", async () => await cdp.evaluate("!document.querySelector('#modal').hidden"));
         await cdp.evaluate(`(() => {const field=document.querySelector('#modal_name');field.value='Browser named copy';document.querySelector('#modal_save').click()})()`);
-        await waitFor("named manual playlist builder", async () => await cdp.evaluate("!document.querySelector('#playlist_builder').hidden && document.querySelector('#playlist_title')?.textContent.trim()==='Browser named copy' && document.querySelectorAll('#builder_current .builder-current-row').length===13 && !document.querySelector('#playlist_builder_close').disabled"));
-        const builder = await cdp.evaluate("({title:document.querySelector('#playlist_title').textContent.trim(), tracks:document.querySelectorAll('#builder_current .builder-current-row').length})");
+        await waitFor("named manual playlist builder", async () => await cdp.evaluate(`!document.querySelector('#playlist_builder').hidden && document.querySelector('#playlist_title')?.textContent.trim()==='Browser named copy' && document.querySelectorAll('#builder_current .builder-current-row').length===${fixtureCount + 1} && !document.querySelector('#playlist_builder_close').disabled`));
+        const builder = await cdp.evaluate("({title:document.querySelector('#playlist_title').textContent.trim(), tracks:document.querySelectorAll('#builder_current .builder-current-row').length, unknownArtists:[...document.querySelectorAll('#builder_available .builder-track-row')].filter(row=>row.textContent.includes('Unknown artist')).length})");
         assert.equal(builder.title, "Browser named copy");
-        assert.equal(builder.tracks, 13, "the builder should include the kept distinct same-name recording");
+        assert.equal(builder.tracks, fixtureCount + 1, "the builder should include the kept distinct same-name recording");
+        if (fixtureCount>12) assert.equal(builder.unknownArtists,0,"realistic synthetic tracks should remain identifiable in the playlist builder");
+        await waitFor("playlist builder confirmation toast dismissal", async () => await cdp.evaluate("document.querySelector('#toast').hidden"), 5000);
+        await captureScreenshot(cdp, "desktop-playlist-builder");
         await cdp.evaluate("document.querySelector('#playlist_builder_close').click()");
 
         // Exercise the regular manual playlist builder against the live rendered
@@ -343,7 +483,7 @@ async function main() {
         assert.ok(manualPlaylistId, "the manual playlist should have a stable ID in the overview");
         await cdp.evaluate("document.querySelector('#btn_build_playlist').click()");
         try {
-            await waitFor("manual playlist builder load", async () => await cdp.evaluate("!document.querySelector('#playlist_builder').hidden && document.querySelectorAll('#builder_available .builder-track-row').length===13 && document.querySelectorAll('#builder_current .builder-current-row').length===0 && !document.querySelector('#builder_select_available').disabled"));
+            await waitFor("manual playlist builder load", async () => await cdp.evaluate(`!document.querySelector('#playlist_builder').hidden && document.querySelectorAll('#builder_available .builder-track-row').length===${fixtureCount + 1} && document.querySelectorAll('#builder_current .builder-current-row').length===0 && !document.querySelector('#builder_select_available').disabled`));
         } catch (error) {
             const state = await cdp.evaluate("({title:document.querySelector('#playlist_builder_title').textContent,status:document.querySelector('#builder_status').textContent,available:document.querySelectorAll('#builder_available .builder-track-row').length,current:document.querySelectorAll('#builder_current .builder-current-row').length,availableLabel:document.querySelector('#builder_available_count').textContent,selectDisabled:document.querySelector('#builder_select_available').disabled,addDisabled:document.querySelector('#builder_add_selected').disabled})");
             throw new Error(`${error.message}; manual builder load state: ${JSON.stringify(state)}`);
@@ -358,7 +498,7 @@ async function main() {
         const searchedBuilderRows = await cdp.evaluate("document.querySelectorAll('#builder_available .builder-track-row').length");
         assert.equal(searchedBuilderRows, 2, "builder text search should return both distinct same-name synthetic recordings");
         await cdp.evaluate("(()=>{const search=document.querySelector('#builder_search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
-        await waitFor("builder search reset", async () => await cdp.evaluate("document.querySelectorAll('#builder_available .builder-track-row').length===13"));
+        await waitFor("builder search reset", async () => await cdp.evaluate(`document.querySelectorAll('#builder_available .builder-track-row').length===${fixtureCount + 1}`));
         await cdp.evaluate("(()=>{let boxes=[...document.querySelectorAll('#builder_available input[data-builder-select]')];boxes[0].checked=true;boxes[0].dispatchEvent(new Event('change',{bubbles:true}));boxes=[...document.querySelectorAll('#builder_available input[data-builder-select]')];boxes[1].checked=true;boxes[1].dispatchEvent(new Event('change',{bubbles:true}))})()");
         await cdp.evaluate("document.querySelector('#builder_add_selected').click()");
         try {
@@ -381,25 +521,32 @@ async function main() {
         assert.deepEqual(savedManualPlaylist.tracks.map(track => track.video_id), manualBuilderState.slice(1), "the server should retain the track that was not selected for removal");
         await cdp.evaluate("document.querySelector('#playlist_builder_done').click()");
 
+        const expectedActivity30d = await (await fetch(`${base}/api/stats/activity?period=30d`, { headers: { cookie } })).json();
+        const expectedActivity12m = await (await fetch(`${base}/api/stats/activity?period=12m`, { headers: { cookie } })).json();
         await cdp.evaluate("document.querySelector('#nav_stats').click()");
-        await waitFor("Statistics activity", async () => await cdp.evaluate("!document.querySelector('#view_stats').hidden && document.querySelector('#stat_total_plays').textContent.trim()==='1' && document.querySelector('#stat_chart_detail')"));
+        await waitFor("Statistics activity", async () => await cdp.evaluate("!document.querySelector('#view_stats').hidden && !!document.querySelector('#stat_chart_detail')"));
         await cdp.evaluate("(()=>{const metric=document.querySelector('#stat_metric');metric.value='plays';metric.dispatchEvent(new Event('change',{bubbles:true}))})()");
-        await waitFor("play-count rankings refresh", async () => await cdp.evaluate("document.querySelector('#stat_metric').value==='plays' && document.querySelectorAll('#stat_top_songs .stat-row').length===1"));
+        await waitFor("play-count rankings refresh", async () => await cdp.evaluate(`document.querySelector('#stat_metric').value==='plays' && document.querySelectorAll('#stat_top_songs .stat-row').length===${expectedActivity30d.top_tracks.plays.length} && document.querySelector('#stat_total_plays').textContent.trim()===${JSON.stringify(String(expectedActivity30d.totals.plays))}`));
         const stats30d = await cdp.evaluate(`(() => ({title:document.querySelector('#view_title')?.textContent.trim(),period:document.querySelector('#stat_period').value,status:document.querySelector('#stat_activity_status').textContent.trim(),plays:document.querySelector('#stat_total_plays').textContent.trim(),tracks:document.querySelectorAll('#stat_top_songs .stat-row').length,bars:document.querySelectorAll('#stat_daily_listening .stat-chart-bar').length,overflow:document.body.scrollWidth-innerWidth}))()`);
         assert.equal(stats30d.title, "Statistics");
         assert.equal(stats30d.period, "30d");
-        assert.equal(stats30d.plays, "1");
-        assert.equal(stats30d.tracks, 1, "only the recorded played session should appear in play-count rankings; short transitions do not become plays");
+        assert.equal(stats30d.plays, String(expectedActivity30d.totals.plays), "the period summary should match the authenticated API activity");
+        assert.equal(stats30d.tracks, expectedActivity30d.top_tracks.plays.length, "the rendered rankings should match the authenticated API activity");
         assert.equal(stats30d.bars, 30, "the daily trend should render the complete date window");
         assert.ok(stats30d.overflow <= 1, `Statistics page overflows horizontally: ${JSON.stringify(stats30d)}`);
+        const statsLayout = await cdp.evaluate(`(()=>{const box=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height}};return {activity:box('.stat-activity'),metrics:box('.activity-grid'),explanation:box('.stat-explanation'),trend:box('#stat_daily_listening')}})()`);
+        assert.ok(statsLayout.metrics.top>=statsLayout.activity.top&&statsLayout.metrics.bottom<=statsLayout.activity.bottom,`Statistics metric cards escaped their activity panel: ${JSON.stringify(statsLayout)}`);
+        assert.ok(statsLayout.explanation.bottom<=statsLayout.activity.bottom+1,`Statistics explanation is clipped: ${JSON.stringify(statsLayout)}`);
+        await captureScreenshot(cdp, "desktop-statistics-30d");
         await cdp.evaluate("(() => {const period=document.querySelector('#stat_period');period.value='12m';period.dispatchEvent(new Event('change',{bubbles:true}))})()");
-        await waitFor("monthly statistics refresh", async () => await cdp.evaluate("document.querySelector('#stat_period').value==='12m' && document.querySelector('#stat_trend_title').textContent.includes('last 12 months') && document.querySelector('#stat_chart_detail') && document.querySelector('#stat_total_plays').textContent.trim()==='1'"));
+        await waitFor("monthly statistics refresh", async () => await cdp.evaluate(`document.querySelector('#stat_period').value==='12m' && document.querySelector('#stat_trend_title').textContent.includes('last 12 months') && document.querySelector('#stat_chart_detail') && document.querySelector('#stat_total_plays').textContent.trim()===${JSON.stringify(String(expectedActivity12m.totals.plays))}`));
         await cdp.evaluate("(() => {const metric=document.querySelector('#stat_metric');metric.value='plays';metric.dispatchEvent(new Event('change',{bubbles:true}))})()");
         const stats12m = await cdp.evaluate(`(() => ({period:document.querySelector('#stat_period').value,title:document.querySelector('#stat_trend_title').textContent.trim(),metric:document.querySelector('#stat_metric').value,bars:document.querySelectorAll('#stat_daily_listening .stat-chart-bar').length,overflow:document.body.scrollWidth-innerWidth}))()`);
         assert.equal(stats12m.period, "12m");
         assert.equal(stats12m.metric, "plays");
         assert.equal(stats12m.bars, 12, "the monthly trend should render twelve calendar months");
         assert.ok(stats12m.overflow <= 1, `monthly Statistics page overflows horizontally: ${JSON.stringify(stats12m)}`);
+        await captureScreenshot(cdp, "desktop-statistics-12m");
 
         await cdp.evaluate("document.querySelector('#nav_library').click()");
         await waitFor("Library before natural transition", async () => await cdp.evaluate("!document.querySelector('#view_library').hidden"));
@@ -438,6 +585,7 @@ async function main() {
         assert.equal(appearance.density, "compact", "density selection should update the rendered interface");
         assert.ok(appearance.preference?.startsWith("sp_lite_density:"), "density should persist under the signed-in account key");
         assert.ok(appearance.overflow <= 1, `Appearance settings overflow: ${JSON.stringify(appearance)}`);
+        await captureScreenshot(cdp, "desktop-settings-appearance");
         await cdp.evaluate("document.querySelector('#settings_tab_playback').click()");
         await waitFor("smart shuffle settings", async () => await cdp.evaluate("!document.querySelector('#settings_panel_playback').hidden"));
         const smartShuffle = await cdp.evaluate(`(() => {const options=[...document.querySelectorAll('#settings_panel_playback fieldset.settings-smart-shuffle input[type=checkbox]')];options[1].checked=true;options[1].dispatchEvent(new Event('change',{bubbles:true}));let seed=17;const ordered=MusicShell.intelligentShuffle([{id:'a1',artist:'A'},{id:'a2',artist:'A'},{id:'b',artist:'B'},{id:'c',artist:'C'}],{avoidSameArtist:true},()=>((seed=seed*48271%2147483647)/2147483647));const key=Object.keys(localStorage).find(value=>value.startsWith('sp_smart_shuffle:'));return {controls:options.length,key,saved:localStorage.getItem(key),order:ordered.map(row=>row.artist)}})()`);
@@ -537,19 +685,31 @@ async function main() {
         assert.equal(emptyReaderStats.plays, "0");
         assert.equal(emptyReaderStats.tracks, 0, "another account must not see the administrator's listening history");
 
+        await cdp.send("Network.setCookie", { name, value, url: base, httpOnly: true, sameSite: "Lax" });
+        await cdp.send("Page.navigate", { url: base });
+        await waitFor("restore populated test account before mobile screenshots", async () => await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelectorAll('#home_added .home-song-row').length>0"));
         await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
         await sleep(250);
         const mobile = await cdp.evaluate(`({width:document.body.scrollWidth,viewport:innerWidth,rail:document.querySelector('#navigation_rail')?.getBoundingClientRect().width,player:document.querySelector('#playback_bar')?.getBoundingClientRect().width})`);
         assert.ok(mobile.width <= mobile.viewport + 1, `mobile page overflows horizontally: ${JSON.stringify(mobile)}`);
+        await cdp.evaluate("document.querySelector('#nav_stats').click()");
+        await waitFor("mobile Statistics layout", async () => await cdp.evaluate("!document.querySelector('#view_stats').hidden && document.querySelector('#stat_chart_detail')"));
+        const mobileStatsLayout = await cdp.evaluate("(()=>({width:document.body.scrollWidth,viewport:innerWidth,activityHeight:document.querySelector('.stat-activity').getBoundingClientRect().height,metricsBottom:document.querySelector('.activity-grid').getBoundingClientRect().bottom,activityBottom:document.querySelector('.stat-activity').getBoundingClientRect().bottom,axisHeights:[...document.querySelectorAll('.stat-chart-scale span')].map(node=>node.getBoundingClientRect().height),barHeights:[...document.querySelectorAll('#stat_daily_listening .stat-chart-bar')].map(node=>parseFloat(node.style.getPropertyValue('--bar-height'))||0)}))()");
+        assert.ok(mobileStatsLayout.width<=mobileStatsLayout.viewport+1,`mobile Statistics overflows horizontally: ${JSON.stringify(mobileStatsLayout)}`);
+        assert.ok(mobileStatsLayout.metricsBottom<=mobileStatsLayout.activityBottom+1,`mobile Statistics metrics are clipped: ${JSON.stringify(mobileStatsLayout)}`);
+        assert.ok(mobileStatsLayout.axisHeights.every(height=>height<16),`mobile chart scale labels wrap vertically: ${JSON.stringify(mobileStatsLayout)}`);
+        assert.ok(Math.max(...mobileStatsLayout.barHeights)>=10,`mobile chart activity bars are too small to read: ${JSON.stringify(mobileStatsLayout.barHeights)}`);
+        await captureScreenshot(cdp,"mobile-statistics");
         await cdp.evaluate("document.querySelector('#nav_account').click()");
         await waitFor("mobile Account settings", async () => await cdp.evaluate("!document.querySelector('#view_account').hidden && !document.querySelector('#settings_tab_playback').hidden"));
         await cdp.evaluate("document.querySelector('#settings_tab_playback').click()");
         await waitFor("mobile Playback settings", async () => await cdp.evaluate("!document.querySelector('#settings_panel_playback').hidden && document.querySelector('#settings_audio_band_16000')"));
         const mobileAudioSettings = await cdp.evaluate("({width:document.body.scrollWidth,viewport:innerWidth,bands:document.querySelector('#settings_panel_playback').scrollWidth})");
         assert.ok(mobileAudioSettings.width <= mobileAudioSettings.viewport + 1, `mobile audio settings overflow: ${JSON.stringify(mobileAudioSettings)}`);
+        await captureScreenshot(cdp, "mobile-settings-playback");
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, playbackTransition, naturalTransition, browserEffects, browserCrossfade, pausedDuringFade, crossfadeQueueEdit, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, mobileAudioSettings, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: fixtureCount, screenshots: screenshotDir, apiHomeCounts: apiStats.home_collection_counts, desktop: home, wideHome, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, playbackTransition, naturalTransition, browserEffects, browserCrossfade, pausedDuringFade, crossfadeQueueEdit, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats, mobileLayout: mobileStatsLayout }, adminSettings, regularSettings, appearance, mobile, mobileAudioSettings, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}

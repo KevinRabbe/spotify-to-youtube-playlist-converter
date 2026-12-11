@@ -733,3 +733,13 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Download and removal integration | Pass | `AndroidLibrarySwipeIntegrationTest.rightSwipeTogglesFavoriteAndLeftSwipeConfirmsLibraryRemoval` now presses Download all against a disposable HTTPS FastAPI server, verifies the saved local file, removes the library entry and confirms its local reference is gone. The integration runner confirms both the original source audio and managed server audio remain present. |
 | Automated regression | Pass | `:app:testQaUnitTest :app:compileQaAndroidTestKotlin :app:assembleDebug --offline --console=plain` succeeded; QA JVM tests 76/76. Focused FastAPI/UI journey passed 1/1. Full Android emulator instrumentation reported 38 tests, 0 failures; dedicated harness-only cases were skipped by assumptions. |
 | Physical install | Pending | The Pixel was absent from `adb devices -l` after emulator verification, so this APK has not been installed on the phone in this checkpoint. The debug APK is available at `android/app/build/outputs/apk/debug/app-debug.apk`; rerun install/launch when the Pixel reconnects. |
+
+## 2026-12-11 — Website UX rendered-library review
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Reusable browser UI units | Pass | `node --test tests/test_ui_shell.js`: 46/46 pass. Coverage includes singular/plural counts, complete vs filtered library summaries, compact chart labels and responsive chart ceiling selection. |
+| Populated browser integration | Pass | `UX_FIXTURE_COUNT=112 node tests/browser_smoke.cjs`: full isolated FastAPI/Chrome workflow passed, including online streaming and transitions, import deduplication and same-name conflict handling, collection scope, personal tag search, manual/smart playlist workflows and editing, statistics periods, audio settings, authorization isolation and zero JavaScript exceptions. The test verifies named artist/album metadata in the catalog and playlist builder. |
+| Rendered layouts | Pass | Actual Chrome captures at 1366×768, 1920×1080 and 390×844 were visually inspected. Assertions confirm no horizontal overflow, compact empty Home sections, no clipped Statistics cards, chart labels that do not wrap and visible low-activity bars. Screenshots are stored outside the repository in the Codex visualization folder noted in `STATUS.md`. |
+| Python backend regression | Pass | `MODE=local .venv\Scripts\python.exe -m unittest discover -s tests -q`: 87 passed, 1 environment-related skip. Tests use isolated data; the production library was not used. |
+| Physical acceptance | Pending | No command targeted the Pixel and no real library data was read or changed. Consolidated device acceptance remains for the release-candidate stage. |

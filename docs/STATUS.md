@@ -2,6 +2,14 @@
 
 Updated: 2026-12-11
 
+## Website UX rendered-library review — checkpoint
+
+- The browser smoke runner can create and exercise a realistic isolated 112-track library with named artists/albums, favorite tracks, personal tags, recorded listening history, overlapping manual playlists and smart playlists. Metadata is seeded into the catalog source the UI reads; same-name conflict fixtures also remain distinguishable in the builder.
+- Library summaries now avoid repeating the word “tracks,” chart axes use compact labels and data-responsive scales, and empty Home sections no longer stretch into oversized blank cards.
+- Actual Chrome screenshots were generated and visually reviewed at 1366×768, 1920×1080 and 390×844. They cover Home, Library, playlist overview and builder, Statistics (30-day and 12-month), Appearance settings and mobile Playback settings. Artifacts remain outside Git under `C:\Users\kevin\.codex\visualizations\2026\12\09\01a25b51-8aa1-7f52-86c6-deb23f5230bd\music-ux-populated`.
+- Verification: `node --test tests/test_ui_shell.js` passed 46/46; the 112-track `tests/browser_smoke.cjs` rendered-browser workflow passed with zero JavaScript exceptions and no measured horizontal overflow; `.venv\Scripts\python.exe -m unittest discover -s tests -q` passed 87 tests with 1 environment-related skip.
+- All tests used disposable synthetic accounts, databases and audio. The physical phone and production music library were not accessed. Physical acceptance remains pending.
+
 ## Android Library Download all — implementation checkpoint
 
 - The online Library now has a full-width **Download all tracks** button for the entire account-accessible library. A confirmation shows the unique audio size estimate, the Wi-Fi-only setting, and that tracks without verified server manifests will be skipped.
