@@ -17,6 +17,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.ContentValues
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.view.View
 import android.view.ViewGroup
 import java.io.File
@@ -370,6 +371,45 @@ class MainActivityUiTest {
             }
         }
         assertTrue("The last of 120 synthetic offline tracks should be reachable by scrolling", reachedLastTrack)
+
+        // A completed individual download refreshes verified offline
+        // availability and redraws the current library. Keep the same list
+        // position so the user can continue downloading nearby tracks.
+        val scrollBeforeRefresh = IntArray(1)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            val page = MainActivity::class.java.getDeclaredField("appPage").apply { isAccessible = true }.get(activity) as ViewGroup
+            scrollBeforeRefresh[0] = (page.getChildAt(0) as ScrollView).scrollY
+            MainActivity::class.java.getDeclaredMethod("refreshOfflineAvailability", Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(activity, true)
+        }
+        assertTrue("The fixture should be scrolled before the download-completion refresh", scrollBeforeRefresh[0] > 0)
+        var refreshFinished = false
+        val refreshDeadline = android.os.SystemClock.elapsedRealtime() + 10_000
+        while (!refreshFinished && android.os.SystemClock.elapsedRealtime() < refreshDeadline) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().single()
+                val ready = MainActivity::class.java.getDeclaredField("offlineAvailabilityReady").apply { isAccessible = true }.getBoolean(activity)
+                val loading = MainActivity::class.java.getDeclaredField("offlineAvailabilityLoading").apply { isAccessible = true }.getBoolean(activity)
+                refreshFinished = ready && !loading
+            }
+            if (!refreshFinished) android.os.SystemClock.sleep(50)
+        }
+        assertTrue("Offline-availability refresh should finish", refreshFinished)
+        val scrollAfterRefresh = IntArray(1)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            val page = MainActivity::class.java.getDeclaredField("appPage").apply { isAccessible = true }.get(activity) as ViewGroup
+            scrollAfterRefresh[0] = (page.getChildAt(0) as ScrollView).scrollY
+        }
+        assertTrue(
+            "Library scroll position should survive completed-download refresh (before=${scrollBeforeRefresh[0]}, after=${scrollAfterRefresh[0]})",
+            scrollAfterRefresh[0] >= scrollBeforeRefresh[0] - 32,
+        )
+        onElement { contentDescription == "Play Synthetic Track 119 by Artist 11" }
 
         onElement { contentDescription == "Playlists" }.click()
         onElement { contentDescription == "Open Road trip mix" }

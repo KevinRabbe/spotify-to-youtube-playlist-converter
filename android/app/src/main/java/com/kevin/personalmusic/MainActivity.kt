@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
     private val pendingPlaylistSyncIds = mutableSetOf<String>()
     private var appShellVisible = false
     private var activeDestination = "home"
+    private var renderedDestination: String? = null
     private var audioSettingsReturnDestination = "now_playing"
     private var globalSearchQuery = ""
     private var appStatusMessage = "Connected"
@@ -436,6 +437,9 @@ class MainActivity : ComponentActivity() {
 
     private fun renderDestination(destination: String) {
         if (!appShellVisible) return
+        val previousScrollY = if (renderedDestination == destination) {
+            (appPage.getChildAt(0) as? ScrollView)?.scrollY ?: 0
+        } else 0
         appPage.removeAllViews()
         val scroll = ScrollView(this).apply { isFillViewport = true }
         val body = LinearLayout(this).apply {
@@ -444,6 +448,14 @@ class MainActivity : ComponentActivity() {
         }
         scroll.addView(body)
         appPage.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        renderedDestination = destination
+        if (previousScrollY > 0) {
+            scroll.post {
+                if (appShellVisible && activeDestination == destination && renderedDestination == destination) {
+                    scroll.scrollTo(0, previousScrollY)
+                }
+            }
+        }
         when (destination) {
             "library" -> renderLibrary(body)
             "search" -> renderGlobalSearch(body)

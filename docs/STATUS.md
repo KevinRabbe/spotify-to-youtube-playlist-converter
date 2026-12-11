@@ -2,12 +2,14 @@
 
 Updated: 2026-12-11
 
-## Current issue — Android downloads from legacy catalog
+## Resolved checkpoint — Android downloads and library position
 
 - The Android download error was traced to an older single-user SQLite state with catalog tracks and managed media but no normalized `library_items` rows. The server already preserves an administrator-only compatibility view for this catalog, but `/api/library` did not include its SHA-256/size manifest, so Android correctly refused to start an unverified download.
 - `database.accessible_media_manifest()` now supplies manifests from that same legacy catalog only for the active administrator and only when there are no normalized access rows. Regular accounts and libraries with normalized access remain scoped as before. No live database or music files were edited.
-- Synthetic regression verifies the returned hash/size, authenticated stream bytes and regular-account isolation. The complete Python suite passed 85 tests with 1 environment-related skip. Android installation/instrumentation was not attempted; the connected-device guard sees the physical Pixel, and a Gradle-only invocation was blocked by permissions on the user Gradle cache.
+- Synthetic backend regression verifies the returned hash/size, authenticated stream bytes and regular-account isolation. The complete Python suite passed 85 tests with 1 environment-related skip. It used temporary data only; no live database or music files were edited.
 - The server must be restarted with this code before the phone's library response includes the missing manifest. Then retry Download; an Android APK update is not expected for this server-only fix. Physical-device acceptance remains under the existing pending checklist.
+- The Android app also reset the Library scroll position when a successful download triggered offline-file verification and a screen redraw. Same-screen redraws now restore their prior scroll offset after layout. The 120-track UI Automator regression scrolls to the final track, runs that exact availability-refresh path and checks that the final track remains in view. Android test compilation, QA JVM tests (74/74) and debug APK assembly passed. Connected AVD instrumentation was not run because the guarded runner also sees the physical Pixel; no phone command or install occurred.
+- Latest APK after the Android fix: `android/app/build/outputs/apk/debug/app-debug.apk` (ignored build output).
 
 ## Release candidate — ready for consolidated physical acceptance
 

@@ -90,6 +90,16 @@
 | Android build/instrumentation | Not run | The Gradle wrapper could not open `C:\Users\kevin\.gradle\wrapper\...\gradle-9.6.0-bin.zip.lck` due to Windows access denied. Connected instrumentation remains protected by the ADB guard because the physical Pixel is visible; no ADB command was sent to it. This change only affects the Python server. |
 | Data and acceptance | Pending | All reproduction used a disposable temporary database and synthetic audio. No live database, library files, or physical phone were modified. Restart the server with this code before retrying Download; no Android APK update is expected. |
 
+## 2026-12-11 — Android library download scroll retention
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Cause and fix | Pass | A successful manual download calls `refreshOfflineAvailability()`. Once the file is verified, that method redraws the current Library destination; `renderDestination()` now restores the same destination's scroll offset after layout. Switching to another destination still starts at its normal top position. |
+| UI regression | Implemented, not run | `MainActivityUiTest.offlineShellBrowsesPopulated120TrackLibraryWithOverlappingPlaylistsAndTags` scrolls a synthetic 120-track library to its last track, invokes the same offline-availability refresh used after download completion, and checks that the prior scroll offset and last track remain visible. |
+| Android compilation and JVM | Pass | `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:compileQaAndroidTestKotlin :app:testQaUnitTest --offline --console=plain` — successful; QA JVM tests 74/74. |
+| Debug APK | Pass | `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:assembleDebug --offline --console=plain` — successful. APK: `android/app/build/outputs/apk/debug/app-debug.apk` (ignored). |
+| AVD and physical acceptance | Pending | Instrumentation was not run because the guarded ADB runner sees the physical Pixel alongside the emulator. No physical-device command or install occurred. Run the new UI regression on the AVD when only the emulator is connected; physical-device acceptance remains for the consolidated session. |
+
 ## Latest verification — Android Home empty-collection actions (2026-12-11)
 
 - Review of the synthetic Android 17 Home screenshot found a misleading enabled Play action on the empty Favorites quick-access card. Empty Home shortcuts, manual/smart playlist cards and collection Play actions now use the disabled control style; browsing remains available. `MainActivityUiTest.offlineShellNavigatesHomeLibraryPlaylistsAndDownloads` asserts that the empty Favorites Play action is disabled and the populated Recently added action remains enabled.
