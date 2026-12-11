@@ -28,6 +28,8 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackServiceIntegrationTest {
@@ -107,6 +109,51 @@ class PlaybackServiceIntegrationTest {
             ready
         }
         InstrumentationRegistry.getInstrumentation().runOnMainSync { assertEquals("Natural second", player.mediaMetadata.title.toString()) }
+    }
+
+    @Test
+    fun preparedLocalPlaylistTransitionsWithoutReturningToBuffering() {
+        val first = wavFile("gapless-first.wav", seconds = 1, frequency = 440)
+        val second = wavFile("gapless-second.wav", seconds = 5, frequency = 440)
+        val player = requireNotNull(controller)
+        val measuring = AtomicBoolean(false)
+        val bufferingAfterFirstReady = AtomicInteger(0)
+        val secondTransitions = AtomicInteger(0)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            player.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (measuring.get() && playbackState == Player.STATE_BUFFERING) {
+                        bufferingAfterFirstReady.incrementAndGet()
+                    }
+                }
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    if (mediaItem?.mediaId == "gapless-second") secondTransitions.incrementAndGet()
+                }
+            })
+            player.setMediaItems(listOf(mediaItem("gapless-first", "Gapless first", first), mediaItem("gapless-second", "Gapless second", second)))
+            player.prepare()
+            player.play()
+        }
+
+        await("first playlist item playing") {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ready = player.playbackState == Player.STATE_READY && player.isPlaying && player.currentMediaItem?.mediaId == "gapless-first"
+                if (ready) measuring.set(true)
+            }
+            ready
+        }
+        await("second playlist item playing without a buffering state", timeoutMs = 10_000) {
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ready = player.playbackState == Player.STATE_READY && player.isPlaying && player.currentMediaItem?.mediaId == "gapless-second"
+            }
+            ready
+        }
+
+        assertEquals("The playlist should transition once to the second item", 1, secondTransitions.get())
+        assertEquals("A prepared local playlist should not return to BUFFERING at its natural transition", 0, bufferingAfterFirstReady.get())
     }
 
     @Test

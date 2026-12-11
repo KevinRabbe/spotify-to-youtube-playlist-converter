@@ -438,3 +438,10 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Insets implementation | Pass | `MainActivity` applies status/navigation-bar insets to the sign-in and app-shell roots while retaining edge-to-edge window layout. The Account action has an explicit accessibility description. |
 | Emulator UI regression | Pass | `offlineShellNavigatesHomeLibraryPlaylistsAndDownloads` checks the Account action is below the status-bar boundary, taps its measured screen coordinates, then confirms navigation to Account and the offline storage message. |
 | Android regression | Pass | On the existing `Pixel_9_Pro_XL` Android 17 AVD, `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --console=plain` completed successfully: instrumentation 17 passed, 0 failed, 3 intentional wrapper-only skips; JVM 68/68; debug APK assembled. The physical Pixel was not accessed. |
+
+## 2026-12-11 — Android queued-track transition continuity
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Prepared local playlist transition | Pass | Focused `:app:connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kevin.personalmusic.PlaybackServiceIntegrationTest#preparedLocalPlaylistTransitionsWithoutReturningToBuffering --console=plain` passed 1/1 on `Pixel_9_Pro_XL` Android 17. Two generated local PCM WAV items play through the production MediaSession; the natural transition reaches the second item without a post-start `STATE_BUFFERING` event. |
+| Scope of evidence | Partial | This verifies Media3 state continuity for prebuffered local PCM fixtures. The test does not capture output samples or establish acoustic continuity, and does not cover streamed transitions. Crossfade, true volume normalization, streamed gapless behavior, and physical audio remain unverified. The physical Pixel was not accessed. |
