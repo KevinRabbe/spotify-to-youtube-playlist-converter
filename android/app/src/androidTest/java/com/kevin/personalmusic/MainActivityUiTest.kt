@@ -132,6 +132,9 @@ class MainActivityUiTest {
 
         onElement { contentDescription == "Home" }.click()
         onElement { textAsString() == "Home" }
+        onElement { textAsString() == "1 track · 0 favorites · 1 playlist" }
+        onElement { textAsString() == "1 track in your collection" }
+        assertTrue("Could not capture QA Home preview", device.takeScreenshot(File(context.cacheDir, "qa-home-preview.png")))
         onElement { contentDescription == "Library" }.click()
         onElement { contentDescription == "Play Offline shell fixture by Synthetic artist" }
         onElement { contentDescription == "Playlists" }.click()

@@ -439,7 +439,7 @@ class MainActivity : ComponentActivity() {
         val favoriteCount = tracks.count { it.favorite }
         val overview = AndroidUi.card(this)
         overview.addView(AndroidUi.label(this, "Your music, ready to play", 18f, bold = true))
-        overview.addView(AndroidUi.label(this, "${tracks.size} tracks · $favoriteCount favorites · ${playlists.size} playlists", 13f, AndroidUi.SECONDARY_TEXT))
+        overview.addView(AndroidUi.label(this, "${CountLabels.tracks(tracks.size)} · ${CountLabels.favorites(favoriteCount)} · ${CountLabels.playlists(playlists.size)}", 13f, AndroidUi.SECONDARY_TEXT))
         body.addView(overview)
         body.addView(AndroidUi.action(this, "Customize Home") { showDestination("customize_home") }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
@@ -475,11 +475,11 @@ class MainActivity : ComponentActivity() {
             pair.forEachIndexed { index, id ->
                 val info = homeShortcutInfo(id) ?: return@forEachIndexed
                 val card = AndroidUi.card(this, AndroidUi.CONTENT).apply {
-                    isClickable = true; isFocusable = true; contentDescription = "Open ${info.first}, ${info.second} tracks"
+                    isClickable = true; isFocusable = true; contentDescription = "Open ${info.first}, ${CountLabels.tracks(info.second)}"
                     setOnClickListener { openHomeShortcut(id) }
                 }
                 card.addView(AndroidUi.label(this, info.first, 14f, bold = true))
-                card.addView(AndroidUi.label(this, "${info.second} tracks", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 6.dp) })
+                card.addView(AndroidUi.label(this, CountLabels.tracks(info.second), 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 6.dp) })
                 card.addView(AndroidUi.action(this, "Play", primary = true) { playHomeShortcut(id) })
                 row.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     if (index > 0) leftMargin = 8.dp
@@ -553,7 +553,7 @@ class MainActivity : ComponentActivity() {
     private fun renderHomeSection(body: LinearLayout, section: String) {
         if (section == "manual_playlists") {
             val manual = playlists.filter { it.kind == "manual" }
-            addSectionTitle(body, "Your playlists", "${manual.size} manual playlists")
+            addSectionTitle(body, "Your playlists", CountLabels.of(manual.size, "manual playlist"))
             if (manual.isEmpty()) body.addView(emptyState("No personal playlists yet", "Create and edit playlists from the browser playlist builder."))
             manual.take(6).forEach { playlist ->
                 val items = playlist.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
@@ -562,7 +562,7 @@ class MainActivity : ComponentActivity() {
                     isClickable = true; isFocusable = true; contentDescription = "Open ${playlist.name}"
                     setOnClickListener { openHomeCollection(playlist.name, items) }
                 })
-                card.addView(AndroidUi.label(this, "${items.size} tracks", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
+                card.addView(AndroidUi.label(this, CountLabels.tracks(items.size), 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
                 card.addView(AndroidUi.action(this, "Play", primary = true) { playTracks(items, null, playlist.name) })
                 body.addView(card)
             }
@@ -575,7 +575,7 @@ class MainActivity : ComponentActivity() {
             pinnedSmartPlaylists.take(6).forEach { playlist ->
                 val card = AndroidUi.card(this)
                 card.addView(AndroidUi.label(this, playlist.name, 15f, bold = true))
-                card.addView(AndroidUi.label(this, "${playlist.count} matching tracks", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
+                card.addView(AndroidUi.label(this, CountLabels.matchingTracks(playlist.count), 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
                 val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 actions.addView(AndroidUi.action(this, "Play", primary = true) { openSmartPlaylist(playlist, play = true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 actions.addView(AndroidUi.action(this, "View tracks") { openSmartPlaylist(playlist, play = false) }.apply {
@@ -601,7 +601,7 @@ class MainActivity : ComponentActivity() {
         val featured = HomeSectionPresentation.isFeatured(section)
         val card = AndroidUi.card(this, if (featured) AndroidUi.ACTIVE else AndroidUi.CONTENT)
         card.addView(AndroidUi.label(this, title, 17f, bold = true))
-        card.addView(AndroidUi.label(this, "$total tracks in your collection", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
+        card.addView(AndroidUi.label(this, "${CountLabels.tracks(total)} in your collection", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
         if (items.isEmpty()) {
             card.addView(AndroidUi.label(this, homeSectionEmptyMessage(section), 13f, AndroidUi.SECONDARY_TEXT))
         } else {
@@ -619,7 +619,7 @@ class MainActivity : ComponentActivity() {
     private fun renderHomeTrackList(body: LinearLayout, section: String, title: String, total: Int, items: List<Track>) {
         val card = AndroidUi.card(this, AndroidUi.CONTENT)
         card.addView(AndroidUi.label(this, title, 17f, bold = true))
-        card.addView(AndroidUi.label(this, "$total tracks in your collection", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 7.dp) })
+        card.addView(AndroidUi.label(this, "${CountLabels.tracks(total)} in your collection", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 7.dp) })
         if (items.isEmpty()) card.addView(AndroidUi.label(this, homeSectionEmptyMessage(section), 13f, AndroidUi.SECONDARY_TEXT))
         else items.take(5).forEachIndexed { index, track ->
             card.addView(homeTrackRow(track, items, title))
@@ -1044,7 +1044,7 @@ class MainActivity : ComponentActivity() {
         matchingPlaylists.take(10).forEach { playlist ->
             val ordered = playlist.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            row.addView(AndroidUi.label(this, "${playlist.name} · ${ordered.size} tracks", 14f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(AndroidUi.label(this, "${playlist.name} · ${CountLabels.tracks(ordered.size)}", 14f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(AndroidUi.action(this, "Open") { selectedPlaylistId = playlist.id; showDestination("playlists") })
             row.addView(AndroidUi.action(this, "Play") { playTracks(ordered, null, playlist.name) }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 5.dp } })
             globalSearchResults.addView(row)
@@ -1052,7 +1052,7 @@ class MainActivity : ComponentActivity() {
         }
         matchingSmart.take(10).forEach { smart ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            row.addView(AndroidUi.label(this, "${smart.name} · ${smart.count} tracks", 14f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(AndroidUi.label(this, "${smart.name} · ${CountLabels.tracks(smart.count)}", 14f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(AndroidUi.action(this, "View") { openSmartPlaylist(smart, play = false) })
             row.addView(AndroidUi.action(this, "Play") { openSmartPlaylist(smart, play = true) }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 5.dp } })
             globalSearchResults.addView(row)
@@ -1062,7 +1062,7 @@ class MainActivity : ComponentActivity() {
 
     private fun addGlobalSearchGroup(group: LibraryEntityGroup, mode: String) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(AndroidUi.label(this, "${group.name} · ${group.tracks.size} tracks", 14f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(AndroidUi.label(this, "${group.name} · ${CountLabels.tracks(group.tracks.size)}", 14f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(AndroidUi.action(this, "Browse") {
             libraryMode = if (mode == "artist") "artists" else "albums"
             selectedTag = null
@@ -1100,7 +1100,7 @@ class MainActivity : ComponentActivity() {
                 setOnClickListener { selectedPlaylistId = if (selected) null else playlist.id; renderDestination("playlists") }
             }
             heading.addView(name, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            heading.addView(AndroidUi.label(this, "${ordered.size} tracks · ${formatDuration(ordered.sumOf { it.durationSeconds })}", 12f, AndroidUi.SECONDARY_TEXT))
+            heading.addView(AndroidUi.label(this, "${CountLabels.tracks(ordered.size)} · ${formatDuration(ordered.sumOf { it.durationSeconds })}", 12f, AndroidUi.SECONDARY_TEXT))
             card.addView(heading)
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 10.dp, 0, 0) }
             actions.addView(AndroidUi.action(this, "Play") { playTracks(ordered, null, playlist.name) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -1134,7 +1134,7 @@ class MainActivity : ComponentActivity() {
                 else -> homeSmartPlaylists.sortedBy { it.name.lowercase() }.forEach { smart ->
                     val card = AndroidUi.card(this)
                     card.addView(AndroidUi.label(this, smart.name, 16f, bold = true))
-                    card.addView(AndroidUi.label(this, "${smart.count} matching tracks${if (smart.pinned) " · pinned on Home" else ""}", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
+                    card.addView(AndroidUi.label(this, "${CountLabels.matchingTracks(smart.count)}${if (smart.pinned) " · pinned on Home" else ""}", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
                     val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                     actions.addView(AndroidUi.action(this, "Play", primary = true) { openSmartPlaylist(smart, play = true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                     actions.addView(AndroidUi.action(this, "View") { openSmartPlaylist(smart, play = false) }.apply {
@@ -1256,7 +1256,7 @@ class MainActivity : ComponentActivity() {
         back.addView(AndroidUi.action(this, "Back") { showDestination("playlists") }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         back.addView(AndroidUi.action(this, "Done") { showDestination("playlists") }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 6.dp } })
         body.addView(back)
-        body.addView(AndroidUi.label(this, "${playlist.trackIds.size} tracks · ${formatDuration(playlist.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }.sumOf { it.durationSeconds })}", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 8.dp, 2.dp, 8.dp) })
+        body.addView(AndroidUi.label(this, "${CountLabels.tracks(playlist.trackIds.size)} · ${formatDuration(playlist.trackIds.mapNotNull { id -> tracks.firstOrNull { it.id == id } }.sumOf { it.durationSeconds })}", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 8.dp, 2.dp, 8.dp) })
         val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         heading.addView(AndroidUi.action(this, "Rename") { promptRenamePlaylist(playlist) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         heading.addView(AndroidUi.action(this, "Play all", primary = true) {
@@ -1435,7 +1435,7 @@ class MainActivity : ComponentActivity() {
         } else {
             val downloaded = tracks.filter { it.id in verifiedOfflineTrackIds }
             val uniqueBytes = downloaded.distinctBy { it.contentSha256 }.sumOf { it.byteSize }
-            card.addView(AndroidUi.label(this, "${downloaded.size} tracks · ${AndroidUi.bytes(uniqueBytes)} · ${downloaded.distinctBy { it.contentSha256 }.size} unique audio files", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 5.dp, 0, 10.dp) })
+            card.addView(AndroidUi.label(this, "${CountLabels.tracks(downloaded.size)} · ${AndroidUi.bytes(uniqueBytes)} · ${CountLabels.of(downloaded.distinctBy { it.contentSha256 }.size, "unique audio file")}", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 5.dp, 0, 10.dp) })
             card.addView(AndroidUi.action(this, "Refresh offline library") { refreshLibraryInBackground() })
         }
         body.addView(card)
@@ -1593,7 +1593,7 @@ class MainActivity : ComponentActivity() {
         val plays = data.optInt("total_plays")
         val favorites = data.optInt("favorite_songs")
         val hours = data.optLong("total_listening_ms") / 3_600_000.0
-        overview.addView(AndroidUi.label(this, "$totalSongs tracks · $plays plays · $favorites favorites", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 4.dp, 0, 2.dp) })
+        overview.addView(AndroidUi.label(this, "${CountLabels.tracks(totalSongs)} · ${CountLabels.of(plays, "play")} · ${CountLabels.favorites(favorites)}", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 4.dp, 0, 2.dp) })
         overview.addView(AndroidUi.label(this, String.format(java.util.Locale.ROOT, "%.1f hours listened", hours), 13f, AndroidUi.ACCENT))
         body.addView(overview)
 
@@ -2271,7 +2271,7 @@ class MainActivity : ComponentActivity() {
         val upcoming = (currentIndex + 1 until player.mediaItemCount).sumOf { index ->
             player.getMediaItemAt(index).mediaMetadata.extras?.getLong("duration_seconds")?.coerceAtLeast(0L) ?: 0L
         }
-        body.addView(AndroidUi.label(this, "${player.mediaItemCount} tracks · ${formatDuration(upcoming)} remaining", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 0, 2.dp, 8.dp) })
+        body.addView(AndroidUi.label(this, "${CountLabels.tracks(player.mediaItemCount)} · ${formatDuration(upcoming)} remaining", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 0, 2.dp, 8.dp) })
         val clear = AndroidUi.action(this, "Clear upcoming tracks") {
             val active = controller ?: return@action
             val from = (active.currentMediaItemIndex + 1).coerceIn(0, active.mediaItemCount)
@@ -2422,7 +2422,7 @@ class MainActivity : ComponentActivity() {
             val seconds = visibleTracks.sumOf { it.durationSeconds }
             val selectedText = if (selectedTrackIds.isEmpty()) "" else " · ${selectedTrackIds.size} selected (${TrackSelectionPolicy.visibleCount(selectedTrackIds, visibleTracks.map { it.id })} visible)"
             val ruleText = libraryRuleTrackIds?.let { " · Advanced rules (${it.size} matches)" }.orEmpty()
-            librarySummary.text = "${visibleTracks.size} tracks · ${formatDuration(seconds)} · sorted by $librarySortField ${if (librarySortAscending) "↑" else "↓"}$ruleText$selectedText"
+            librarySummary.text = "${CountLabels.tracks(visibleTracks.size)} · ${formatDuration(seconds)} · sorted by $librarySortField ${if (librarySortAscending) "↑" else "↓"}$ruleText$selectedText"
         }
         if (visibleTracks.isEmpty()) {
             songs.addView(emptyState(if (tracks.isEmpty()) "Your library is empty" else "No tracks match these filters", if (tracks.isEmpty()) "Connect to the server and import music from the browser." else "Clear a filter or search for a different title or artist."))
@@ -2560,7 +2560,7 @@ class MainActivity : ComponentActivity() {
             isClickable = true; isFocusable = true; contentDescription = "Browse ${group.name}"
             setOnClickListener { selectLibraryGroup(group) }
         })
-        card.addView(AndroidUi.label(this, "${group.tracks.size} tracks · ${formatDuration(group.tracks.sumOf { it.durationSeconds })}", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
+        card.addView(AndroidUi.label(this, "${CountLabels.tracks(group.tracks.size)} · ${formatDuration(group.tracks.sumOf { it.durationSeconds })}", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions.addView(AndroidUi.action(this, "View tracks") { selectLibraryGroup(group) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(AndroidUi.action(this, "Play", primary = true) { playTracks(group.tracks, null, group.name) }.apply {
@@ -2751,7 +2751,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         showLibrary(snapshot, true)
-        status.text = listOfNotNull("Offline library · ${snapshot.tracks.size} downloaded tracks", offlineStore.backgroundSyncFailureMessage(savedAccount)).joinToString(" · ")
+        status.text = listOfNotNull("Offline library · ${CountLabels.of(snapshot.tracks.size, "downloaded track")}", offlineStore.backgroundSyncFailureMessage(savedAccount)).joinToString(" · ")
         connectController()
     }
 
