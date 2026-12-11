@@ -2,6 +2,13 @@
 
 Updated: 2026-12-11
 
+## Release candidate — ready for consolidated physical acceptance
+
+- The approved M4–M9 implementation has no currently identified automated code blocker. M4–M9 remain open until physical-device/product acceptance; do not mark them complete from emulator results.
+- After strengthening the foreground sync notification instrumentation, the full Android 17 `Pixel_9_Pro_XL` AVD suite passed: 36 cases, 0 failures/errors, 4 expected wrapper/process-death skips; QA JVM suite 74/74. The updated isolated HTTPS FastAPI-to-Android journey passed 2/2, including rendering the authenticated account storage summary in the native Account screen. The physical Pixel remains untouched.
+- Latest installable debug APK: `android/app/build/outputs/apk/debug/app-debug.apk` (ignored build output; do not commit).
+- The only remaining acceptance checks are the consolidated physical checklist in `docs/VERIFICATION.md`: Pixel lock-screen controls, server-off offline playback, a populated playlist workflow, actual audio output, visual/touch/font-scale review, and remote Tailscale streaming/seeking from outside the home LAN.
+
 ## Current checkpoint — Android offline metadata and scale
 
 - Android's cached library schema is now version 4. It preserves play count, skip count, last-played timestamp and personal tags alongside titles, artists, albums, favorites and artwork references, so offline library/tag browsing and intelligent-shuffle fields survive process restarts. A migration from the prior version 3 cache adds these columns with safe defaults and keeps existing rows. No cached audio, playlists or account data are discarded.

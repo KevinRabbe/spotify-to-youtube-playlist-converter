@@ -1,5 +1,7 @@
 package com.kevin.personalmusic
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -119,11 +121,26 @@ class ForegroundSyncNotificationIntegrationTest {
         assertEquals(WorkInfo.State.RUNNING, running.state)
         assertEquals("/api/library", mock.takeRequest(5, TimeUnit.SECONDS)?.path)
 
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
+        val notificationDeadline = SystemClock.elapsedRealtime() + 10_000L
+        var activeTitles = emptyList<String>()
+        while (SystemClock.elapsedRealtime() < notificationDeadline) {
+            activeTitles = notificationManager.activeNotifications.mapNotNull {
+                it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+            }
+            if ("Syncing offline music" in activeTitles) break
+            SystemClock.sleep(50L)
+        }
+        assertTrue("The running worker should register its foreground notification; active titles=$activeTitles", "Syncing offline music" in activeTitles)
+
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.pressBack()
         device.openNotification()
+        val visible = device.wait(Until.hasObject(By.text("Syncing offline music")), 20_000L)
+        val visibleTexts = device.findObjects(By.clazz(android.widget.TextView::class.java)).mapNotNull { it.text?.toString() }
         assertTrue(
-            "The running background sync notification should be visible in Android SystemUI",
-            device.wait(Until.hasObject(By.text("Syncing offline music")), 10_000L),
+            "The running background sync notification should be visible in Android SystemUI; active titles=$activeTitles; visible text=$visibleTexts",
+            visible,
         )
         device.pressBack()
     }

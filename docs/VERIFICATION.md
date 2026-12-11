@@ -2,6 +2,14 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Release candidate revalidation — 2026-12-11
+
+- Final guarded Android regression after notification-test reliability work: `:app:connectedQaAndroidTest :app:testQaUnitTest --offline --console=plain` succeeded on the Android 17 `Pixel_9_Pro_XL` AVD. Instrumentation XML: 36 tests, 0 failures/errors, 4 expected harness/process-death skips; QA JVM results: 74/74. The ADB preflight required only `emulator-5554` and verified `ro.kernel.qemu=1`.
+- Foreground sync notification reliability: an earlier full run missed the notification-shade card although an isolated run passed. The reusable instrumentation now separately waits for Android's active notification, clears any prior shade state, then checks the rendered SystemUI card with diagnostic text on failure. The focused case passed, then the complete AVD suite passed with it included. No playback/notification production behavior changed.
+- The isolated FastAPI-to-Android HTTPS integration passed 2/2. It now confirms the actual Account screen renders the account-only storage summary after the API returns the synthetic account's attributed bytes; it also covers sign-in, streamed playback, playlist preview, offline sync and Statistics. Temporary database, account, certificate and synthetic audio only.
+- Latest debug APK: `android/app/build/outputs/apk/debug/app-debug.apk` (ignored; not committed). Physical Pixel remains untouched.
+- Review of M4–M9 found no remaining automated implementation blocker. Consolidated physical acceptance remains pending; see the checklist below. Do not mark the milestones complete before those checks.
+
 ## Latest verification — Android offline cache and populated library (2026-12-11)
 
 - `OfflineStoreIntegrationTest.cachedSnapshotRetainsLibraryRuleMetadataAndV3MigrationPreservesLegacyRows` passed on Android 17 `Pixel_9_Pro_XL`. The test reopens a version 4 cache and compares complete `Track` metadata, then opens a synthetic version 3 SQLite database and verifies the legacy row survives with safe defaults for the four new columns.

@@ -188,6 +188,19 @@ class FastApiBackendIntegrationTest {
             InstrumentationRegistry.getInstrumentation().runOnMainSync { MediaController.releaseFuture(playbackFuture) }
         }
         onElement { contentDescription == "Open account settings" }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Server storage")), 10_000L)) {
+            "The Account screen did not show the server storage section"
+        }
+        val storageDeadline = SystemClock.elapsedRealtime() + 10_000L
+        var renderedStorageSummary: String? = null
+        while (renderedStorageSummary == null && SystemClock.elapsedRealtime() < storageDeadline) {
+            device.waitForIdle(100L)
+            renderedStorageSummary = device.findObjects(By.clazz(TextView::class.java))
+                .mapNotNull { it.text?.toString() }
+                .firstOrNull { it.endsWith(" contributed · no individual limit") }
+            if (renderedStorageSummary == null) SystemClock.sleep(50L)
+        }
+        assertNotNull("The Account screen should render the authenticated storage allowance", renderedStorageSummary)
         device.waitForIdle(5_000L)
         checkNotNull(device.wait(Until.findObject(By.text("Listening statistics")), 10_000L)) {
             "The Account screen did not show Listening statistics"
