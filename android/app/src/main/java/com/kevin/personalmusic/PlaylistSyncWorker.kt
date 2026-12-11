@@ -17,18 +17,19 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 class PlaylistSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     private val notificationId = 71
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val api = ServerApi(applicationContext)
+        val api = ServerApiProvider.create(applicationContext)
         val accountId = api.savedAccountId()
         if (accountId.isBlank()) return@withContext Result.success()
         val store = OfflineStore(applicationContext)
-        if (!store.hasBackgroundSyncWork(accountId)) return@withContext Result.success()
         try {
+            if (!store.hasBackgroundSyncWork(accountId)) return@withContext Result.success()
             setForeground(foregroundInfo())
             val snapshot = api.loadLibrary()
             if (snapshot.userId != accountId) return@withContext Result.success()
@@ -61,9 +62,13 @@ class PlaylistSyncWorker(context: Context, parameters: WorkerParameters) : Corou
         } catch (_: IOException) {
             store.setBackgroundSyncFailed(accountId, true)
             Result.retry()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             store.setBackgroundSyncFailed(accountId, true)
             Result.retry()
+        } finally {
+            store.close()
         }
     }
 
@@ -101,14 +106,19 @@ object PlaylistSyncScheduler {
 
     fun refresh(context: Context) {
         val appContext = context.applicationContext
-        val api = ServerApi(appContext)
+        val api = ServerApiProvider.create(appContext)
         val accountId = api.savedAccountId()
         val store = OfflineStore(appContext)
-        if (accountId.isBlank() || !store.hasBackgroundSyncWork(accountId)) {
+        val (hasWork, wifiOnly) = try {
+            (accountId.isNotBlank() && store.hasBackgroundSyncWork(accountId)) to store.wifiOnly()
+        } finally {
+            store.close()
+        }
+        if (!hasWork) {
             WorkManager.getInstance(appContext).cancelUniqueWork(UNIQUE_WORK_NAME)
             return
         }
-        val networkType = if (store.wifiOnly()) NetworkType.UNMETERED else NetworkType.CONNECTED
+        val networkType = if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
         val constraints = Constraints.Builder().setRequiredNetworkType(networkType).build()
         val work = PeriodicWorkRequestBuilder<PlaylistSyncWorker>(6, TimeUnit.HOURS)
             .setConstraints(constraints)

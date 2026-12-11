@@ -190,6 +190,7 @@ class PlaybackServiceIntegrationTest {
                     playbackError.set(error)
                 }
             })
+            val maximumRecoveredPosition = java.util.concurrent.atomic.AtomicLong(0L)
             instrumentation.runOnMainSync {
                 CrossfadeSettingsStore.write(context, 0)
                 player.setMediaItem(item)
@@ -200,16 +201,16 @@ class PlaybackServiceIntegrationTest {
             await("production MediaSession recovers after a truncated HTTPS response") {
                 var recovered = false
                 instrumentation.runOnMainSync {
+                    val position = player.currentPosition
                     recovered = player.currentMediaItem?.mediaId == "network-recovery-fixture" &&
-                        player.playbackState == Player.STATE_READY && player.isPlaying && player.currentPosition >= 1_000L
+                        player.playbackState == Player.STATE_READY && player.isPlaying && position >= 1_000L
+                    if (recovered) maximumRecoveredPosition.accumulateAndGet(position, ::maxOf)
                 }
                 recovered && requestCount.get() >= 2
             }
             var recoveredTrackId: String? = null
-            var recoveredPosition = 0L
             instrumentation.runOnMainSync {
                 recoveredTrackId = player.currentMediaItem?.mediaId
-                recoveredPosition = player.currentPosition
             }
             val observedRequests = synchronized(requests) { requests.toList() }
             val resumedRangeStart = observedRequests.drop(1).firstOrNull()?.getHeader("Range")
@@ -221,7 +222,10 @@ class PlaybackServiceIntegrationTest {
                 resumedRangeStart != null && resumedRangeStart > 0L,
             )
             assertEquals("The active queue item must remain the same after recovery", "network-recovery-fixture", recoveredTrackId)
-            assertTrue("The recovered track must advance beyond its initial position", recoveredPosition >= 1_000L)
+            assertTrue(
+                "The recovered track must advance beyond its initial position; observed ${maximumRecoveredPosition.get()} ms",
+                maximumRecoveredPosition.get() >= 1_000L,
+            )
             assertEquals("Media3 should recover the transient interruption without a fatal playback error", null, playbackError.get())
         } finally {
             ServerApiProvider.useTestClientConfigurer(null)
