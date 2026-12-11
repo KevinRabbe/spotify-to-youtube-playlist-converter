@@ -2,6 +2,15 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — Android crossfade checkpoint (2026-12-11)
+
+- Device: existing `Pixel_9_Pro_XL` AVD, Android 17 / API 37, serial `emulator-5554`; no physical device was connected or targeted.
+- From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:assembleQa :app:assembleQaAndroidTest :app:testQaUnitTest --offline --rerun-tasks` — QA app and instrumentation APKs compiled; 72 JVM tests passed.
+- From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:connectedQaAndroidTest --offline --rerun-tasks` — 24 instrumentation cases, 0 failures, 0 errors and 3 conditional skips. The skips are the FastAPI wrapper-only test and two authenticated process-death wrapper phases; dedicated harnesses run those checks separately.
+- `PlaybackServiceIntegrationTest.configuredCrossfadeOverlapsTracksAndTransfersTheMediaSessionAtFullVolume` played generated 8-second 440 Hz, 660 Hz and 550 Hz WAVs through the production MediaSession service with shuffle and repeat-all enabled. The service log records a 1,947 ms crossfade and completion at 1,786 ms into the selected next item. Assertions verified reduced outgoing player volume during the fade, continued READY/playing state, correct shuffled next item, preserved shuffle/repeat modes and restoration of saved master volume after handoff. This measures Media3 player state/volume, not acoustic output.
+- The same run passed notification shade and swipe-lock-screen media controls, the existing Android UI journey, storage summary and offline transfer cases. Three skips remain as described above; the dedicated FastAPI and process-death wrappers remain the verification route for those cases.
+- `android/app/build/outputs/apk/qa/app-qa.apk` and the instrumentation APK are generated ignored artifacts. Physical audio quality, equalizer output and track-to-track loudness normalization remain unverified/incomplete.
+
 ## Latest verification — Android emulator instrumentation baseline (2026-12-10)
 
 - Device: existing `Pixel_9_Pro_XL` AVD, Android 17 / API 37, serial `emulator-5554`. Commands are pinned to this emulator; the owner's physical phone was not targeted.

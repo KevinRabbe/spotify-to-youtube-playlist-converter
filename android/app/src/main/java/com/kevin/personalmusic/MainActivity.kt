@@ -2174,7 +2174,7 @@ class MainActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         transport.addView(playerAction("Next track", "›") { controller?.seekToNextMediaItem() })
         card.addView(transport)
-        val savedVolume = controller?.volume ?: PlaybackVolumeStore.read(this)
+        val savedVolume = PlaybackVolumeStore.read(this)
         val volumeLabel = AndroidUi.label(this, "Volume · ${PlaybackVolumePolicy.label(savedVolume)}", 13f, AndroidUi.SECONDARY_TEXT)
         card.addView(volumeLabel)
         card.addView(SeekBar(this).apply {
@@ -2187,7 +2187,7 @@ class MainActivity : ComponentActivity() {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     if (!fromUser) return
                     val volume = PlaybackVolumePolicy.volume(progress)
-                    controller?.volume = volume
+                    PlaybackVolumeStore.write(this@MainActivity, volume)
                     volumeLabel.text = "Volume · ${PlaybackVolumePolicy.label(volume)}"
                 }
 
@@ -2223,6 +2223,26 @@ class MainActivity : ComponentActivity() {
     private fun renderAudioSettings(body: LinearLayout) {
         body.addView(AndroidUi.action(this, if (audioSettingsReturnDestination == "account") "Back to Settings" else "Back to Now Playing") {
             showDestination(audioSettingsReturnDestination)
+        })
+        body.addView(AndroidUi.label(this, "Crossfade", 18f, bold = true).apply { setPadding(0, 10.dp, 0, 2.dp) })
+        body.addView(AndroidUi.label(this, "Blend adjacent tracks on this device. Streaming and downloaded tracks use the same setting.", 13f, AndroidUi.SECONDARY_TEXT))
+        val crossfadeValue = AndroidUi.label(this, CrossfadePolicy.label(CrossfadeSettingsStore.read(this)), 12f, AndroidUi.SECONDARY_TEXT)
+        body.addView(crossfadeValue)
+        body.addView(SeekBar(this).apply {
+            max = CrossfadePolicy.MAX_DURATION_MS / CrossfadePolicy.STEP_MS
+            progress = CrossfadeSettingsStore.read(this@MainActivity) / CrossfadePolicy.STEP_MS
+            contentDescription = "Crossfade duration"
+            progressTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+            thumbTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) crossfadeValue.text = CrossfadePolicy.label(progress * CrossfadePolicy.STEP_MS)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    CrossfadeSettingsStore.write(this@MainActivity, (seekBar?.progress ?: progress) * CrossfadePolicy.STEP_MS)
+                }
+            })
         })
         body.addView(AndroidUi.label(this, "Equalizer", 18f, bold = true))
         body.addView(AndroidUi.label(this, "Five app controls are mapped to the bands exposed by Android’s active audio output. Some devices or output paths may ignore system audio effects.", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 5.dp, 0, 10.dp) })

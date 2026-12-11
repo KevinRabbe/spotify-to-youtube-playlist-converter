@@ -122,6 +122,27 @@ class AndroidUiTest {
         assertEquals("35%", PlaybackVolumePolicy.label(0.35f))
     }
 
+    @Test
+    fun crossfadeUsesBoundedEqualPowerEnvelopeAndReadableDurations() {
+        assertEquals(0, CrossfadePolicy.sanitize(-500))
+        assertEquals(0, CrossfadePolicy.sanitize(750))
+        assertEquals(3_000, CrossfadePolicy.sanitize(3_999))
+        assertEquals(CrossfadePolicy.MAX_DURATION_MS, CrossfadePolicy.sanitize(99_000))
+        assertEquals("Off", CrossfadePolicy.label(0))
+        assertEquals("5 sec", CrossfadePolicy.label(5_000))
+
+        val start = CrossfadePolicy.gains(0f)
+        val middle = CrossfadePolicy.gains(0.5f)
+        val end = CrossfadePolicy.gains(1f)
+        assertEquals(1f, start.outgoing)
+        assertEquals(0f, start.incoming)
+        assertEquals(1f, middle.outgoing * middle.outgoing + middle.incoming * middle.incoming, 0.0001f)
+        assertEquals(0f, end.outgoing)
+        assertEquals(1f, end.incoming)
+        assertEquals(0f, CrossfadePolicy.gains(-1f).incoming)
+        assertEquals(1f, CrossfadePolicy.gains(2f).incoming)
+    }
+
     private class FakeSessionEqualizer(val sessionId: Int) : SessionEqualizerEffect {
         override val centerFrequenciesHz = EqualizerPolicy.targetFrequenciesHz
         override val minimumMillibels = -1_000

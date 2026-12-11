@@ -3,7 +3,7 @@ package com.kevin.personalmusic
 import android.content.Context
 
 internal object AudioSettingsStore {
-    private const val PREFERENCES = "playback_audio"
+    internal const val PREFERENCES = "playback_audio"
     internal const val SETTINGS_KEY = "equalizer_settings"
 
     fun read(context: Context): EqualizerSettings {
@@ -30,7 +30,7 @@ internal object PlaybackVolumePolicy {
 
 internal object PlaybackVolumeStore {
     private const val PREFERENCES = "playback_audio"
-    private const val VOLUME_KEY = "playback_volume"
+    internal const val VOLUME_KEY = "playback_volume"
 
     fun read(context: Context): Float = PlaybackVolumePolicy.sanitize(
         context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
@@ -40,6 +40,21 @@ internal object PlaybackVolumeStore {
     fun write(context: Context, volume: Float) {
         context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
             .putFloat(VOLUME_KEY, PlaybackVolumePolicy.sanitize(volume))
+            .apply()
+    }
+}
+
+internal object CrossfadeSettingsStore {
+    internal const val DURATION_KEY = "crossfade_duration_ms"
+
+    fun read(context: Context): Int = CrossfadePolicy.sanitize(
+        context.applicationContext.getSharedPreferences(AudioSettingsStore.PREFERENCES, Context.MODE_PRIVATE)
+            .getInt(DURATION_KEY, CrossfadePolicy.DEFAULT_DURATION_MS),
+    )
+
+    fun write(context: Context, durationMs: Int) {
+        context.applicationContext.getSharedPreferences(AudioSettingsStore.PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putInt(DURATION_KEY, CrossfadePolicy.sanitize(durationMs))
             .apply()
     }
 }

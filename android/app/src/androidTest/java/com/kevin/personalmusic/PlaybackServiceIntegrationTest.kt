@@ -148,6 +148,68 @@ class PlaybackServiceIntegrationTest {
     }
 
     @Test
+    fun configuredCrossfadeOverlapsTracksAndTransfersTheMediaSessionAtFullVolume() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val previousDuration = CrossfadeSettingsStore.read(context)
+        val first = wavFile("crossfade-first.wav", seconds = 8, frequency = 440)
+        val second = wavFile("crossfade-second.wav", seconds = 8, frequency = 660)
+        val third = wavFile("crossfade-third.wav", seconds = 8, frequency = 550)
+        val player = requireNotNull(controller)
+        val normalVolume = PlaybackVolumeStore.read(context)
+        val observedFade = AtomicBoolean(false)
+        val expectedNextId = java.util.concurrent.atomic.AtomicReference("")
+        val listener = object : Player.Listener {
+            override fun onVolumeChanged(volume: Float) {
+                if (volume < normalVolume * 0.9f) observedFade.set(true)
+            }
+        }
+        try {
+            instrumentation.runOnMainSync {
+                player.addListener(listener)
+                CrossfadeSettingsStore.write(context, 2_000)
+                player.setMediaItems(listOf(
+                    mediaItem("crossfade-first", "Crossfade first", first),
+                    mediaItem("crossfade-second", "Crossfade second", second),
+                    mediaItem("crossfade-third", "Crossfade third", third),
+                ))
+                player.repeatMode = Player.REPEAT_MODE_ALL
+                player.shuffleModeEnabled = true
+                expectedNextId.set(player.getMediaItemAt(player.nextMediaItemIndex).mediaId)
+                player.prepare()
+                player.play()
+            }
+
+            await("crossfade first track playing") {
+                var ready = false
+                instrumentation.runOnMainSync {
+                    ready = player.playbackState == Player.STATE_READY && player.isPlaying &&
+                        player.currentMediaItem?.mediaId == "crossfade-first"
+                }
+                ready
+            }
+            await("crossfade to second track with overlap", timeoutMs = 14_000) {
+                var handedOff = false
+                instrumentation.runOnMainSync {
+                    handedOff = player.playbackState == Player.STATE_READY && player.isPlaying &&
+                        player.currentMediaItem?.mediaId == expectedNextId.get() && player.currentPosition >= 1_000L
+                }
+                handedOff
+            }
+            assertTrue("MediaSession player volume should expose the outgoing fade before handoff", observedFade.get())
+            instrumentation.runOnMainSync {
+                assertEquals("Incoming player should restore the saved master volume", normalVolume, player.volume, 0.02f)
+                assertEquals("Crossfade must preserve repeat mode", Player.REPEAT_MODE_ALL, player.repeatMode)
+                assertTrue("Crossfade must preserve shuffle mode", player.shuffleModeEnabled)
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                player.removeListener(listener)
+                CrossfadeSettingsStore.write(context, previousDuration)
+            }
+        }
+    }
+
+    @Test
     fun preparedLocalPlaylistTransitionsWithoutReturningToBuffering() {
         val first = wavFile("gapless-first.wav", seconds = 1, frequency = 440)
         val second = wavFile("gapless-second.wav", seconds = 5, frequency = 440)

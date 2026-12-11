@@ -26,6 +26,10 @@
 - Backups contain the shared database state and therefore require administrator permissions. Permanent media deletion is administrator-only and checks references after removing the administrator’s library entry. Removing a playlist leaves the physical file intact.
 - `downloads/backups/` contains the M0 recovery checkpoint and later source/data checkpoints.
 
+## Android playback
+
+- The native client owns playback in `PlaybackService` through a Media3 `MediaSession`. Crossfade is optional and device-local. When enabled, a standby ExoPlayer prepares the next queue item, copies the active player's shuffle order and repeat mode, applies an equal-power volume envelope, and transfers the session to the incoming player after the overlap. The app persists a separate master volume; the service applies that master level to either player and the fade envelope. This is Android-only behavior and remains subject to real-output acceptance.
+
 ## Authentication and devices
 
 - Passwords use PBKDF2-HMAC-SHA256 with a per-password random salt and 310,000 rounds.
