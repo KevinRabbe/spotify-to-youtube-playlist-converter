@@ -10,6 +10,19 @@
 - Latest debug APK: `android/app/build/outputs/apk/debug/app-debug.apk` (ignored; not committed). Physical Pixel remains untouched.
 - Review of M4–M9 found no remaining automated implementation blocker. Consolidated physical acceptance remains pending; see the checklist below. Do not mark the milestones complete before those checks.
 
+## Consolidated physical acceptance — run once when the owner begins
+
+The latest APK and server should be started for the owner only after they explicitly begin this session. Keep the production library intact; for removal, verify the confirmation and cancel it on a real library item.
+
+1. Install/update and launch the latest APK, sign in, and confirm the private Tailscale HTTPS URL reaches the PC server.
+2. Stream a track over Tailscale; seek, use Next/Previous, lock the screen, and check notification plus lock-screen Play/Pause/Next controls.
+3. Download one track (and a playlist if available), turn Tailscale off and stop the PC server, then verify the downloaded items play offline and remote-only items stay unavailable. Reconnect and verify normal streaming resumes.
+4. In Library, check search, favorite swipe in both directions, the left-swipe removal confirmation (cancel it), manual playlist add/play/remove, and the Download all estimate/confirmation (cancel if the full library is not intended for the phone).
+5. Review portrait and landscape layout, text scaling, touch targets, library/playlist navigation and the persistent player on the Pixel.
+6. Listen through the intended speaker/headphone/Bluetooth outputs; assess EQ, normalization, crossfade and track transitions for audibility, clipping, gaps and background behavior.
+
+Record each item as pass, fail or not applicable. The emulator and synthetic integration checks do not substitute for this hardware and preference review. Do not use permanent server-file deletion during acceptance.
+
 ## Latest verification — Android offline cache and populated library (2026-12-11)
 
 - `OfflineStoreIntegrationTest.cachedSnapshotRetainsLibraryRuleMetadataAndV3MigrationPreservesLegacyRows` passed on Android 17 `Pixel_9_Pro_XL`. The test reopens a version 4 cache and compares complete `Track` metadata, then opens a synthetic version 3 SQLite database and verifies the legacy row survives with safe defaults for the four new columns.
