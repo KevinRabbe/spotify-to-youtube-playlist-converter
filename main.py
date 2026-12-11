@@ -1180,14 +1180,20 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
             duration_seconds = 0
             try:
                 from mutagen import File as MutagenFile
-                audio = MutagenFile(os.path.join(SONGS_DIR, filename), easy=True)
+                audio_path = os.path.join(SONGS_DIR, filename)
+                audio = MutagenFile(audio_path, easy=True)
                 if not audio:
-                    raise HTTPException(status_code=415, detail={"code": "audio_unreadable", "message": f"Could not read audio file: {original_name}"})
-                tags = audio.tags or {}
-                title = str((tags.get("title") or [title])[0])
-                artist = str((tags.get("artist") or [""])[0])
-                album = str((tags.get("album") or [""])[0])
-                duration_seconds = int(float(getattr(audio.info, "length", 0) or 0))
+                    # Mutagen does not provide a parser for every supported format
+                    # (notably RIFF/WAVE). Validate those with the strict signature
+                    # and structural fallback instead of rejecting valid audio.
+                    storage_extension = os.path.splitext(filename)[1].lower() or extension
+                    title, artist, album, duration_seconds = _fallback_audio_check(audio_path, storage_extension, title)
+                else:
+                    tags = audio.tags or {}
+                    title = str((tags.get("title") or [title])[0])
+                    artist = str((tags.get("artist") or [""])[0])
+                    album = str((tags.get("album") or [""])[0])
+                    duration_seconds = int(float(getattr(audio.info, "length", 0) or 0))
             except ImportError:
                 storage_extension = os.path.splitext(filename)[1].lower() or extension
                 title, artist, album, duration_seconds = _fallback_audio_check(os.path.join(SONGS_DIR, filename), storage_extension, title)
