@@ -481,6 +481,19 @@ async function main() {
         assert.equal(pausedDuringFade.standbyPaused, true, "explicit pause should cancel and pause the preloaded player");
         await cdp.evaluate("document.querySelector('#btn_stop').click()");
 
+        await cdp.evaluate("document.querySelector('#library_play_all').click()");
+        await waitFor("stream preload before skip test", async () => await cdp.evaluate("!document.querySelector('#audio').paused && document.querySelector('#audio_standby').readyState>=2"));
+        await cdp.evaluate("{const audio=document.querySelector('#audio');audio.currentTime=Math.max(0,audio.duration-0.6)}");
+        await waitFor("overlap before explicit Next", async () => await cdp.evaluate("!document.querySelector('#audio_standby').paused && document.querySelector('#audio').volume<0.21"));
+        const skipDuringFadeTitle = await cdp.evaluate("document.querySelector('#np_title').textContent.trim()");
+        await cdp.evaluate("document.querySelector('#btn_next').click()");
+        await waitFor("explicit Next cancels the in-progress fade", async () => await cdp.evaluate(`!document.querySelector('#audio').paused && document.querySelector('#np_title').textContent.trim()!==${JSON.stringify(skipDuringFadeTitle)}`));
+        const skippedFade = await cdp.evaluate("({title:document.querySelector('#np_title').textContent.trim(),position:document.querySelector('#audio').currentTime,paused:document.querySelector('#audio').paused})");
+        assert.notEqual(skippedFade.title, skipDuringFadeTitle, "Next should advance from the outgoing item");
+        assert.ok(skippedFade.position < 1, `manual Next should start the selected track near the beginning: ${JSON.stringify(skippedFade)}`);
+        assert.equal(skippedFade.paused, false);
+        await cdp.evaluate("document.querySelector('#btn_stop').click()");
+
         const readerCreated = await fetch(`${base}/api/users`, {
             method: "POST", headers: { cookie, "content-type": "application/json", accept: "application/json" },
             body: JSON.stringify({ username: "browser-reader", password: "browser-reader-password", role: "user" }),
