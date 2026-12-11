@@ -291,6 +291,11 @@
         if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<0||from>=values.length||to>=values.length||from===to)return null;
         const result=values.slice(),[item]=result.splice(from,1);result.splice(to,0,item);return result;
     }
+    function moveUpcomingQueueItem(queue,currentIndex,from,to){
+        if(!Array.isArray(queue)||!Number.isInteger(currentIndex)||!Number.isInteger(from)||!Number.isInteger(to))return null;
+        if(from<=currentIndex||to<=currentIndex)return null;
+        return moveItem(queue,from,to);
+    }
     function builderQuery(query,quick,advanced){
         const filters=[];
         if(query.trim())filters.push({logic:"or",rules:["title","artist","album","genre","custom_tags"].map(field=>({field,operator:"contains",value:query.trim()}))});
@@ -433,5 +438,5 @@
         }
         return result;
     }
-    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,intelligentShuffle,moveItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox,statDuration,statBuckets};
+    return {icon,setIcon,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,intelligentShuffle,moveItem,moveUpcomingQueueItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox,statDuration,statBuckets};
 });

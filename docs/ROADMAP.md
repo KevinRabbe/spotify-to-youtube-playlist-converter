@@ -535,6 +535,7 @@ Predefined automatic collections should be editable rule presets, not hardcoded 
 - Convenient context menus.
 - Efficient track selection.
 - Drag-and-drop playlist and queue management.
+- In the browser playback queue, upcoming tracks can be dragged to reorder; the current and played portion remains fixed. Keyboard-accessible Move Up/Down controls remain available. Native Android retains its explicit move controls.
 - Configurable library presentation.
 - Personal Home page configuration.
 - Consistent settings interface.

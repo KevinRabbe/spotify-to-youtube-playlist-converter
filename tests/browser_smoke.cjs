@@ -407,6 +407,12 @@ async function main() {
         const naturalStart = await cdp.evaluate("document.querySelector('#np_title').textContent.trim()");
         await waitFor("natural online track transition", async () => await cdp.evaluate(`!document.querySelector('#audio').paused && document.querySelector('#np_title').textContent.trim()!==${JSON.stringify(naturalStart)} && document.querySelector('#audio').readyState>=2`), 15000);
         const naturalTransition = await cdp.evaluate("({title:document.querySelector('#np_title').textContent.trim(),paused:document.querySelector('#audio').paused,readyState:document.querySelector('#audio').readyState})");
+        const queueDrag = await cdp.evaluate(`(()=>{const list=document.querySelector('#queue_list'),rows=[...list.querySelectorAll('.queue-item')],active=rows.findIndex(row=>row.classList.contains('active')),source=rows[active+2],target=rows[active+1];if(!source||!target)return {error:'not enough upcoming tracks',count:rows.length,active};const before=rows.map(row=>row.dataset.vid),activeId=rows[active].dataset.vid,transfer=new DataTransfer();source.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:transfer}));target.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:transfer}));target.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));source.dispatchEvent(new DragEvent('dragend',{bubbles:true,cancelable:true,dataTransfer:transfer}));const after=[...list.querySelectorAll('.queue-item')].map(row=>row.dataset.vid);return {active,activeId,before,after,activeDraggable:rows[active].draggable}})()`);
+        assert.equal(queueDrag.error,undefined,`queue drag fixture: ${JSON.stringify(queueDrag)}`);
+        assert.equal(queueDrag.after[queueDrag.active],queueDrag.activeId,"dragging upcoming tracks must not move the active track");
+        const expectedQueue=queueDrag.before.slice();[expectedQueue[queueDrag.active+1],expectedQueue[queueDrag.active+2]]=[expectedQueue[queueDrag.active+2],expectedQueue[queueDrag.active+1]];
+        assert.deepEqual(queueDrag.after,expectedQueue,"drop should reorder only the two upcoming tracks");
+        assert.equal(queueDrag.activeDraggable,false,"the active track is not draggable");
         await cdp.evaluate("document.querySelector('#btn_stop').click()");
 
         await cdp.evaluate("document.querySelector('#nav_account').click()");

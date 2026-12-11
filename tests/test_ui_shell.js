@@ -367,6 +367,15 @@ test("playlist overview filters and sorts without changing input; shuffled snaps
     assert.deepEqual(ui.moveItem(["a","b","c"],0,2),["b","c","a"]);
     assert.equal(ui.moveItem(["a"],0,3),null);
 });
+test("queue drag reorders upcoming tracks without changing current or played items",()=>{
+    const queue=["played","current","next-a","next-b","next-a"];
+    assert.deepEqual(ui.moveUpcomingQueueItem(queue,1,3,2),["played","current","next-b","next-a","next-a"]);
+    assert.deepEqual(ui.moveUpcomingQueueItem(queue,1,2,4),["played","current","next-b","next-a","next-a"]);
+    assert.equal(ui.moveUpcomingQueueItem(queue,1,1,3),null,"the active track cannot be dragged");
+    assert.equal(ui.moveUpcomingQueueItem(queue,1,3,0),null,"played tracks cannot receive a drop");
+    assert.equal(ui.moveUpcomingQueueItem(queue,1,9,2),null,"out-of-range drag positions are rejected");
+    assert.deepEqual(ui.moveUpcomingQueueItem(["a","b","c"],-1,0,2),["b","c","a"],"a new queue can be reordered before playback starts");
+});
 test("intelligent shuffle spaces artists when possible and preserves every occurrence",()=>{
     const tracks=[{id:"a1",artist:"Artist A"},{id:"a2",artist:" artist a "},{id:"b1",artist:"Artist B"},{id:"c1",artist:"Artist C"}];
     const result=ui.intelligentShuffle(tracks,{avoidSameArtist:true},()=>0.5);

@@ -1179,8 +1179,7 @@
         function isPlayable(id){return state.library?.songs?.[id]?.health_status==="ok";}
         function setPlaybackState(label,retry=false){setText($("#playback_state"),label);$("#btn_retry_audio").hidden=!retry;}
         function moveQueueItem(from,to){
-            if(from<=state.queueIndex||to<=state.queueIndex)return;
-            const moved=MusicShell.moveItem(state.queue,from,to);
+            const moved=MusicShell.moveUpcomingQueueItem(state.queue,state.queueIndex,from,to);
             if(!moved)return;
             state.queue=moved;renderQueue();
         }
@@ -1788,7 +1787,7 @@
                 const upDisabled = idx <= state.queueIndex+1 || idx===0 ? "disabled" : "";
                 const downDisabled = idx <= state.queueIndex || idx === state.queue.length - 1 ? "disabled" : "";
                 return `
-                    <div class="queue-item${isActive ? " active" : ""}${isFlash ? " flash" : ""}" data-idx="${idx}" data-vid="${escapeHtml(vid)}">
+                    <div class="queue-item${isActive ? " active" : ""}${isFlash ? " flash" : ""}" data-idx="${idx}" data-vid="${escapeHtml(vid)}" draggable="${idx>state.queueIndex?"true":"false"}"${idx>state.queueIndex?' aria-label="Drag to reorder upcoming track" title="Drag to reorder"':""}>
                         <button type="button" class="queue-main" title="Play">
                             <div class="qi-title">${idx+1}. ${escapeHtml(title)}</div>
                             <div class="qi-sub">${escapeHtml(artist || "")} · ${fmtDuration(state.library?.songs?.[vid]?.duration_seconds)}${idx<state.queueIndex?" · Played":isActive?" · Current":""}${isPlayable(vid)?"":" · Unavailable"}</div>
@@ -3132,6 +3131,30 @@
         });
         $("#btn_queue_shuffle").addEventListener("click",()=>{state.queue=MusicShell.shuffleUpcoming(state.queue,state.queueIndex);renderQueue();});
         $("#btn_queue_smart_shuffle").addEventListener("click",smartShuffleUpcoming);
+        const queueList=$("#queue_list");
+        let queueDragIndex=null;
+        queueList.addEventListener("dragstart",event=>{
+            const row=event.target.closest(".queue-item");
+            const index=Number(row?.dataset.idx);
+            if(!row||row.draggable!==true||!Number.isInteger(index)||index<=state.queueIndex){event.preventDefault();return;}
+            queueDragIndex=index;
+            event.dataTransfer?.setData("text/plain",String(index));
+            if(event.dataTransfer)event.dataTransfer.effectAllowed="move";
+        });
+        queueList.addEventListener("dragover",event=>{
+            const row=event.target.closest(".queue-item");
+            const index=Number(row?.dataset.idx);
+            if(queueDragIndex!==null&&Number.isInteger(index)&&index>state.queueIndex){event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect="move";}
+        });
+        queueList.addEventListener("drop",event=>{
+            const row=event.target.closest(".queue-item"),from=queueDragIndex;
+            queueDragIndex=null;
+            if(!row||from===null)return;
+            const to=Number(row.dataset.idx);
+            if(!Number.isInteger(to)||to<=state.queueIndex)return;
+            event.preventDefault();moveQueueItem(from,to);
+        });
+        queueList.addEventListener("dragend",()=>{queueDragIndex=null;});
 
         $("#library_advanced").addEventListener("click",()=>openSmartPlaylistEditor({rules:state.libraryRule||{logic:"and",rules:[],limit:5000}},null,"library"));
         $("#library_clear_filters").addEventListener("click",clearLibraryFilters);

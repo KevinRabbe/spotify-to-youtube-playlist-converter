@@ -2,7 +2,14 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
-## Latest verification — Android playlist preview and storage management (2026-12-11)
+## Latest verification — Browser queue drag-and-drop (2026-12-11)
+
+- `node --test tests/test_ui_shell.js` passed 42/42. The added reusable queue-move policy preserves duplicate occurrences and rejects movement of the active or played portion and invalid indexes.
+- `node tests/browser_smoke.cjs` passed against Chrome with 12 generated tracks on an isolated local server. During HTML audio playback, the smoke dispatched a drag-and-drop event sequence from the second upcoming item onto the next item and verified the active entry stayed fixed and only those two upcoming entries swapped. The same run exercised streamed and natural track transitions, storage administration/account isolation, zero JavaScript exceptions and no desktop/mobile horizontal overflow.
+- `MODE=local .venv\Scripts\python.exe -m unittest discover -s tests -q` passed 79 tests with 1 environment-related Windows symlink-fixture skip. `git diff --check` and JavaScript syntax checks passed.
+- This checkpoint does not change Android playback or the server storage implementation. The physical Pixel remains untouched; Android hardware acceptance remains pending.
+
+## Prior verification — Android playlist preview and storage management (2026-12-11)
 
 - Android QA on the existing `Pixel_9_Pro_XL` AVD (Android 17/API 37; `emulator-5554`): `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` succeeded with 28 instrumentation cases, 24 passed, 4 expected harness-only skips, 0 failures/errors; Android JVM 74/74; debug APK assembled at `android/app/build/outputs/apk/debug/app-debug.apk` (ignored).
 - The dedicated isolated FastAPI-to-Android HTTPS harness passed 2/2. It streams synthetic audio while the actual app task is backgrounded, verifies native playlist preview/restore through the UI, checks the Statistics screen, and uses temporary accounts, media and database only. The focused service test also passes preview switching and restoration of a previously paused queue.
@@ -15,7 +22,7 @@
 - QA JVM tests: `:app:testQaUnitTest` passed 74/74. Added assertions cover small listening values, normalized bar heights, and 30-day/12-month bucket sequence boundaries.
 - Dedicated Android HTTPS integration: `android/scripts/verify_fastapi_android_integration.ps1` passed with a disposable FastAPI account, temporary SQLite/media roots, and one synthetic five-second listening event. UI Automator authenticated, browsed the fixture, opened Account → Listening statistics, and verified the chart title and accessible `5 sec` bucket. This is emulator/UI integration evidence; the app was not rendered on a physical Pixel.
 - Full Android run on `Pixel_9_Pro_XL` AVD (Android 17/API 37; serial `emulator-5554`): `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --rerun-tasks --console=plain` succeeded; 27 instrumentation cases, 23 passed, 0 failures, 4 wrapper-only skips; JVM 74/74; debug APK assembled at `android/app/build/outputs/apk/debug/app-debug.apk` (ignored). The skipped harness cases are run by dedicated wrappers, including the FastAPI integration above.
-- Cross-platform regression: `MODE=local python -m unittest discover -s tests -q` — 79 passed, 1 Windows symlink-fixture skip; `node --test tests/test_ui_shell.js` — 41/41; `node tests/browser_smoke.cjs` passed with synthetic music, streamed/natural transitions, storage-limit/role isolation, zero browser exceptions and no desktop/mobile overflow. `git diff --check` passes.
+- Cross-platform regression at that Android checkpoint: `MODE=local python -m unittest discover -s tests -q` — 79 passed, 1 Windows symlink-fixture skip; browser DOM — 41/41 at that revision; `node tests/browser_smoke.cjs` passed with synthetic music, streamed/natural transitions, storage-limit/role isolation, zero browser exceptions and no desktop/mobile overflow. `git diff --check` passes.
 - No real library, personal database, physical phone, or physical audio output was used. M4–M9 and overall M9 visual/product acceptance remain open; physical visual and audio acceptance are pending.
 
 ## Latest verification — Android playback resilience (2026-12-11)

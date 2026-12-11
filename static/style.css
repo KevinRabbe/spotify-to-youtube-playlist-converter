@@ -544,6 +544,8 @@ input[type="search"]:focus, input[type="url"]:focus, input[type="text"]:focus {
 }
 
 .queue-item:hover { background: rgba(255, 255, 255, 0.06); }
+.queue-item[draggable="true"] { cursor: grab; }
+.queue-item[draggable="true"]:active { cursor: grabbing; }
 .queue-item.active { border-color: rgba(32, 224, 210, 0.45); background: rgba(32, 224, 210, 0.08); }
 .queue-item.flash {
     border-color: rgba(96, 255, 240, 0.58);
