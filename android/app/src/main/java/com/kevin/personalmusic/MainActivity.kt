@@ -3083,8 +3083,12 @@ class MainActivity : ComponentActivity() {
     private fun connectController() {
         controller?.release()
         controller = null
-        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        val future = MediaController.Builder(this, token).buildAsync()
+        // Media3 defers the service unbind until the session release response (or
+        // timeout). Bind with the application context so Activity recreation
+        // cannot auto-unbind this connection before that deferred cleanup runs.
+        val appContext = applicationContext
+        val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
+        val future = MediaController.Builder(appContext, token).buildAsync()
         controllerFuture = future
         future.addListener({
             val player = try {

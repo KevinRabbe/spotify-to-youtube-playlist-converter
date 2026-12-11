@@ -58,11 +58,12 @@ class MainActivityUiTest {
         watchFor(PermissionDialog) { clickAllow() }
         val previousCrossfadeDuration = CrossfadeSettingsStore.read(context)
         val previousNormalization = LoudnessNormalizationSettingsStore.read(context)
+        val previousVolume = PlaybackVolumeStore.read(context)
 
         val account = "offline-ui-fixture"
-        val audio = syntheticWav()
+        val audio = syntheticWav(durationSeconds = 120)
         val hash = MessageDigest.getInstance("SHA-256").digest(audio).joinToString("") { "%02x".format(it) }
-        val track = Track("offline-fixture-track", "Offline fixture track", "Synthetic artist", "Test album", 2, "", hash, audio.size.toLong(), false)
+        val track = Track("offline-fixture-track", "Offline fixture track", "Synthetic artist", "Test album", 120, "", hash, audio.size.toLong(), false)
         val remoteOnlyTrack = Track(
             "remote-only-fixture-track", "Remote only fixture track", "Synthetic artist", "Test album", 3, "",
             "f".repeat(64), 1_234L, false,
@@ -93,6 +94,9 @@ class MainActivityUiTest {
         val controller = controllerFuture.get(10, TimeUnit.SECONDS)
         val airplaneModeWasOn = device.executeShellCommand("settings get global airplane_mode_on").trim() == "1"
         try {
+            // Device audio preferences intentionally survive app-state resets,
+            // so give this toggle assertion a deterministic starting value.
+            LoudnessNormalizationSettingsStore.write(context, false)
             if (!airplaneModeWasOn) device.executeShellCommand("cmd connectivity airplane-mode enable")
             assertEquals("The AVD should be offline during the local playback assertion", "1", device.executeShellCommand("settings get global airplane_mode_on").trim())
             onElement { contentDescription == "Play Offline fixture track by Synthetic artist" }.click()
@@ -144,6 +148,7 @@ class MainActivityUiTest {
             instrumentation.runOnMainSync {
                 CrossfadeSettingsStore.write(context, previousCrossfadeDuration)
                 LoudnessNormalizationSettingsStore.write(context, previousNormalization)
+                PlaybackVolumeStore.write(context, previousVolume)
                 runCatching { controller.pause(); controller.clearMediaItems() }
                 MediaController.releaseFuture(controllerFuture)
             }
@@ -414,6 +419,7 @@ class MainActivityUiTest {
             onElement { textAsString() == "Playlist tracks · 1" }
             onElement { textAsString() == "Builder playlist song" }
             onElement { textAsString() == "Builder available song" }
+            assertActivityMediaControllerConnectsAfterRecreation()
             onElement { textAsString() == "Add 1 selected" }
             assertInteractiveControlsAreNamed("Landscape playlist builder")
             val paneCenters = IntArray(2)
@@ -440,6 +446,7 @@ class MainActivityUiTest {
             onElement { textAsString() == "Available" }
             onElement { textAsString() == "Playlist · 1" }
             onElement { textAsString() == "Add 1 selected" }
+            assertActivityMediaControllerConnectsAfterRecreation()
             assertEquals("available", playlistEditorPaneForTest())
             assertEquals("available", device.findObject(By.desc("Search available music")).text)
         } finally {
@@ -457,9 +464,27 @@ class MainActivityUiTest {
         return value[0]
     }
 
-    private fun syntheticWav(): ByteArray {
+    private fun assertActivityMediaControllerConnectsAfterRecreation() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val deadline = android.os.SystemClock.elapsedRealtime() + 10_000
+        var connected = false
+        while (!connected && android.os.SystemClock.elapsedRealtime() < deadline) {
+            instrumentation.runOnMainSync {
+                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().singleOrNull()
+                val controller = activity?.let {
+                    MainActivity::class.java.getDeclaredField("controller").apply { isAccessible = true }.get(it) as? MediaController
+                }
+                connected = controller?.isConnected == true
+            }
+            if (!connected) android.os.SystemClock.sleep(50)
+        }
+        assertTrue("The recreated Activity should reconnect to its MediaSession", connected)
+    }
+
+    private fun syntheticWav(durationSeconds: Int = 2): ByteArray {
         val rate = 16_000
-        val samples = rate * 2
+        val samples = rate * durationSeconds
         val dataBytes = samples * 2
         val buffer = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
         buffer.put("RIFF".toByteArray(Charsets.US_ASCII)); buffer.putInt(36 + dataBytes)

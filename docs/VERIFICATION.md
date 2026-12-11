@@ -2,6 +2,13 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — MediaController lifecycle and Android regression (2026-12-11)
+
+- The combined Android UI suite exposed `IllegalArgumentException: Service not registered` while Media3 deferred a controller service unbind across Activity teardown. `MainActivity.connectController()` now creates the controller with `applicationContext`, so Activity destruction cannot implicitly unregister its service binding before Media3 cleanup. The responsive-playlist UI Automator case verifies the recreated Activity reconnects to its MediaSession after both landscape and portrait rotation.
+- The same suite found state leakage in its own assertions. The offline-playback UI test now saves and restores the device's loudness-normalization and master-volume preferences, begins the normalization assertion from a deterministic disabled setting, and uses a 120-second synthetic WAV so emulator load cannot finish the two-second fixture before the READY/playing assertion.
+- Focused `MainActivityUiTest` passed 5/5 on the Android 17 `Pixel_9_Pro_XL` AVD. Full command `$env:JAVA_HOME='F:\\android_studio\\jbr'; $env:ANDROID_SERIAL='emulator-5554'; .\\gradlew.bat :app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` passed: instrumentation 34 total, 30 passed, 4 expected harness-only skips, 0 failures; QA JVM 74/74; debug APK assembled.
+- `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File .\\android\\scripts\\verify_fastapi_android_integration.ps1` passed 2/2 on the same AVD using temporary server data, certificate and synthetic audio. Airplane mode was confirmed off after verification. The physical Pixel was not accessed.
+
 ## Latest verification — Mutagen metadata and WAV fallback (2026-12-11)
 
 - Installing the declared Mutagen dependency exposed that Mutagen returns no parser for valid RIFF/WAVE fixtures. The importer now routes unsupported-by-Mutagen formats through the existing signature and structural fallback; malformed WAV data still fails validation.
