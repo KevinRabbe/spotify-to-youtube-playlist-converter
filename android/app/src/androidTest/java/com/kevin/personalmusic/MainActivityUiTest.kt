@@ -62,9 +62,13 @@ class MainActivityUiTest {
         val audio = syntheticWav()
         val hash = MessageDigest.getInstance("SHA-256").digest(audio).joinToString("") { "%02x".format(it) }
         val track = Track("offline-fixture-track", "Offline fixture track", "Synthetic artist", "Test album", 2, "", hash, audio.size.toLong(), false)
+        val remoteOnlyTrack = Track(
+            "remote-only-fixture-track", "Remote only fixture track", "Synthetic artist", "Test album", 3, "",
+            "f".repeat(64), 1_234L, false,
+        )
         context.getSharedPreferences("device_state", android.content.Context.MODE_PRIVATE).edit().putString("account_id", account).commit()
         val store = OfflineStore(context)
-        store.saveSnapshot(account, LibrarySnapshot(account, listOf(track), emptyList()))
+        store.saveSnapshot(account, LibrarySnapshot(account, listOf(track, remoteOnlyTrack), emptyList()))
         File(context.filesDir, "offline-audio").apply { mkdirs() }.resolve(hash).writeBytes(audio)
         val reference = ContentValues().apply {
             put("account_id", account); put("track_id", track.id); put("sha256", hash); put("byte_size", audio.size.toLong())
@@ -81,6 +85,7 @@ class MainActivityUiTest {
         onElement { textAsString() == "Open downloaded music offline" }.click()
         onElement { textAsString() == "Device storage" }
         onElement { textAsString() == "Downloaded tracks" }
+        assertTrue("Offline Downloads must not list a server-only track", device.findObject(By.text("Remote only fixture track")) == null)
         onElement { contentDescription == "Play Offline fixture track by Synthetic artist" }
             .click()
         onElement { textAsString() == "Playing from Downloaded music" }
@@ -100,6 +105,11 @@ class MainActivityUiTest {
                 if (!playingLocalFixture) android.os.SystemClock.sleep(50)
             }
             assertTrue("Offline track should reach Media3 READY from its verified local file", playingLocalFixture)
+            instrumentation.runOnMainSync {
+                assertEquals("Offline playback must queue only verified local files", 1, controller.mediaItemCount)
+                assertEquals(track.id, controller.currentMediaItem?.mediaId)
+                assertEquals("file", controller.currentMediaItem?.localConfiguration?.uri?.scheme)
+            }
             onElement { contentDescription == "Open Now Playing: Offline fixture track" }.click()
             onElement { contentDescription == "Playback volume" }
             val volumeSlider = device.findObject(By.desc("Playback volume"))
