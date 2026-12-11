@@ -90,6 +90,17 @@
 | Android build/instrumentation | Not run | The Gradle wrapper could not open `C:\Users\kevin\.gradle\wrapper\...\gradle-9.6.0-bin.zip.lck` due to Windows access denied. Connected instrumentation remains protected by the ADB guard because the physical Pixel is visible; no ADB command was sent to it. This change only affects the Python server. |
 | Data and acceptance | Pending | All reproduction used a disposable temporary database and synthetic audio. No live database, library files, or physical phone were modified. Restart the server with this code before retrying Download; no Android APK update is expected. |
 
+## 2026-12-11 — Legacy catalog import and removal
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Reproduce delete failure | Pass | A temporary account/database with two legacy catalog entries and zero normalized `library_items` reproduced entries reappearing after `/api/songs/remove`. |
+| Removal behavior | Pass | The compatibility view now remembers removed legacy IDs and materializes remaining entries into the administrator's normal private collection on first mutation. Tests remove one entry and then the final entry; neither reappears, and library-only removal leaves files untouched. |
+| Import behavior | Pass | Uploading a synthetic WAV while the legacy catalog has no normalized entries preserves the old missing-file catalog row and adds the new track. Both become normal collection references. |
+| Backend regression | Pass | `$env:MODE='local'; $env:PYTHONPATH='tests'; .venv\Scripts\python.exe -m unittest test_remove_and_delete test_storage_management -v` — 14/14 passed. Full suite: 87 passed, 1 environment-related skip. |
+| Browser regression | Pass | `node --test tests/test_ui_shell.js` — 43/43; `node tests/browser_smoke.cjs` passed against temporary data and synthetic tracks, 0 JS exceptions. |
+| Live data | Pending | Tests use disposable databases and synthetic audio only. No live track was removed, imported, or moved. |
+
 ## 2026-12-11 — Android library download scroll retention
 
 | Check | Result | Evidence |

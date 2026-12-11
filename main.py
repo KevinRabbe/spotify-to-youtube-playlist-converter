@@ -190,6 +190,11 @@ def _canonical_to_legacy_view(canonical: dict, user_id: str = DEFAULT_USER_ID) -
     visible = set(database.accessible_track_sources(_database_path(), user_id))
     if user_id != DEFAULT_USER_ID or visible:
         songs = {key: value for key, value in songs.items() if key in visible}
+    else:
+        exclusions = canonical.get("legacy_catalog_exclusions")
+        excluded = set(exclusions.get(user_id) or []) if isinstance(exclusions, dict) else set()
+        if excluded:
+            songs = {key: value for key, value in songs.items() if key not in excluded}
     original_filenames = database.user_track_original_filenames(_database_path(), user_id)
     skip_counts = database.track_skip_counts(_database_path(), user_id)
     for source_id, song in list(songs.items()):
@@ -254,7 +259,13 @@ def _legacy_view_to_canonical(lib_view: dict, user_id: str = DEFAULT_USER_ID) ->
     libraries = canonical.get("user_libraries") if isinstance(canonical.get("user_libraries"), dict) else {}
     user_state = dict(states.get(user_id) or {})
     view_ids = {str(source_id) for source_id in (lib_view.get("songs") or {})}
-    visible = set(str(source_id) for source_id in (libraries.get(user_id) or []) if str(source_id) in view_ids)
+    legacy_admin_fallback = user_id == DEFAULT_USER_ID and not database.accessible_track_sources(_database_path(), user_id)
+    # Materialize the administrator's visible legacy fallback into normalized
+    # library membership on its first subsequent write. Otherwise the first
+    # new import/reference would make every old legacy entry disappear.
+    visible = view_ids if legacy_admin_fallback else set(
+        str(source_id) for source_id in (libraries.get(user_id) or []) if str(source_id) in view_ids
+    )
     for source_id, raw_song in (lib_view.get("songs") or {}).items():
         song = dict(raw_song) if isinstance(raw_song, dict) else {}
         user_state[str(source_id)] = {key: song.get(key) for key in ("favorite", "title_override", "play_count", "last_played_at", "original_filename")}
@@ -1069,6 +1080,10 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
         if not isinstance(collection_memberships, dict):
             collection_memberships = {}
             all_collection_memberships[user_id] = collection_memberships
+        if user_id == DEFAULT_USER_ID and not database.accessible_track_sources(_database_path(), user_id):
+            exclusions_by_user = state.get("legacy_catalog_exclusions")
+            exclusions = exclusions_by_user.get(user_id, []) if isinstance(exclusions_by_user, dict) else []
+            membership.update(set(str(source_id) for source_id in catalog) - set(str(value) for value in exclusions))
         target_source_ids = set(database.collection_track_sources(_database_path(), user_id).get(target_collection_id, []))
         imported_filename_keys = {
             _import_filename_key(original_names.get(track_id) or str(catalog.get(track_id, {}).get("filename") or ""))
@@ -2157,10 +2172,12 @@ def api_songs_remove(request: Request, payload: dict = Body(...)):
         lib["songs"] = songs
 
     removed = 0
+    removed_ids = []
     for vid in vids:
         if vid in songs:
             del songs[vid]
             removed += 1
+            removed_ids.append(vid)
 
     # Remove from all imported and local playlists.
     for pid, pdata in (lib.get("playlists") or {}).items():
@@ -2176,6 +2193,15 @@ def api_songs_remove(request: Request, payload: dict = Body(...)):
         pdata["video_ids"] = [v for v in cur if v not in vids]
         pdata["updated_at"] = now_iso()
 
+    if user_id == DEFAULT_USER_ID and removed_ids:
+        canonical = lib.get("_canonical")
+        if isinstance(canonical, dict):
+            exclusions_by_user = canonical.get("legacy_catalog_exclusions")
+            exclusions_by_user = dict(exclusions_by_user) if isinstance(exclusions_by_user, dict) else {}
+            excluded = set(str(source_id) for source_id in (exclusions_by_user.get(user_id) or []))
+            excluded.update(removed_ids)
+            exclusions_by_user[user_id] = sorted(excluded)
+            canonical["legacy_catalog_exclusions"] = exclusions_by_user
     CatalogService.save_user_library(lib, user_id)
     deleted_files = 0
     missing_files = 0

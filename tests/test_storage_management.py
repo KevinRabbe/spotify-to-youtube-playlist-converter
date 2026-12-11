@@ -99,6 +99,24 @@ class StorageManagementTests(unittest.TestCase):
         self.assertEqual(other_account.json()["songs"], {})
         self.assertEqual(self.user.get("/library/song/legacy").status_code, 404)
 
+    def test_import_preserves_legacy_admin_catalog_when_library_items_are_empty(self):
+        # Importing into a legacy catalog with no normalized collection links
+        # must migrate the existing visible tracks as well as the new track.
+        os.remove(os.path.join(main.SONGS_DIR, "legacy.mp3"))
+        state = database.load_state(main._database_path())
+        state["user_libraries"][main.DEFAULT_USER_ID] = []
+        database.save_state(main._database_path(), state, main.SONGS_DIR, main.DEFAULT_USER_ID)
+        with database.connection(main._database_path()) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM library_items").fetchone()[0], 0)
+
+        imported = self.import_one(self.admin, "new-track.wav", wav_fixture(217))
+        self.assertEqual(imported.status_code, 200, imported.text)
+        visible = self.admin.get("/api/library").json()["songs"]
+        self.assertEqual(set(visible), {"legacy", imported.json()["imported"][0]["track_id"]})
+        self.assertEqual(visible["legacy"]["health_status"], "missing_file")
+        with database.connection(main._database_path()) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM library_items").fetchone()[0], 2)
+
     def set_limits(self, global_limit=None, account_limits=None):
         response = self.admin.put("/api/storage/limits", json={
             "global_limit_bytes": global_limit,
