@@ -2,7 +2,14 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
-## Latest verification — Android Statistics visualization (2026-12-11)
+## Latest verification — Android playlist preview and storage management (2026-12-11)
+
+- Android QA on the existing `Pixel_9_Pro_XL` AVD (Android 17/API 37; `emulator-5554`): `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` succeeded with 28 instrumentation cases, 24 passed, 4 expected harness-only skips, 0 failures/errors; Android JVM 74/74; debug APK assembled at `android/app/build/outputs/apk/debug/app-debug.apk` (ignored).
+- The dedicated isolated FastAPI-to-Android HTTPS harness passed 2/2. It streams synthetic audio while the actual app task is backgrounded, verifies native playlist preview/restore through the UI, checks the Statistics screen, and uses temporary accounts, media and database only. The focused service test also passes preview switching and restoration of a previously paused queue.
+- The approved storage-management addition is already implemented on this branch. Current regressions independently passed: Python 79 tests with 1 Windows symlink-fixture skip, browser DOM 41/41, and rendered Chrome workflow for administrator global/account limits plus regular-user isolation. Storage migration leaves historical contributor attribution unknown when evidence is unavailable, while those bytes remain counted globally.
+- The physical Pixel was not accessed or updated. Device-specific audio, lock-screen and visual acceptance remains pending in the consolidated checklist below.
+
+## Earlier checkpoint — Android Statistics visualization (2026-12-11)
 
 - Android API changes aggregate sessions, starts, meaningful plays and skips per daily/monthly trend bucket alongside listened time. The native Statistics screen displays a compact vertical bar per calendar bucket for the selected metric, zero-fills missing dates/months, and uses accessible descriptions containing each bucket and its exact metric value. Sub-minute listening is displayed in seconds.
 - QA JVM tests: `:app:testQaUnitTest` passed 74/74. Added assertions cover small listening values, normalized bar heights, and 30-day/12-month bucket sequence boundaries.
@@ -202,18 +209,16 @@ The repository now includes Gradle wrapper scripts/JAR and JVM test sources. The
 
 ## Consolidated physical-device acceptance
 
-Do not repeatedly interrupt the owner. Automate where feasible and collect remaining checks into one session. Already confirmed: Tailscale sign-in/library access, individual download, airplane-mode playback with the server running, audio continuing while locked, and Next while the app is backgrounded. Do not ask for these again absent a regression.
+Routine QA is automated on `Pixel_9_Pro_XL`; do not ask for repeated spot checks. The owner previously confirmed Tailscale sign-in/library access, individual downloads, airplane-mode playback with the PC server still running, audio continuing when locked, and Next while the app is backgrounded. Repeat those only if a regression appears.
 
 Pending for the Pixel:
 
-- Review Android Home's quick-shortcut picker, saved manual/smart playlist links, Browse versus Play actions, compact track rows and featured Forgotten Favorites layout; verify another account does not inherit shortcuts. This is a visual and authenticated app/server acceptance check.
-- Background playlist sync shows a changing progress percentage, and a failed background sync displays its account-scoped retry warning on reconnect or when opening downloaded music offline.
-- Lock-screen media card and controls appear and respond on Android 17; global lock-screen notification visibility may need checking if diagnostics show it relevant.
-- Bluetooth transport controls and real audible behavior, if not already demonstrated.
-- Playback while the PC server is fully shut down, if automated testing cannot establish it.
-- Playlist offline sync and overlap/removal, once a populated playlist exists.
-- Android Smart shuffle uses the configured artist-spacing/favorite/discovery/skip preferences and remains stable with small or single-artist libraries.
-- Any genuinely physical-only mobile-data/VPN and seek scenario remaining after controlled integration tests.
+- **Lock screen and notifications:** confirm the media card and controls remain visible after locking, then test Play/Pause, Next and Previous on both a downloaded track and a streamed track while Tailscale/server access is available. The unlocked notification shade has shown a media card; lock-screen controls remain intermittent on the Pixel.
+- **Server-off offline use:** turn off the PC music server (leave the phone/network otherwise unchanged) and play a downloaded track. Airplane-mode playback was previously confirmed while the PC server remained on.
+- **Playlist workflow:** with a populated playlist, preview a song and stop it, confirm the previous queue resumes, then edit/reorder and enable offline sync. Retry playback with the PC server off; include an overlapping track if available. If no physical playlist exists, leave this item pending rather than manufacturing user data.
+- **Audio output:** listen to representative tracks with equalizer, normalization and crossfade individually enabled/disabled; confirm settings persist after app restart and that volume remains usable. Check Bluetooth transport only if those headphones/car controls are part of normal use.
+- **Visual acceptance:** review Home shortcuts/sections, Library modes and filters, playlist builder/preview, Statistics charts and Account storage summary at normal and larger font sizes. Check tap targets and scrolling on the Pixel; browser and emulator layouts are already automated.
+- **Remote route, if still needed:** from a non-home Wi-Fi/mobile network, verify Tailscale reconnect, HTTPS streaming and seeking. Ordinary tailnet sign-in/library access is already confirmed; only the outside-network route is still open.
 
 Never toggle the owner's network, wipe their app data or interrupt a live music session during unattended work.
 
