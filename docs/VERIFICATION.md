@@ -2,6 +2,14 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — Approved storage-management checkpoint audit (2026-12-11)
+
+- Audited revision `edd10d5c04f8681f8996265630512387e9b5bc66`. Server storage management was already present across the roadmap, architecture, status, code map, API, migration, admin panel and Android Account screen; no implementation change was needed.
+- `$env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -p 'test_storage_management.py' -q` — 7/7 passed. `test_database_migrations.py` — 5/5 passed. Full backend command `$env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 83 passed, 1 environment-related Windows symlink skip.
+- `node --test tests/test_ui_shell.js` — 42/42. `node tests/browser_smoke.cjs` passed against disposable data and generated audio, including rendered global/account limit editing, filesystem/deduplication display, regular-account isolation, streamed and natural playback transitions, no JavaScript exceptions and no desktop/mobile horizontal overflow.
+- On the Android 17 `Pixel_9_Pro_XL` AVD (`emulator-5554`), `$env:JAVA_HOME='F:\\android_studio\\jbr'; $env:ANDROID_SERIAL='emulator-5554'; .\\gradlew.bat :app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` succeeded: 34 instrumentation cases, 30 passed, 4 expected wrapper-only skips, no failures; QA JVM 74/74; debug APK assembled. The FastAPI-to-Android HTTPS integration wrapper passed 2/2 with disposable data and generated audio.
+- Physical Pixel was not accessed or updated. Physical lock-screen visibility, real Tailscale routing, audible effects/audio quality and final human visual acceptance remain pending.
+
 ## Latest verification — MediaController lifecycle and Android regression (2026-12-11)
 
 - The combined Android UI suite exposed `IllegalArgumentException: Service not registered` while Media3 deferred a controller service unbind across Activity teardown. `MainActivity.connectController()` now creates the controller with `applicationContext`, so Activity destruction cannot implicitly unregister its service binding before Media3 cleanup. The responsive-playlist UI Automator case verifies the recreated Activity reconnects to its MediaSession after both landscape and portrait rotation.
