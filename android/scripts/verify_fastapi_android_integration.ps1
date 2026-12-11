@@ -1,3 +1,5 @@
+param([switch]$SkipCoreIntegration)
+
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -5,7 +7,6 @@ $androidRoot = Join-Path $repoRoot 'android'
 $python = Join-Path $repoRoot '.venv\Scripts\python.exe'
 $adb = 'C:\Users\kevin\AppData\Local\Android\Sdk\platform-tools\adb.exe'
 $serial = 'emulator-5554'
-$runnerClass = 'com.kevin.personalmusic.FastApiBackendIntegrationTest'
 $runner = 'com.kevin.personalmusic.qa.test/androidx.test.runner.AndroidJUnitRunner'
 
 foreach ($required in @($python, $adb)) {
@@ -13,8 +14,8 @@ foreach ($required in @($python, $adb)) {
 }
 
 $connectedDevices = @(& $adb devices | Select-Object -Skip 1 | Where-Object { $_ -match '\S' } | ForEach-Object { ($_ -split '\s+')[0] })
-if ($connectedDevices.Count -ne 1 -or $connectedDevices[0] -ne $serial) {
-    throw "Refusing Android integration QA: expected only $serial, found $($connectedDevices -join ', ')."
+if ($serial -notin $connectedDevices) {
+    throw "Refusing Android integration QA: the required emulator $serial is not connected; found $($connectedDevices -join ', ')."
 }
 $emulatorFlag = (& $adb -s $serial shell getprop ro.kernel.qemu).Trim()
 if ($emulatorFlag -ne '1') { throw "Refusing Android integration QA: $serial is not an Android emulator." }
@@ -126,19 +127,52 @@ try {
         -Headers @{ Accept = 'application/json' } -Body $eventJson -WebSession $hostSession -SkipCertificateCheck
     if ($eventResult.accepted.Count -ne 1) { throw 'Synthetic listening activity was not accepted for the Android Statistics chart check.' }
 
-    $env:JAVA_HOME = 'F:\android_studio\jbr'
-    $env:ANDROID_SERIAL = $serial
     Push-Location $androidRoot
     try {
         $baseUrl = "https://10.0.2.2:$port"
         $certificateBase64 = [Convert]::ToBase64String($certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
-        & .\gradlew.bat :app:connectedQaAndroidTest `
-            "-Pandroid.testInstrumentationRunnerArguments.class=$runnerClass" `
-            "-Pandroid.testInstrumentationRunnerArguments.integrationBaseUrl=$baseUrl" `
-            "-Pandroid.testInstrumentationRunnerArguments.integrationCertificateBase64=$certificateBase64" `
-            "-Pandroid.testInstrumentationRunnerArguments.integrationUsername=$username" `
-            "-Pandroid.testInstrumentationRunnerArguments.integrationPassword=$password"
-        if ($LASTEXITCODE -ne 0) { throw 'Android-to-FastAPI HTTPS integration test failed.' }
+        $env:JAVA_HOME = 'F:\android_studio\jbr'
+        & .\gradlew.bat :app:assembleQa :app:assembleQaAndroidTest --offline --console=plain
+        if ($LASTEXITCODE -ne 0) { throw 'Android integration APK assembly failed.' }
+
+        # Every device operation below is pinned to the named emulator. A
+        # connected physical phone is never selected or sent an ADB command.
+        $appApk = Join-Path $androidRoot 'app\build\outputs\apk\qa\app-qa.apk'
+        $testApk = Join-Path $androidRoot 'app\build\outputs\apk\androidTest\qa\app-qa-androidTest.apk'
+        & $adb -s $serial install -r $appApk
+        if ($LASTEXITCODE -ne 0) { throw "Could not install the QA application on $serial." }
+        & $adb -s $serial install -r $testApk
+        if ($LASTEXITCODE -ne 0) { throw "Could not install the instrumentation APK on $serial." }
+
+        function Invoke-EmulatorInstrumentation([string]$testClass) {
+            $output = & $adb -s $serial shell am instrument -w -r `
+                -e class $testClass `
+                -e integrationBaseUrl $baseUrl `
+                -e integrationCertificateBase64 $certificateBase64 `
+                -e integrationUsername $username `
+                -e integrationPassword $password `
+                $runner
+            $output | ForEach-Object { Write-Output $_ }
+            $joined = $output -join "`n"
+            if ($LASTEXITCODE -ne 0 -or $joined -match 'FAILURES!!!|INSTRUMENTATION_RESULT: shortMsg=') {
+                throw "Instrumentation failed for $testClass on $serial."
+            }
+            if ($joined -notmatch 'OK \(\d+ tests?\)') {
+                throw "Instrumentation did not report a passing result for $testClass on $serial."
+            }
+        }
+
+        if (-not $SkipCoreIntegration) {
+            Invoke-EmulatorInstrumentation 'com.kevin.personalmusic.FastApiBackendIntegrationTest'
+        }
+        Invoke-EmulatorInstrumentation 'com.kevin.personalmusic.AndroidLibrarySwipeIntegrationTest'
+        if (-not (Test-Path -LiteralPath $fixturePath)) {
+            throw 'The original synthetic source file should remain after the import-copy flow.'
+        }
+        $managedAudioFiles = @(Get-ChildItem -LiteralPath $mediaRoot -File -Recurse -ErrorAction Stop)
+        if ($managedAudioFiles.Count -lt 1) {
+            throw 'Library-only removal unexpectedly deleted the server-managed synthetic audio file.'
+        }
     } finally {
         Pop-Location
     }

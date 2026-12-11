@@ -356,6 +356,18 @@ class ServerApi private constructor(context: Context, clientBuilder: OkHttpClien
         response.use { if (!it.isSuccessful) throw IOException("Could not update favorite (${it.code}).") }
     }
 
+    fun removeTrackFromLibrary(trackId: String): Int {
+        val body = JSONObject()
+            .put("video_ids", JSONArray().put(trackId))
+            .put("mode", "library_only")
+            .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        val response = client.newCall(Request.Builder().url(url("api/songs/remove")).post(body).build()).execute()
+        response.use {
+            if (!it.isSuccessful) throw IOException("Could not remove track from library (${it.code}).")
+            return JSONObject(it.body?.string().orEmpty()).optInt("removed", 0)
+        }
+    }
+
     fun setTrackTags(trackId: String, tags: List<String>): List<String> {
         val body = JSONObject().put("tags", JSONArray(tags)).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val response = client.newCall(Request.Builder().url(url("api/songs/${Uri.encode(trackId)}/tags")).put(body).build()).execute()

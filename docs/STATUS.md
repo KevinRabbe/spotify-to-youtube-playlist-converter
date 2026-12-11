@@ -2,6 +2,14 @@
 
 Updated: 2026-12-11
 
+## Android mobile library gestures — implementation checkpoint
+
+- Android Library track rows now support swipe right to toggle a favorite and swipe left to request removal from the signed-in user's library. A confirmation explains that the entry is also removed from playlists and this device's offline library while the managed server audio file is kept. Track actions also expose **Remove from library**.
+- Import remains a copy into managed server storage; it leaves the original audio file at its source location. The existing managed path and `MEDIA_ROOT` override are described below.
+- Added reusable gesture-policy JVM tests, an authenticated `ServerApi` request contract test, and a UI Automator journey against an isolated HTTPS FastAPI server. The journey verifies favorite-on, favorite-off, confirmation and library removal; the runner verifies that both the original source and server-managed audio remain on disk after removal.
+- Verification on the Android 17 `Pixel_9_Pro_XL` AVD: `:app:testQaUnitTest --rerun-tasks :app:compileQaAndroidTestKotlin :app:assembleDebug --offline --console=plain` succeeded; 76 JVM tests passed, instrumentation sources compiled and the debug APK assembled. The complete emulator instrumentation suite reported 38 tests with zero failures (harness-only cases use assumptions). `verify_fastapi_android_integration.ps1` passed the two existing backend journeys and the new swipe journey against temporary test data. Every ADB command in these emulator checks was explicitly targeted at `emulator-5554`.
+- After emulator verification, the user-authorized debug APK installation and launch succeeded on the checked Pixel 9 Pro XL. The app process and installed package were confirmed running. This was a startup check only; no real song, favorite, download or library entry was changed. Physical swipe-feel acceptance remains pending.
+
 ## Resolved checkpoint — Android downloads and library position
 
 - The Android download error was traced to an older single-user SQLite state with catalog tracks and managed media but no normalized `library_items` rows. The server already preserves an administrator-only compatibility view for this catalog, but `/api/library` did not include its SHA-256/size manifest, so Android correctly refused to start an unverified download.

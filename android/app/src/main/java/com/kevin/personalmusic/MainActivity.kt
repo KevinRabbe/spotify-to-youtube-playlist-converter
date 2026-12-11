@@ -10,6 +10,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.Gravity
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.EditText
@@ -95,6 +97,7 @@ class MainActivity : ComponentActivity() {
     private var selectedCollectionId: String? = null
     private var selectedLibraryGroup: LibraryEntityGroup? = null
     private val selectedTrackIds = linkedSetOf<String>()
+    private val libraryRemovalInProgress = mutableSetOf<String>()
     private var selectedPlaylistId: String? = null
     private var playlistEditorId: String? = null
     private var playlistEditorPane = "available"
@@ -993,6 +996,11 @@ class MainActivity : ComponentActivity() {
     private fun renderLibrary(body: LinearLayout) {
         librarySummary = AndroidUi.label(this, "", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 0, 0, 8.dp) }
         body.addView(librarySummary)
+        if (!offlineMode && (libraryMode == "tracks" || selectedLibraryGroup != null)) {
+            body.addView(AndroidUi.label(this, "Swipe right to toggle favorite · swipe left to remove from library", 12f, AndroidUi.SECONDARY_TEXT).apply {
+                setPadding(2.dp, 0, 0, 8.dp)
+            })
+        }
         if (!offlineMode && libraryCollections.isNotEmpty()) {
             val selectedName = libraryCollections.firstOrNull { it.id == selectedCollectionId }?.name ?: "All accessible music"
             body.addView(AndroidUi.action(this, "Collection · $selectedName") { showCollectionScopePicker() }.apply {
@@ -1974,6 +1982,28 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { if (selectedTrackIds.isNotEmpty()) toggleTrackSelection(track.id) else onPlay() }
             setOnLongClickListener { toggleTrackSelection(track.id); true }
         }
+        val swipeDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(event: MotionEvent): Boolean = true
+
+            override fun onSingleTapUp(event: MotionEvent): Boolean {
+                titleBlock.performClick()
+                return true
+            }
+
+            override fun onLongPress(event: MotionEvent) { titleBlock.performLongClick() }
+
+            override fun onFling(start: MotionEvent?, end: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                val distanceX = (end.x - (start?.x ?: end.x)).toInt()
+                val distanceY = (end.y - (start?.y ?: end.y)).toInt()
+                if (offlineMode || activeDestination != "library" || selectedTrackIds.isNotEmpty()) return false
+                return when (LibrarySwipePolicy.direction(distanceX, distanceY, 72.dp)) {
+                    LibrarySwipeDirection.RIGHT -> { setTrackFavorite(track, !track.favorite); true }
+                    LibrarySwipeDirection.LEFT -> { confirmRemoveTrackFromLibrary(track); true }
+                    null -> false
+                }
+            }
+        })
+        titleBlock.setOnTouchListener { view, event -> swipeDetector.onTouchEvent(event) }
         titleBlock.addView(AndroidUi.label(this, track.title.ifBlank { "Untitled track" }, 14f, bold = true))
         titleBlock.addView(AndroidUi.label(this, track.artist.ifBlank { "Unknown artist" }, 12f, AndroidUi.SECONDARY_TEXT))
         row.addView(titleBlock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -2006,6 +2036,7 @@ class MainActivity : ComponentActivity() {
             actions += "Add to playlist"
             actions += "Edit personal tags"
             actions += if (offlineStore.isManuallyDownloaded(accountId, track.id)) "Remove offline copy" else "Download for offline"
+            actions += "Remove from library"
         } else if (offlineStore.isManuallyDownloaded(accountId, track.id)) {
             actions += "Remove offline copy"
         }
@@ -2020,6 +2051,7 @@ class MainActivity : ComponentActivity() {
                 "Add to playlist" -> showPlaylistPicker(track)
                 "Edit personal tags" -> editTrackTags(track)
                 "Download for offline", "Remove offline copy" -> downloadTrack(track)
+                "Remove from library" -> confirmRemoveTrackFromLibrary(track)
             }
         }.setNegativeButton("Close", null).show()
     }
@@ -2112,6 +2144,51 @@ class MainActivity : ComponentActivity() {
                 invalidateAccountDerivedData()
                 status.text = if (favorite) "Added ${track.title} to favorites." else "Removed ${track.title} from favorites."
             } catch (error: Exception) { status.text = error.message ?: "Could not update favorites." }
+        }
+    }
+
+    private fun confirmRemoveTrackFromLibrary(track: Track) {
+        if (offlineMode) {
+            status.text = "Connect to the server to remove a track from your library."
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Remove ${track.title} from your library?")
+            .setMessage("This also removes it from your playlists and this device’s offline library. The server’s audio file is kept.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Remove from library") { _, _ -> removeTrackFromLibrary(track) }
+            .show()
+    }
+
+    private fun removeTrackFromLibrary(track: Track) {
+        if (!libraryRemovalInProgress.add(track.id)) return
+        status.text = "Removing ${track.title} from your library…"
+        lifecycleScope.launch {
+            try {
+                val removed = withContext(Dispatchers.IO) { api.removeTrackFromLibrary(track.id) }
+                if (removed == 0) throw java.io.IOException("This track is no longer in your library. Refresh and try again.")
+                tracks = tracks.filterNot { it.id == track.id }
+                selectedTrackIds.remove(track.id)
+                playlists = playlists.map { playlist -> playlist.copy(trackIds = playlist.trackIds.filterNot { it == track.id }) }
+                homeCollectionTracks = homeCollectionTracks.filterNot { it.id == track.id }
+                controller?.let { player ->
+                    for (index in player.mediaItemCount - 1 downTo 0) {
+                        if (player.getMediaItemAt(index).mediaId == track.id) player.removeMediaItem(index)
+                    }
+                }
+                try {
+                    val snapshot = withContext(Dispatchers.IO) { refreshLibraryAndSync() }
+                    showLibrary(snapshot, offline = false)
+                    status.text = "Removed ${track.title} from your library. The server audio file was kept."
+                } catch (_: Exception) {
+                    if (appShellVisible && activeDestination == "library") renderDestination("library")
+                    status.text = "Removed ${track.title} from your library. The server audio file was kept; refresh to update offline copies."
+                }
+            } catch (error: Exception) {
+                status.text = error.message ?: "Could not remove ${track.title} from your library."
+            } finally {
+                libraryRemovalInProgress.remove(track.id)
+            }
         }
     }
 

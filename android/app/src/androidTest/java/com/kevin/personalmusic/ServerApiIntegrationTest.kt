@@ -125,6 +125,27 @@ class ServerApiIntegrationTest {
     }
 
     @Test
+    fun libraryRemovalUsesAuthenticatedLibraryOnlyMode() {
+        server.enqueue(
+            MockResponse()
+                .setHeader("Set-Cookie", "session=remove-session; Path=/; Secure; HttpOnly")
+                .setBody("{\"user_id\":\"qa-account\"}")
+        )
+        server.enqueue(MockResponse().setBody("{\"ok\":true,\"removed\":1,\"deleted_files\":0,\"missing_files\":0}"))
+
+        assertEquals("qa-account", api.login("qa-user", "synthetic-password"))
+        assertEquals(1, api.removeTrackFromLibrary("synthetic-track"))
+        server.takeRequest().also { assertEquals("/auth/login", it.path) }
+        val removal = server.takeRequest()
+        assertEquals("POST", removal.method)
+        assertEquals("/api/songs/remove", removal.path)
+        assertEquals("session=remove-session", removal.getHeader("Cookie"))
+        val payload = org.json.JSONObject(removal.body.readUtf8())
+        assertEquals("library_only", payload.getString("mode"))
+        assertEquals("synthetic-track", payload.getJSONArray("video_ids").getString(0))
+    }
+
+    @Test
     fun storageSummaryUsesAuthenticatedAccountFieldsAndDoesNotExposeAdminBreakdown() {
         server.enqueue(
             MockResponse()
