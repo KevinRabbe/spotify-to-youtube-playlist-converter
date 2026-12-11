@@ -287,6 +287,98 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun offlineShellBrowsesPopulated120TrackLibraryWithOverlappingPlaylistsAndTags() = uiAutomator {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        clearQaAppState(context)
+        wakeAndUnlockUncredentialedDevice(context, device)
+        device.pressHome()
+        watchFor(PermissionDialog) { clickAllow() }
+
+        val account = "offline-populated-ui-fixture"
+        val audio = syntheticWav()
+        val hash = MessageDigest.getInstance("SHA-256").digest(audio).joinToString("") { "%02x".format(it) }
+        val tracks = (0 until 120).map { index ->
+            Track(
+                id = "populated-${index.toString().padStart(3, '0')}",
+                title = "Synthetic Track ${index.toString().padStart(3, '0')}",
+                artist = "Artist ${(index % 12).toString().padStart(2, '0')}",
+                album = "Album ${(index % 20).toString().padStart(2, '0')}",
+                durationSeconds = 150L + index % 210,
+                artworkUrl = "",
+                contentSha256 = hash,
+                byteSize = audio.size.toLong(),
+                favorite = index % 4 == 0,
+                playCount = index % 17,
+                skipCount = index % 5,
+                lastPlayedAt = if (index % 3 == 0) "2026-12-10T12:00:00Z" else "",
+                tags = listOf("tag-${index % 4}", if (index % 2 == 0) "evening" else "upbeat"),
+            )
+        }
+        val firstPlaylist = MusicPlaylist("populated-roadtrip", "Road trip mix", tracks.take(80).map { it.id }, "manual")
+        val secondPlaylist = MusicPlaylist("populated-focus", "Focus mix", tracks.drop(40).map { it.id }, "manual")
+        context.getSharedPreferences("device_state", android.content.Context.MODE_PRIVATE)
+            .edit().putString("account_id", account).commit()
+        val store = OfflineStore(context)
+        store.saveSnapshot(account, LibrarySnapshot(account, tracks, listOf(firstPlaylist, secondPlaylist)))
+        File(context.filesDir, "offline-audio").apply { mkdirs() }.resolve(hash).writeBytes(audio)
+        tracks.forEachIndexed { index, track ->
+            val sources = buildList {
+                if (index < 20) add("manual" to track.id)
+                if (index < 80) add("playlist" to firstPlaylist.id)
+                if (index >= 40) add("playlist" to secondPlaylist.id)
+            }
+            sources.forEach { (sourceType, sourceId) ->
+                val reference = ContentValues().apply {
+                    put("account_id", account); put("track_id", track.id); put("sha256", hash); put("byte_size", audio.size.toLong())
+                    put("source_type", sourceType); put("source_id", sourceId)
+                }
+                check(store.writableDatabase.insert("offline_track_refs", null, reference) != -1L)
+            }
+        }
+        store.close()
+        assertEquals("Exact duplicate fixture audio should occupy one offline blob", 1,
+            File(context.filesDir, "offline-audio").listFiles()?.count { it.name.matches(Regex("[0-9a-f]{64}")) })
+
+        startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        onElement { textAsString() == "Connect to your music server" }
+        onElement { textAsString() == "Open downloaded music offline" }.click()
+        onElement { textAsString() == "Downloaded tracks" }
+        onElement { contentDescription == "Home" }.click()
+        onElement { textAsString() == "120 tracks · 30 favorites · 2 playlists" }
+
+        onElement { contentDescription == "Library" }.click()
+        onElement { textAsString().orEmpty().startsWith("120 tracks ·") }
+        onElement { textAsString() == "Tags" }.click()
+        onElement { contentDescription == "Browse tag-0" }
+        onElement { contentDescription == "Browse tag-0" }.click()
+        onElement { contentDescription == "Play Synthetic Track 000 by Artist 00" }
+        onElement { textAsString() == "Back to Tags" }.click()
+        onElement { textAsString() == "Artists" }.click()
+        onElement { contentDescription == "Browse Artist 00" }.click()
+        onElement { contentDescription == "Play Synthetic Track 000 by Artist 00" }
+
+        // Confirm the long library remains reachable at its end instead of only
+        // rendering the first viewport of the populated list.
+        onElement { textAsString() == "Back to Artists" }.click()
+        onElement { textAsString() == "Tracks" }.click()
+        val lastTrack = By.desc("Play Synthetic Track 119 by Artist 11")
+        var reachedLastTrack = device.findObject(lastTrack) != null
+        repeat(16) {
+            if (!reachedLastTrack) {
+                device.swipe(device.displayWidth / 2, device.displayHeight * 4 / 5, device.displayWidth / 2, device.displayHeight / 4, 24)
+                reachedLastTrack = device.findObject(lastTrack) != null
+            }
+        }
+        assertTrue("The last of 120 synthetic offline tracks should be reachable by scrolling", reachedLastTrack)
+
+        onElement { contentDescription == "Playlists" }.click()
+        onElement { contentDescription == "Open Road trip mix" }
+        onElement { contentDescription == "Open Focus mix" }
+        onElement { contentDescription == "Open Road trip mix" }.click()
+        onElement { textAsString().orEmpty().startsWith("80 tracks ·") }
+    }
+
+    @Test
     fun offlineShellRemainsReachableWithLargeSystemFont() = uiAutomator {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         clearQaAppState(context)

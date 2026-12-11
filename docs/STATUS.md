@@ -2,6 +2,12 @@
 
 Updated: 2026-12-11
 
+## Current checkpoint — Android offline metadata and scale
+
+- Android's cached library schema is now version 4. It preserves play count, skip count, last-played timestamp and personal tags alongside titles, artists, albums, favorites and artwork references, so offline library/tag browsing and intelligent-shuffle fields survive process restarts. A migration from the prior version 3 cache adds these columns with safe defaults and keeps existing rows. No cached audio, playlists or account data are discarded.
+- AVD instrumentation covers full metadata round-trip, v3 migration, and a 120-track offline dataset with varied metadata, 30 favorites, four tags, two overlapping playlists and a single deduplicated audio blob. UI Automator browses tag and artist groups, reaches the last track by scrolling, and opens an 80-track playlist.
+- Full Android 17 regression passed on `Pixel_9_Pro_XL`: 36 instrumentation cases, 32 passed, 4 expected process-death/FastAPI harness skips, 0 failures/errors; QA JVM 74/74; debug APK assembled. The isolated FastAPI-to-Android integration passed 2/2. Both process-crash recovery stages and both interrupted-transfer stages passed on the AVD. The physical Pixel remains untouched; server-off playback and hardware acceptance remain pending.
+
 ## Current checkpoint — storage-management audit
 
 - The approved M8/M9 Server Storage Management feature is already implemented, documented in the roadmap and architecture, and included in the repository branch. No source changes were needed for this review. On application source revision `b02212e0ecb0a6e389ae391f955128188d616952`, the full Python suite passed (83 passed, 1 environment-related Windows symlink skip), the browser/audio DOM suite passed (49/49), and rendered Chrome smoke passed using disposable accounts and generated tracks; admin limit persistence/account isolation passed, with 0 JavaScript exceptions and no desktop/mobile horizontal overflow. On documentation-only head `ce7aa4c`, Android 17 AVD regression passed (34 instrumentation cases, 30 passed and 4 expected harness skips; 74 JVM tests freshly rerun) and isolated FastAPI-to-Android integration passed 2/2. The debug APK is at `android/app/build/outputs/apk/debug/app-debug.apk`. The ADB device guard saw only `emulator-5554`; the physical Pixel remains untouched.

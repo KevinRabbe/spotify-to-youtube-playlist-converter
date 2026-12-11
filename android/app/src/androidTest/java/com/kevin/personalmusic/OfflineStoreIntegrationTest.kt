@@ -22,7 +22,7 @@ class OfflineStoreIntegrationTest {
         val track = Track(
             id = "track-a", title = "Fixture track", artist = "Fixture artist", album = "Fixture album",
             durationSeconds = 123, artworkUrl = "", contentSha256 = "a".repeat(64), byteSize = 4096,
-            favorite = true,
+            favorite = true, playCount = 17, skipCount = 3, lastPlayedAt = "2026-12-10T12:00:00Z", tags = listOf("road trip", "quiet"),
         )
         val playlist = MusicPlaylist("playlist-a", "Fixture playlist", listOf(track.id), "manual")
         val store = OfflineStore(context)
@@ -47,6 +47,52 @@ class OfflineStoreIntegrationTest {
         assertTrue("Acknowledged events must not return after reopening", afterAcknowledgement.pendingEvents(account).isEmpty())
         assertFalse("An unrelated account's pending event must remain", afterAcknowledgement.pendingEvents(otherAccount).isEmpty())
         afterAcknowledgement.close()
+    }
+
+    @Test
+    fun cachedSnapshotRetainsLibraryRuleMetadataAndV3MigrationPreservesLegacyRows() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        clearQaAppState(context)
+        val account = "metadata-cache-account"
+        val track = Track(
+            id = "metadata-track", title = "Metadata fixture", artist = "Fixture artist", album = "Fixture album",
+            durationSeconds = 245, artworkUrl = "", contentSha256 = "d".repeat(64), byteSize = 8192,
+            favorite = true, playCount = 42, skipCount = 5, lastPlayedAt = "2026-12-11T08:30:00Z", tags = listOf("night drive", "favorite set"),
+        )
+        val databaseName = "offline_metadata_migration_${java.util.UUID.randomUUID()}.db"
+        try {
+            val current = OfflineStore(context, databaseName)
+            current.saveSnapshot(account, LibrarySnapshot(account, listOf(track), emptyList()))
+            current.close()
+
+            val reopened = OfflineStore(context, databaseName)
+            assertEquals("Offline cache should retain all fields used by library rules and intelligent shuffle", listOf(track), reopened.cachedSnapshot(account)?.tracks)
+            reopened.close()
+        } finally {
+            context.deleteDatabase(databaseName)
+        }
+
+        val legacyName = "offline_v3_migration_${java.util.UUID.randomUUID()}.db"
+        try {
+            val legacy = context.openOrCreateDatabase(legacyName, 0, null)
+            legacy.execSQL("CREATE TABLE cached_tracks (account_id TEXT NOT NULL, track_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, duration_seconds INTEGER NOT NULL, artwork_url TEXT NOT NULL, sha256 TEXT NOT NULL, byte_size INTEGER NOT NULL, favorite INTEGER NOT NULL, artwork_file TEXT NOT NULL DEFAULT '', PRIMARY KEY(account_id,track_id))")
+            legacy.execSQL("CREATE TABLE cached_playlists (account_id TEXT NOT NULL, playlist_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, track_ids TEXT NOT NULL, PRIMARY KEY(account_id,playlist_id))")
+            legacy.execSQL("INSERT INTO cached_tracks(account_id,track_id,title,artist,album,duration_seconds,artwork_url,sha256,byte_size,favorite,artwork_file) VALUES ('legacy','kept','Legacy title','Legacy artist','Legacy album',90,'','${"e".repeat(64)}',512,1,'')")
+            legacy.version = 3
+            legacy.close()
+
+            val migrated = OfflineStore(context, legacyName)
+            val snapshot = migrated.cachedSnapshot("legacy")
+            assertEquals("Version 3 cached tracks must survive the version 4 metadata migration", "Legacy title", snapshot?.tracks?.singleOrNull()?.title)
+            assertEquals(0, snapshot?.tracks?.singleOrNull()?.playCount)
+            assertEquals(0, snapshot?.tracks?.singleOrNull()?.skipCount)
+            assertEquals("", snapshot?.tracks?.singleOrNull()?.lastPlayedAt)
+            assertTrue(snapshot?.tracks?.singleOrNull()?.tags.orEmpty().isEmpty())
+            assertEquals(4, migrated.readableDatabase.version)
+            migrated.close()
+        } finally {
+            context.deleteDatabase(legacyName)
+        }
     }
 
     @Test

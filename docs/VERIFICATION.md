@@ -2,6 +2,13 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — Android offline cache and populated library (2026-12-11)
+
+- `OfflineStoreIntegrationTest.cachedSnapshotRetainsLibraryRuleMetadataAndV3MigrationPreservesLegacyRows` passed on Android 17 `Pixel_9_Pro_XL`. The test reopens a version 4 cache and compares complete `Track` metadata, then opens a synthetic version 3 SQLite database and verifies the legacy row survives with safe defaults for the four new columns.
+- `MainActivityUiTest.offlineShellBrowsesPopulated120TrackLibraryWithOverlappingPlaylistsAndTags` passed on the same AVD. The synthetic account contains 120 tracks, 12 artists, 20 albums, 30 favorites, four personal tags, two overlapping 80-track playlists and one physical hash-addressed audio fixture. UI Automator verifies Home/library counts, tag and artist browsing, scroll access to track 119, both playlist cards and one deduplicated audio blob.
+- Full Android command `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` succeeded: 36 instrumentation cases, 32 passed, 4 expected harness-only skips, no failures/errors; QA JVM 74/74; debug APK assembled. The isolated FastAPI-to-Android HTTPS integration passed 2/2. `verify_process_crash_recovery.ps1` and `verify_transfer_process_death.ps1` each passed both prepare and post-process-death recovery stages using the isolated QA package.
+- Cross-platform regression on the same checkout: Python suite 83 passed with 1 environment-related Windows symlink-fixture skip; browser audio/UI tests 49/49; rendered Chrome smoke passed on 12 generated tracks with 0 JavaScript exceptions and 0 desktop/mobile overflow. ADB was guarded to require only `emulator-5554`; no physical device or live music data was accessed. The physical server-off check and real audio/lock-screen/Tailscale acceptance remain pending.
+
 ## Current audit — Server Storage Management (2026-12-11)
 
 - Audited source revision `b02212e0ecb0a6e389ae391f955128188d616952`; the approved storage-management implementation and reusable coverage were already present and pushed, so this was a verification/documentation checkpoint rather than a new implementation change.

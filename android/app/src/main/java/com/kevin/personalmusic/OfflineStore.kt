@@ -16,8 +16,8 @@ import java.time.Instant
 
 data class PlaylistSyncReport(val downloaded: Int, val failures: List<String>, val deferredByWifiOnly: Boolean = false)
 
-/** Hash-addressed app-private audio, cached library metadata, playlist sync selections and pending events. */
-class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "offline_library.db", null, 3) {
+/** Hash-addressed app-private audio, cached catalog metadata, playlist sync selections and pending events. */
+class OfflineStore(context: Context, databaseName: String = "offline_library.db") : SQLiteOpenHelper(context.applicationContext, databaseName, null, 4) {
     private val appContext = context.applicationContext
     private val blobDirectory = File(appContext.filesDir, "offline-audio").apply { mkdirs() }
     private val artworkDirectory = File(appContext.filesDir, "offline-artwork").apply { mkdirs() }
@@ -41,12 +41,26 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
             }
             if (!hasEventType) db.execSQL("ALTER TABLE pending_listening_events ADD COLUMN event_type TEXT NOT NULL DEFAULT 'played'")
         }
+        if (oldVersion < 4) {
+            addColumnIfMissing(db, "cached_tracks", "play_count", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "cached_tracks", "skip_count", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "cached_tracks", "last_played_at", "TEXT NOT NULL DEFAULT ''")
+            addColumnIfMissing(db, "cached_tracks", "tags_json", "TEXT NOT NULL DEFAULT '[]'")
+        }
+    }
+
+    private fun addColumnIfMissing(db: SQLiteDatabase, table: String, column: String, definition: String) {
+        val exists = db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+            val nameIndex = cursor.getColumnIndex("name")
+            generateSequence { if (cursor.moveToNext()) cursor.getString(nameIndex) else null }.any { it == column }
+        }
+        if (!exists) db.execSQL("ALTER TABLE $table ADD COLUMN $column $definition")
     }
 
     private fun createSchema(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE offline_track_refs (account_id TEXT NOT NULL, track_id TEXT NOT NULL, sha256 TEXT NOT NULL, byte_size INTEGER NOT NULL, source_type TEXT NOT NULL, source_id TEXT NOT NULL, PRIMARY KEY(account_id,track_id,source_type,source_id))")
         db.execSQL("CREATE INDEX offline_track_refs_sha ON offline_track_refs(sha256)")
-        db.execSQL("CREATE TABLE cached_tracks (account_id TEXT NOT NULL, track_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, duration_seconds INTEGER NOT NULL, artwork_url TEXT NOT NULL, sha256 TEXT NOT NULL, byte_size INTEGER NOT NULL, favorite INTEGER NOT NULL, artwork_file TEXT NOT NULL DEFAULT '', PRIMARY KEY(account_id,track_id))")
+        db.execSQL("CREATE TABLE cached_tracks (account_id TEXT NOT NULL, track_id TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, duration_seconds INTEGER NOT NULL, artwork_url TEXT NOT NULL, sha256 TEXT NOT NULL, byte_size INTEGER NOT NULL, favorite INTEGER NOT NULL, artwork_file TEXT NOT NULL DEFAULT '', play_count INTEGER NOT NULL DEFAULT 0, skip_count INTEGER NOT NULL DEFAULT 0, last_played_at TEXT NOT NULL DEFAULT '', tags_json TEXT NOT NULL DEFAULT '[]', PRIMARY KEY(account_id,track_id))")
         db.execSQL("CREATE TABLE cached_playlists (account_id TEXT NOT NULL, playlist_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, track_ids TEXT NOT NULL, PRIMARY KEY(account_id,playlist_id))")
         db.execSQL("CREATE TABLE playlist_sync (account_id TEXT NOT NULL, playlist_id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, enabled INTEGER NOT NULL, synced_at TEXT NOT NULL DEFAULT '', PRIMARY KEY(account_id,playlist_id))")
         db.execSQL("CREATE TABLE pending_listening_events (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, track_id TEXT NOT NULL, listened_ms INTEGER NOT NULL, occurred_at TEXT NOT NULL, event_type TEXT NOT NULL DEFAULT 'played')")
@@ -197,6 +211,8 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
                     put("artist", track.artist); put("album", track.album); put("duration_seconds", track.durationSeconds)
                     put("artwork_url", track.artworkUrl); put("sha256", track.contentSha256); put("byte_size", track.byteSize)
                     put("favorite", if (track.favorite) 1 else 0); put("artwork_file", savedArtwork[track.id] ?: track.artworkFile)
+                    put("play_count", track.playCount); put("skip_count", track.skipCount)
+                    put("last_played_at", track.lastPlayedAt); put("tags_json", JSONArray(track.tags).toString())
                 }
                 db.insertWithOnConflict("cached_tracks", null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
@@ -221,9 +237,16 @@ class OfflineStore(context: Context) : SQLiteOpenHelper(context.applicationConte
         if (accountId.isBlank()) return null
         val db = readableDatabase
         val tracks = mutableListOf<Track>()
-        db.query("cached_tracks", arrayOf("track_id", "title", "artist", "album", "duration_seconds", "artwork_url", "sha256", "byte_size", "favorite", "artwork_file"), "account_id=?", arrayOf(accountId), null, null, "title COLLATE NOCASE").use { cursor ->
+        db.query("cached_tracks", arrayOf("track_id", "title", "artist", "album", "duration_seconds", "artwork_url", "sha256", "byte_size", "favorite", "artwork_file", "play_count", "skip_count", "last_played_at", "tags_json"), "account_id=?", arrayOf(accountId), null, null, "title COLLATE NOCASE").use { cursor ->
             while (cursor.moveToNext()) {
-                val track = Track(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getLong(4), cursor.getString(5), cursor.getString(6), cursor.getLong(7), cursor.getInt(8) != 0, cursor.getString(9))
+                val tags = runCatching { JSONArray(cursor.getString(13)) }.getOrElse { JSONArray() }
+                val track = Track(
+                    id = cursor.getString(0), title = cursor.getString(1), artist = cursor.getString(2), album = cursor.getString(3),
+                    durationSeconds = cursor.getLong(4), artworkUrl = cursor.getString(5), contentSha256 = cursor.getString(6),
+                    byteSize = cursor.getLong(7), favorite = cursor.getInt(8) != 0, artworkFile = cursor.getString(9),
+                    playCount = cursor.getInt(10), skipCount = cursor.getInt(11), lastPlayedAt = cursor.getString(12),
+                    tags = List(tags.length()) { tags.optString(it) },
+                )
                 if (!onlyOfflineTracks || localFile(accountId, track.id, track.contentSha256, track.byteSize) != null) tracks += track
             }
         }
