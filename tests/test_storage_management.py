@@ -235,6 +235,39 @@ class StorageManagementTests(unittest.TestCase):
         self.assertEqual(self.admin.get("/api/storage").json()["server"]["reserved_import_bytes"], 0)
         self.assertFalse(any(name.startswith(".import-") for name in os.listdir(main.SONGS_DIR)))
 
+    def test_interrupted_import_clears_dead_reservation_and_only_its_staging_file(self):
+        abandoned_stage = os.path.join(main.SONGS_DIR, f".import-{'a' * 32}.tmp")
+        with open(abandoned_stage, "wb") as stream:
+            stream.write(b"partial upload")
+        unrelated = os.path.join(main.SONGS_DIR, ".import-not-an-application-stage.tmp")
+        with open(unrelated, "wb") as stream:
+            stream.write(b"preserve this file")
+
+        abandoned_digest = "f" * 64
+        with database.connection(main._database_path()) as conn:
+            conn.execute(
+                "INSERT INTO storage_import_reservations(sha256,user_id,byte_size,created_at,owner_pid) VALUES (?,?,?,?,?)",
+                (abandoned_digest, main.DEFAULT_USER_ID, len(b"partial upload"), "interrupted", os.getpid() + 1_000_000),
+            )
+            conn.execute(
+                "INSERT INTO storage_import_locks(lock_name,token,user_id,created_at,owner_pid) VALUES ('imports','dead-token',?,?,?)",
+                (main.DEFAULT_USER_ID, "interrupted", os.getpid() + 1_000_000),
+            )
+
+        with mock.patch.object(database, "_process_is_alive", return_value=False):
+            before_retry = self.admin.get("/api/storage").json()["server"]
+        self.assertEqual(before_retry["reserved_import_bytes"], 0)
+
+        result = self.import_one(self.admin, "after-interruption.wav", wav_fixture(178))
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertFalse(os.path.exists(abandoned_stage))
+        self.assertTrue(os.path.isfile(unrelated))
+        after_retry = self.admin.get("/api/storage").json()["server"]
+        self.assertEqual(after_retry["reserved_import_bytes"], 0)
+        with database.connection(main._database_path()) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM storage_import_reservations WHERE sha256=?", (abandoned_digest,)).fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM storage_import_locks").fetchone()[0], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

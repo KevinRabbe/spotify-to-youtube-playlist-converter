@@ -1003,6 +1003,28 @@ def _import_filename_key(value: str) -> str:
     return os.path.normcase(os.path.basename(value.strip())).casefold()
 
 
+def _cleanup_abandoned_import_staging_files() -> None:
+    """Remove partial app staging files while the exclusive import lease is held."""
+    try:
+        entries = os.scandir(SONGS_DIR)
+    except OSError:
+        return
+    try:
+        with entries:
+            for entry in entries:
+                if not re.fullmatch(r"\.import-[0-9a-f]{32}\.tmp", entry.name):
+                    continue
+                try:
+                    if entry.is_file(follow_symlinks=False):
+                        os.remove(entry.path)
+                except OSError:
+                    # A stale stage must not prevent a later import; filesystem space
+                    # checks below will reject the upload if cleanup could not free it.
+                    continue
+    except OSError:
+        return
+
+
 @app.post("/api/library/import")
 async def api_library_import(request: Request, files: list[UploadFile] = File(...), skip_filename_conflicts: bool = False, collection_id: str | None = None):
     user_id = _effective_user_id(request)
@@ -1021,6 +1043,7 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
         if import_lock_token is None:
             await asyncio.sleep(0.05)
     try:
+        _cleanup_abandoned_import_staging_files()
         state = database.load_state(_database_path())
         if state is None:
             load_library()

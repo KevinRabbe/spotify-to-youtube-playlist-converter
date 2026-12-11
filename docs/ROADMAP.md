@@ -562,7 +562,7 @@ Preserve a distinct visual identity rather than recreating Spotify.
 - Put administration in the existing Server Settings panel. Regular accounts see only their own attributed usage and allowance and cannot inspect or edit other accounts' storage data.
 - Surface the signed-in account's own attributed usage, quota and remaining allowance in the native Android Account screen as well; do not display the administrator account breakdown there.
 - Enforce account and global limits on the backend for browser uploads and configured-folder imports. Unlimited accounts remain subject to the global limit and physical disk capacity.
-- Serialize/reserve concurrent imports so unique content is charged once and concurrent additions cannot bypass limits. Failed/interrupted transfers must release reservations and remove uncommitted content. Lowering a limit never deletes existing music; it blocks further storage-increasing imports until allowance permits them.
+- Serialize/reserve concurrent imports so unique content is charged once and concurrent additions cannot bypass limits. Failed requests release reservations and remove uncommitted content; after a process interruption, stale reservations are cleared and app-owned partial staging files are removed under the next exclusive import lease. Lowering a limit never deletes existing music; it blocks further storage-increasing imports until allowance permits them.
 - Return a clear error naming the applicable account, global or filesystem limit.
 
 ### Safe attribution migration
