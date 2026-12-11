@@ -52,6 +52,7 @@ class MainActivityUiTest {
         clearQaAppState(context)
         device.pressHome()
         watchFor(PermissionDialog) { clickAllow() }
+        val previousCrossfadeDuration = CrossfadeSettingsStore.read(context)
 
         val account = "offline-ui-fixture"
         val audio = syntheticWav()
@@ -104,9 +105,22 @@ class MainActivityUiTest {
             instrumentation.runOnMainSync { activeVolume[0] = controller.volume }
             assertTrue("The volume control should update this MediaSession", activeVolume[0] in 0.30f..0.40f)
             assertTrue("The volume choice should persist on this device", PlaybackVolumeStore.read(context) in 0.30f..0.40f)
+            onElement { contentDescription == "Equalizer & audio settings" }.click()
+            onElement { textAsString() == "Crossfade" }
+            val crossfadeSlider = device.findObject(By.desc("Crossfade duration"))
+            val progressArguments = android.os.Bundle().apply {
+                putFloat(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 2f)
+            }
+            assertTrue("Crossfade duration slider should expose the accessible progress action", crossfadeSlider.accessibilityNodeInfo
+                .performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, progressArguments))
+            val selectedCrossfade = CrossfadeSettingsStore.read(context)
+            assertEquals("The audio settings screen should persist the selected crossfade", 2_000, selectedCrossfade)
+            onElement { textAsString() == "2 sec" }
+            onElement { textAsString() == "Back to Now Playing" }.click()
             assertTrue("Could not capture QA Now Playing preview", device.takeScreenshot(File(context.cacheDir, "qa-now-playing-volume.png")))
         } finally {
             instrumentation.runOnMainSync {
+                CrossfadeSettingsStore.write(context, previousCrossfadeDuration)
                 runCatching { controller.pause(); controller.clearMediaItems() }
                 MediaController.releaseFuture(controllerFuture)
             }

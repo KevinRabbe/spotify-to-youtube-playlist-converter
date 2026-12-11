@@ -174,7 +174,6 @@ class PlaybackServiceIntegrationTest {
                 ))
                 player.repeatMode = Player.REPEAT_MODE_ALL
                 player.shuffleModeEnabled = true
-                expectedNextId.set(player.getMediaItemAt(player.nextMediaItemIndex).mediaId)
                 player.prepare()
                 player.play()
             }
@@ -183,7 +182,9 @@ class PlaybackServiceIntegrationTest {
                 var ready = false
                 instrumentation.runOnMainSync {
                     ready = player.playbackState == Player.STATE_READY && player.isPlaying &&
-                        player.currentMediaItem?.mediaId == "crossfade-first"
+                        player.currentMediaItem?.mediaId == "crossfade-first" &&
+                        player.repeatMode == Player.REPEAT_MODE_ALL && player.shuffleModeEnabled
+                    if (ready) expectedNextId.set(player.getMediaItemAt(player.nextMediaItemIndex).mediaId)
                 }
                 ready
             }

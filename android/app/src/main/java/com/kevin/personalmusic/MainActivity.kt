@@ -2236,7 +2236,11 @@ class MainActivity : ComponentActivity() {
             thumbTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (fromUser) crossfadeValue.text = CrossfadePolicy.label(progress * CrossfadePolicy.STEP_MS)
+                    if (fromUser) {
+                        val durationMs = progress * CrossfadePolicy.STEP_MS
+                        crossfadeValue.text = CrossfadePolicy.label(durationMs)
+                        CrossfadeSettingsStore.write(this@MainActivity, durationMs)
+                    }
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
