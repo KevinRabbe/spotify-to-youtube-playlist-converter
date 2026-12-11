@@ -6,7 +6,7 @@ Updated: 2026-12-11
 
 - Browser Playback settings now expose an account-scoped Off–8 second crossfade control, defaulting Off. The player preloads the next authorized server stream and uses a two-audio-element equal-power fade; it changes the active element at handoff so existing playback controls address the current track. It does not create an offline download. Pause, seek, skip and queue updates cancel or validate the transition.
 - Automated Chrome coverage verifies setting persistence and a streamed overlap: the incoming synthetic track is already playing when it becomes active. This does not verify audible fade quality or physical-device output. Physical Pixel remains untouched; device-specific acceptance stays pending.
-- Same-revision regression: Python `unittest` 83 passed, 1 environment-related Windows symlink skip; browser DOM 49/49; Chrome smoke passed with 12 generated tracks and 0 JS exceptions; Android 17 `Pixel_9_Pro_XL` AVD instrumentation 34 cases (30 passed, 4 harness skips, 0 failures/errors), QA JVM 74/74, debug APK assembled. The only ADB-visible device was `emulator-5554`; no physical phone was connected or accessed.
+- Same-revision regression: Python `unittest` 83 passed, 1 environment-related Windows symlink skip; browser DOM 49/49; Chrome smoke passed with 12 generated tracks and 0 JS exceptions; Android 17 `Pixel_9_Pro_XL` AVD instrumentation 34 cases (30 passed, 4 harness skips, 0 failures/errors), QA JVM 74/74, debug APK assembled; the dedicated FastAPI-to-Android HTTPS integration harness passed 2/2. The only ADB-visible device was `emulator-5554`; no physical phone was connected or accessed.
 
 ## Milestones
 
