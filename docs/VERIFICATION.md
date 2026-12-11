@@ -6,9 +6,11 @@
 
 - Audited source revision `b02212e0ecb0a6e389ae391f955128188d616952`; the approved storage-management implementation and reusable coverage were already present and pushed, so this was a verification/documentation checkpoint rather than a new implementation change.
 - `$env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 83 passed, 1 environment-related Windows symlink-fixture skip.
-- `node --test tests/test_ui_shell.js` — 43/43 passed.
+- `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 49/49 passed (43 shell checks and 6 browser-audio policy checks).
 - `node tests/browser_smoke.cjs` — passed against disposable data/accounts and 12 generated audio tracks. Chrome saved global and per-account storage limits, rendered managed/logical/deduplication/filesystem metrics, confirmed regular-account access shows only its own allowance and no administrator storage rows, and completed the surrounding playback/UI workflow with 0 JavaScript exceptions and 0 horizontal overflow at desktop and mobile widths.
-- Storage-specific backend and migration coverage, rendered admin workflow, Android Account quota UI, Android storage API integration, and Android 17 AVD regression remain documented in the entries below. Android sources have not changed since the recorded 34-case AVD / 74-JVM verification. The physical Pixel was not accessed; physical lock-screen/audio/VPN and visual acceptance remain pending.
+- `JAVA_HOME=F:\\android_studio\\jbr; ANDROID_SERIAL=emulator-5554; .\\gradlew.bat :app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` — successful on Android 17 `Pixel_9_Pro_XL`: 34 instrumentation cases, 30 passed, 4 expected harness/process-death skips, 0 failures/errors; the 74-case QA JVM suite passed in a fresh `--rerun-tasks` run; the debug APK assembled (source tasks were up-to-date).
+- `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File .\\android\\scripts\\verify_fastapi_android_integration.ps1` — 2/2 passed with a disposable HTTPS FastAPI database, account, certificate and generated WAV. Before both Android runs, ADB was guarded to require that `emulator-5554` was the only connected device.
+- Storage-specific backend and migration coverage, rendered admin workflow and Android Account quota UI remain documented in the entries below. The physical Pixel was not accessed; physical lock-screen/audio/VPN and visual acceptance remain pending.
 
 ## Latest verification — Browser streamed crossfade (2026-12-11)
 
