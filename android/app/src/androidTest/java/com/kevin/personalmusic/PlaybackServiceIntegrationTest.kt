@@ -26,6 +26,14 @@ import androidx.test.uiautomator.onElement
 import androidx.test.uiautomator.onElementOrNull
 import androidx.test.uiautomator.textAsString
 import androidx.test.uiautomator.uiAutomator
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -40,6 +48,8 @@ import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import javax.net.ssl.HttpsURLConnection
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackServiceIntegrationTest {
@@ -104,6 +114,120 @@ class PlaybackServiceIntegrationTest {
             ready
         }
         InstrumentationRegistry.getInstrumentation().runOnMainSync { assertEquals("Synthetic second", player.mediaMetadata.title.toString()) }
+    }
+
+    @Test
+    fun productionMediaSessionRecoversStreamAfterOneInterruptedHttpResponse() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val oldController = requireNotNull(controller)
+        instrumentation.runOnMainSync {
+            oldController.pause()
+            oldController.clearMediaItems()
+            MediaController.releaseFuture(requireNotNull(controllerFuture))
+        }
+        context.stopService(Intent(context, PlaybackService::class.java))
+
+        val certificate = HeldCertificate.Builder()
+            .addSubjectAlternativeName("localhost")
+            .addSubjectAlternativeName("127.0.0.1")
+            .build()
+        val serverCertificates = HandshakeCertificates.Builder().heldCertificate(certificate).build()
+        val trustedCertificates = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+        val server = MockWebServer()
+        val originalSocketFactory = HttpsURLConnection.getDefaultSSLSocketFactory()
+        val requestCount = AtomicInteger()
+        val requests = java.util.Collections.synchronizedList(mutableListOf<RecordedRequest>())
+        val audio = wavFile("network-recovery.wav", seconds = 12, frequency = 440).readBytes()
+        try {
+            server.useHttps(serverCertificates.sslSocketFactory(), false)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    requests += request
+                    val number = requestCount.incrementAndGet()
+                    if (number == 1) {
+                        return MockResponse()
+                            .setHeader("Content-Type", "audio/wav")
+                            .setHeader("Accept-Ranges", "bytes")
+                            .setBody(Buffer().write(audio))
+                            .throttleBody(16_384, 100, TimeUnit.MILLISECONDS)
+                            .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+                    }
+                    val start = request.getHeader("Range")
+                        ?.substringAfter("bytes=")
+                        ?.substringBefore('-')
+                        ?.toLongOrNull() ?: 0L
+                    val safeStart = start.coerceIn(0L, (audio.size - 1).toLong()).toInt()
+                    val remaining = audio.copyOfRange(safeStart, audio.size)
+                    return MockResponse()
+                        .setResponseCode(if (safeStart == 0) 200 else 206)
+                        .setHeader("Content-Type", "audio/wav")
+                        .setHeader("Accept-Ranges", "bytes")
+                        .apply {
+                            if (safeStart > 0) setHeader("Content-Range", "bytes $safeStart-${audio.size - 1}/${audio.size}")
+                        }
+                        .setBody(Buffer().write(remaining))
+                }
+            }
+            server.start()
+            HttpsURLConnection.setDefaultSSLSocketFactory(trustedCertificates.sslSocketFactory())
+            ServerApiProvider.useTestClientConfigurer { builder ->
+                builder.sslSocketFactory(trustedCertificates.sslSocketFactory(), trustedCertificates.trustManager)
+            }
+            ServerApi(context).setServerUrl(server.url("/").toString().trimEnd('/'))
+
+            val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+            controllerFuture = MediaController.Builder(context, token).buildAsync()
+            controller = controllerFuture!!.get(15, TimeUnit.SECONDS)
+            val player = requireNotNull(controller)
+            val item = MediaItem.Builder()
+                .setMediaId("network-recovery-fixture")
+                .setUri(Uri.parse(server.url("library/song/network-recovery-fixture").toString()))
+                .setMediaMetadata(MediaMetadata.Builder().setTitle("Network recovery fixture").setArtist("Instrumentation Fixture").build())
+                .build()
+            val playbackError = AtomicReference<Throwable?>()
+            player.addListener(object : Player.Listener {
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    playbackError.set(error)
+                }
+            })
+            instrumentation.runOnMainSync {
+                CrossfadeSettingsStore.write(context, 0)
+                player.setMediaItem(item)
+                player.prepare()
+                player.play()
+            }
+
+            await("production MediaSession recovers after a truncated HTTPS response") {
+                var recovered = false
+                instrumentation.runOnMainSync {
+                    recovered = player.currentMediaItem?.mediaId == "network-recovery-fixture" &&
+                        player.playbackState == Player.STATE_READY && player.isPlaying && player.currentPosition >= 1_000L
+                }
+                recovered && requestCount.get() >= 2
+            }
+            var recoveredTrackId: String? = null
+            var recoveredPosition = 0L
+            instrumentation.runOnMainSync {
+                recoveredTrackId = player.currentMediaItem?.mediaId
+                recoveredPosition = player.currentPosition
+            }
+            val observedRequests = synchronized(requests) { requests.toList() }
+            val resumedRangeStart = observedRequests.drop(1).firstOrNull()?.getHeader("Range")
+                ?.substringAfter("bytes=")?.substringBefore('-')?.toLongOrNull()
+            assertTrue("The controlled server must observe a retry after the first interrupted response", requestCount.get() >= 2)
+            assertTrue(
+                "Media3 must resume the interrupted stream at a byte offset instead of restarting from zero. " +
+                    "Observed ranges=${observedRequests.map { it.getHeader("Range") }}",
+                resumedRangeStart != null && resumedRangeStart > 0L,
+            )
+            assertEquals("The active queue item must remain the same after recovery", "network-recovery-fixture", recoveredTrackId)
+            assertTrue("The recovered track must advance beyond its initial position", recoveredPosition >= 1_000L)
+            assertEquals("Media3 should recover the transient interruption without a fatal playback error", null, playbackError.get())
+        } finally {
+            ServerApiProvider.useTestClientConfigurer(null)
+            HttpsURLConnection.setDefaultSSLSocketFactory(originalSocketFactory)
+            runCatching { server.shutdown() }
+        }
     }
 
     @Test

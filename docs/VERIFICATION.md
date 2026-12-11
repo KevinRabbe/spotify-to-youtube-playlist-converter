@@ -2,6 +2,12 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — Media3 stream retry after response interruption (2026-12-11)
+
+- On the existing `Pixel_9_Pro_XL` AVD (Android 17/API 37; `emulator-5554`), `:app:connectedQaAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kevin.personalmusic.PlaybackServiceIntegrationTest#productionMediaSessionRecoversStreamAfterOneInterruptedHttpResponse --offline --console=plain` passed 1/1. The reusable instrumentation test serves a generated WAV through a test-only HTTPS MockWebServer, deliberately disconnects the first throttled response body, and verifies that the production `PlaybackService` Media3 player issues a retry with a nonzero HTTP `Range` offset, retains the same media item, resumes playing past 1 second and reports no fatal playback error.
+- Full `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` and `android/scripts/verify_fastapi_android_integration.ps1` both exited successfully afterward. The latter uses isolated temporary FastAPI data and account fixtures and exercises authenticated real-backend streaming. The physical Pixel was not connected or accessed.
+- This verifies recovery from a single interrupted HTTP response through Media3's existing retry path. It does not verify a sustained network/VPN outage, the real Tailscale route, or physical-device recovery; those remain pending.
+
 ## Latest verification — Android lifecycle, font scale and insets (2026-12-11)
 
 - `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` succeeded on the existing `Pixel_9_Pro_XL` AVD (Android 17/API 37; `emulator-5554`). Instrumentation reported 29 cases, 25 passed, 4 expected harness-only skips, 0 failures/errors; QA JVM tests passed 74/74; debug APK assembled at `android/app/build/outputs/apk/debug/app-debug.apk` (ignored artifact).
@@ -171,7 +177,7 @@
 | --- | --- | --- |
 | V01 | Reproducible Android build | Complete pinned Gradle wrapper; `assembleDebug` and JVM unit tests; record SDK/JDK setup. Do not commit build outputs. |
 | V02 | HTTP authorization and range | Isolated server, two test users and synthetic files; test unauthorized access, private/shared scope, 206 and invalid ranges, session revocation and simultaneous requests. |
-| V03 | Stream recovery | **Host JVM verified:** controlled loopback server interrupts an OkHttp download; assert saved prefix, resumed Range and exact completed file. Mobile Media3 stream-position recovery after VPN/network interruption remains pending. |
+| V03 | Stream recovery | **Verified for one transient interruption:** Android 17 AVD production Media3 test truncates a throttled HTTPS response, then asserts retry at a nonzero Range offset, continued playback of the same item and no fatal error. Host JVM and Android download tests also cover saved prefixes, authenticated Range and exact completed file. Sustained outage/reconnect and actual VPN-route behavior remain pending. |
 | V04 | Android API/session | Parser null/title fallback, HTTPS origin restrictions, cookie refresh/revocation and request errors without production credentials. |
 | V05 | Media3 queue | Generated short tracks and authenticated test streams: local/remote transitions, next/previous, completion and offline-only queue; assert media ID/READY and no permanent-download side effect. |
 | V06 | System media controls | Inspect MediaSession commands, playback state, available actions, service lifecycle and notification using instrumentation/ADB. Distinguish test controller from SystemUI. |
