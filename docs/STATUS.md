@@ -9,7 +9,7 @@ Updated: 2026-12-11
 - Actual Chrome screenshots were generated and visually reviewed at 1366×768, 1920×1080 and 390×844. They cover Home, Library, playlist overview and builder, Statistics (30-day and 12-month), Appearance settings and mobile Playback settings. The narrow playlist builder now wraps long track titles and moves row actions to a separate line; the browser smoke asserts that no mobile builder title is clipped. Artifacts remain outside Git under `C:\Users\kevin\.codex\visualizations\2026\12\09\01a25b51-8aa1-7f52-86c6-deb23f5230bd\music-ux-populated`.
 - Verification: `node --test tests/test_ui_shell.js` passed 46/46; the 112-track `tests/browser_smoke.cjs` rendered-browser workflow passed with zero JavaScript exceptions, no measured horizontal overflow and zero clipped mobile builder titles; `.venv\Scripts\python.exe -m unittest discover -s tests -q` passed 87 tests with 1 environment-related skip.
 - Focused Android 17 emulator integration rerun passed the Library swipe journey, including favorite/unfavorite, Download all, confirmed library-only removal, and source/server audio integrity checks. Only the isolated HTTPS server and synthetic WAV fixture were used.
-- All tests used disposable synthetic accounts, databases and audio. The physical phone and production music library were not accessed. Physical acceptance remains pending.
+- Automated tests used disposable synthetic accounts, databases and audio. After completion, the current debug APK was installed and launched on the Pixel at the user's request; no library entries were changed. The consolidated physical acceptance checks remain pending.
 
 ## Android Library Download all — implementation checkpoint
 

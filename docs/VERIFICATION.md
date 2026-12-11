@@ -7,12 +7,12 @@
 - Final guarded Android regression after notification-test reliability work: `:app:connectedQaAndroidTest :app:testQaUnitTest --offline --console=plain` succeeded on the Android 17 `Pixel_9_Pro_XL` AVD. Instrumentation XML: 36 tests, 0 failures/errors, 4 expected harness/process-death skips; QA JVM results: 74/74. The ADB preflight required only `emulator-5554` and verified `ro.kernel.qemu=1`.
 - Foreground sync notification reliability: an earlier full run missed the notification-shade card although an isolated run passed. The reusable instrumentation now separately waits for Android's active notification, clears any prior shade state, then checks the rendered SystemUI card with diagnostic text on failure. The focused case passed, then the complete AVD suite passed with it included. No playback/notification production behavior changed.
 - The isolated FastAPI-to-Android HTTPS integration passed 2/2. It now confirms the actual Account screen renders the account-only storage summary after the API returns the synthetic account's attributed bytes; it also covers sign-in, streamed playback, playlist preview, offline sync and Statistics. Temporary database, account, certificate and synthetic audio only.
-- Latest debug APK: `android/app/build/outputs/apk/debug/app-debug.apk` (ignored; not committed). Physical Pixel remains untouched.
+- Latest debug APK: `android/app/build/outputs/apk/debug/app-debug.apk` (ignored; not committed). On the user's request to run the completed build, it was installed with update mode and launched on the Pixel; the app process was confirmed running. No library entries were changed. The rest of physical acceptance remains pending.
 - Review of M4–M9 found no remaining automated implementation blocker. Consolidated physical acceptance remains pending; see the checklist below. Do not mark the milestones complete before those checks.
 
 ## Consolidated physical acceptance — run once when the owner begins
 
-The latest APK and server should be started for the owner only after they explicitly begin this session. Keep the production library intact; for removal, verify the confirmation and cancel it on a real library item.
+The requested APK install and launch are complete. Continue with the remaining checks when the owner begins this session. Keep the production library intact; for removal, verify the confirmation and cancel it on a real library item.
 
 1. Install/update and launch the latest APK, sign in, and confirm the private Tailscale HTTPS URL reaches the PC server.
 2. Stream a track over Tailscale; seek, use Next/Previous, lock the screen, and check notification plus lock-screen Play/Pause/Next controls.
@@ -22,6 +22,14 @@ The latest APK and server should be started for the owner only after they explic
 6. Listen through the intended speaker/headphone/Bluetooth outputs; assess EQ, normalization, crossfade and track transitions for audibility, clipping, gaps and background behavior.
 
 Record each item as pass, fail or not applicable. The emulator and synthetic integration checks do not substitute for this hardware and preference review. Do not use permanent server-file deletion during acceptance.
+
+## 2026-12-11 — Owner-requested Pixel launch
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Debug build | Pass | `:app:assembleDebug --offline --console=plain` completed successfully; all tasks were already current. APK: `android/app/build/outputs/apk/debug/app-debug.apk`. |
+| Install and launch | Pass | `adb install -r` installed the current APK on the connected Pixel 9 Pro XL; `am start -n com.kevin.personalmusic/.MainActivity` returned successfully and `pidof` confirmed the app process. |
+| Data scope | Verified | No library/favorite/playlist/removal actions were performed. The remainder of the consolidated physical acceptance list above is still pending. |
 
 ## Latest verification — Android offline cache and populated library (2026-12-11)
 
