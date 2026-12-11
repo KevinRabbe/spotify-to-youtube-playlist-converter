@@ -4,7 +4,7 @@
 
 - FastAPI and Uvicorn provide the server and browser interface.
 - Jinja templates, static JavaScript and CSS implement the desktop browser client.
-- Browser playback uses a same-origin Web Audio graph with five peaking EQ bands and a bounded, smoothed RMS loudness normalizer. Both options default off and their settings, including Flat/Bass/Vocal/Treble presets, are stored in account-scoped browser local storage. The compressor acts as a peak limiter only when EQ or normalization is enabled. The browser currently uses natural track transitions; configurable crossfade is implemented in the Android player only.
+- Browser playback uses two same-origin audio elements for optional streamed crossfade, while a shared Web Audio graph provides five peaking EQ bands and bounded, smoothed RMS loudness normalization. Crossfade is account-scoped and defaults off; it preloads the next authorized stream without creating a permanent offline download, then hands the active audio element and queue to the incoming track after an equal-power fade. Pause, seek, skip and queue changes cancel or revalidate an in-progress fade. EQ/normalization settings, including Flat/Bass/Vocal/Treble presets, are also account-scoped and default off. The compressor acts as a peak limiter only when EQ or normalization is enabled.
 - FastAPI remains bound to `127.0.0.1`. Current remote access is through private Tailscale Serve HTTPS inside the tailnet; the FastAPI listener is not exposed directly and Tailscale Funnel is not used. Remote mode continues to enforce HTTPS.
 - The first visit opens a one-time administrator setup form. Later requests require an individual account session in every runtime mode.
 

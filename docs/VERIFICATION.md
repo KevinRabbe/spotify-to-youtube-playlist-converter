@@ -2,6 +2,14 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — Browser streamed crossfade (2026-12-11)
+
+- `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 49/49 passed after adding crossfade controls and dual-player integration.
+- `node tests/browser_smoke.cjs` passed on Chrome against a disposable FastAPI data root, isolated account and 12 generated WAV tracks. It verified the default natural transition, saved the account-scoped one-second crossfade setting, and verified a streamed incoming track was already playing beyond 0.35 seconds at handoff; playback continued, queue state changed to the new active track, and the IDs remained correctly assigned. A second overlap was explicitly paused and verified that both players stopped. The same run exercised EQ/normalization, storage and account isolation, and desktop/mobile overflow; 0 JS exceptions.
+- `node --check static/ui-shell.js`, `node --check tests/browser_smoke.cjs` and `git diff --check` passed. No live library, physical phone or generated APK was used.
+- Same-revision regression: `$env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 83 passed, 1 Windows symlink-fixture skip; Android 17 `Pixel_9_Pro_XL` AVD command `$env:JAVA_HOME='F:\android_studio\jbr'; $env:ANDROID_SERIAL='emulator-5554'; .\gradlew.bat :app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` succeeded with 34 instrumentation cases (30 passed, 4 harness skips, 0 failures/errors), 74 JVM tests passed, and debug APK assembly. The only ADB-visible device was the emulator.
+- Browser transition timing and queue handoff are verified; audible fade quality and Android-specific output remain pending physical acceptance. Android source was unchanged in this checkpoint. The physical Pixel was not accessed.
+
 ## Latest verification — Browser M7 EQ and normalization (2026-12-11)
 
 - `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 49/49 passed. The reusable browser audio tests cover malformed and bounded settings, five peaking filters, normalized levels, master-volume compensation, optional disable/reset, Nyquist filtering and ordinary-playback fallback when Web Audio is absent or partial.

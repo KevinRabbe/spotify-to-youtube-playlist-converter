@@ -88,7 +88,8 @@ class DevTools {
                 if (message.error) pending.reject(new Error(message.error.message));
                 else pending.resolve(message.result || {});
             } else if (message.method === "Runtime.exceptionThrown") {
-                this.exceptions.push(message.params.exceptionDetails.text || "JavaScript exception");
+                const details = message.params.exceptionDetails;
+                this.exceptions.push(details.exception?.description || details.text || "JavaScript exception");
             } else if (message.method === "Page.loadEventFired") this.loaded.push(Date.now());
         });
     }
@@ -445,14 +446,39 @@ async function main() {
         assert.match(smartShuffle.saved, /"favorFavorites":true/);
         assert.equal(smartShuffle.order.some((artist,index)=>index>0&&artist.trim().toLowerCase()===smartShuffle.order[index-1].trim().toLowerCase()), false, "smart shuffle should space artists whenever a valid ordering exists");
 
-        const browserEffectsSaved = await cdp.evaluate(`(()=>{const eq=document.querySelector('#settings_audio_eq_enabled'),bass=document.querySelector('#settings_audio_band_60'),normalization=document.querySelector('#settings_audio_normalization');eq.checked=true;eq.dispatchEvent(new Event('change',{bubbles:true}));bass.value='6';bass.dispatchEvent(new Event('input',{bubbles:true}));normalization.checked=true;normalization.dispatchEvent(new Event('change',{bubbles:true}));const key=Object.keys(localStorage).find(value=>value.startsWith('browser_audio_settings:'));return {key,settings:JSON.parse(localStorage.getItem(key)),naturalCrossfadeNotice:document.querySelector('#settings_panel_playback').innerText.includes('natural track transitions')}})()`);
+        const browserEffectsSaved = await cdp.evaluate(`(()=>{const eq=document.querySelector('#settings_audio_eq_enabled'),bass=document.querySelector('#settings_audio_band_60'),normalization=document.querySelector('#settings_audio_normalization'),crossfade=document.querySelector('#settings_crossfade_seconds');eq.checked=true;eq.dispatchEvent(new Event('change',{bubbles:true}));bass.value='6';bass.dispatchEvent(new Event('input',{bubbles:true}));normalization.checked=true;normalization.dispatchEvent(new Event('change',{bubbles:true}));crossfade.value='1';crossfade.dispatchEvent(new Event('input',{bubbles:true}));const key=Object.keys(localStorage).find(value=>value.startsWith('browser_audio_settings:')),fadeKey=Object.keys(localStorage).find(value=>value.startsWith('browser_crossfade_seconds:'));return {key,settings:JSON.parse(localStorage.getItem(key)),fadeKey,fadeValue:localStorage.getItem(fadeKey),fadeLabel:document.querySelector('#settings_crossfade_value').textContent.trim()}})()`);
         assert.ok(browserEffectsSaved.key?.startsWith("browser_audio_settings:"), "browser audio preferences should be account-scoped");
         assert.deepEqual(browserEffectsSaved.settings, { equalizerEnabled: true, bands: [6, 0, 0, 0, 0], normalizationEnabled: true });
-        assert.equal(browserEffectsSaved.naturalCrossfadeNotice, true, "Settings should accurately describe browser crossfade support");
+        assert.ok(browserEffectsSaved.fadeKey?.startsWith("browser_crossfade_seconds:"), "browser crossfade preference should be account-scoped");
+        assert.equal(browserEffectsSaved.fadeValue, "1");
+        assert.equal(browserEffectsSaved.fadeLabel, "1 sec");
         await cdp.evaluate("document.querySelector('#btn_play').click()");
         await waitFor("browser audio effects graph", async () => await cdp.evaluate("document.querySelector('#settings_audio_status').textContent.includes('ready for this browser') && !document.querySelector('#audio').paused"));
         const browserEffects = await cdp.evaluate("({status:document.querySelector('#settings_audio_status').textContent,paused:document.querySelector('#audio').paused,bass:document.querySelector('#settings_audio_band_60').value})");
         assert.equal(browserEffects.paused, false, "audio should continue through the effects graph");
+        await cdp.evaluate("document.querySelector('#btn_stop').click()");
+
+        await cdp.evaluate("document.querySelector('#nav_library').click()");
+        await waitFor("Library before crossfade transition", async () => await cdp.evaluate("!document.querySelector('#view_library').hidden"));
+        await cdp.evaluate("document.querySelector('#library_play_all').click()");
+        const crossfadeSourceTitle = await cdp.evaluate("document.querySelector('#np_title').textContent.trim()");
+        await waitFor("configured streamed crossfade handoff", async () => await cdp.evaluate(`!document.querySelector('#audio').paused && document.querySelector('#audio').currentTime>0.35 && document.querySelector('#np_title').textContent.trim()!==${JSON.stringify(crossfadeSourceTitle)}`), 12000);
+        const browserCrossfade = await cdp.evaluate("({title:document.querySelector('#np_title').textContent.trim(),incomingPosition:document.querySelector('#audio').currentTime,activeId:document.querySelector('#audio').id,standbyId:document.querySelector('#audio_standby').id,paused:document.querySelector('#audio').paused,volume:document.querySelector('#audio').volume})");
+        assert.ok(browserCrossfade.title && browserCrossfade.title!==crossfadeSourceTitle, "crossfade should hand the queue to the next streamed item");
+        assert.equal(browserCrossfade.activeId, "audio");
+        assert.equal(browserCrossfade.standbyId, "audio_standby");
+        assert.ok(browserCrossfade.incomingPosition > 0.35, `incoming track should already be playing during overlap: ${JSON.stringify(browserCrossfade)}`);
+        assert.equal(browserCrossfade.paused, false);
+        await cdp.evaluate("document.querySelector('#btn_stop').click()");
+
+        await cdp.evaluate("document.querySelector('#library_play_all').click()");
+        await waitFor("stream preload before cancel test", async () => await cdp.evaluate("!document.querySelector('#audio').paused && document.querySelector('#audio_standby').readyState>=2"));
+        await cdp.evaluate("{const audio=document.querySelector('#audio');audio.currentTime=Math.max(0,audio.duration-0.6)}");
+        await waitFor("overlap before explicit pause", async () => await cdp.evaluate("!document.querySelector('#audio_standby').paused && document.querySelector('#audio').volume<0.21"));
+        await cdp.evaluate("document.querySelector('#btn_play').click()");
+        const pausedDuringFade = await cdp.evaluate("({activePaused:document.querySelector('#audio').paused,standbyPaused:document.querySelector('#audio_standby').paused,title:document.querySelector('#np_title').textContent.trim()})");
+        assert.equal(pausedDuringFade.activePaused, true, "explicit pause should pause the outgoing player");
+        assert.equal(pausedDuringFade.standbyPaused, true, "explicit pause should cancel and pause the preloaded player");
         await cdp.evaluate("document.querySelector('#btn_stop').click()");
 
         const readerCreated = await fetch(`${base}/api/users`, {
@@ -497,7 +523,7 @@ async function main() {
         assert.ok(mobileAudioSettings.width <= mobileAudioSettings.viewport + 1, `mobile audio settings overflow: ${JSON.stringify(mobileAudioSettings)}`);
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, playbackTransition, naturalTransition, browserEffects, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, mobileAudioSettings, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: 12, apiHomeCounts: apiStats.home_collection_counts, desktop: home, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, playbackTransition, naturalTransition, browserEffects, browserCrossfade, pausedDuringFade, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats }, adminSettings, regularSettings, appearance, mobile, mobileAudioSettings, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}

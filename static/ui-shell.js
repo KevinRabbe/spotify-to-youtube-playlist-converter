@@ -303,32 +303,36 @@
         if(advanced)filters.push({logic:advanced.logic||"and",rules:advanced.rules||[]});
         return {logic:"and",rules:filters,limit:advanced?.limit||5000,...(advanced?.sort?{sort:advanced.sort}:{})};
     }
-    function createPreviewController(main,preview,{onState=()=>{},onError=()=>{},beforeStart=()=>{},canResume=()=>true}={}){
+    function createPreviewController(main,preview,{onState=()=>{},onError=()=>{},beforeStart=()=>{},canResume=()=>true,audioElements=[]}={}){
         let snapshot=null,generation=0,trackId=null;
+        const currentMain=()=>typeof main==="function"?main():main;
         function stop(resume=true){
             if(!snapshot)return;
             const saved=snapshot;snapshot=null;trackId=null;generation++;
             preview.pause();preview.removeAttribute("src");preview.load();onState(null);
-            if(resume&&saved.wasPlaying&&main.getAttribute("src")===saved.source&&canResume()){
-                main.play().catch(()=>onError("Preview stopped. Press Play to resume your music."));
+            const active=currentMain();
+            if(resume&&saved.wasPlaying&&active.getAttribute("src")===saved.source&&canResume()){
+                active.play().catch(()=>onError("Preview stopped. Press Play to resume your music."));
             }
         }
         function fail(message){stop(true);onError(message);}
         async function start(id,source){
             if(!snapshot){
                 beforeStart();
-                snapshot={source:main.getAttribute("src"),wasPlaying:!main.paused};
-                main.pause();
+                const active=currentMain();
+                snapshot={source:active.getAttribute("src"),wasPlaying:!active.paused};
+                active.pause();
             }
             const request=++generation;trackId=id;preview.pause();
-            preview.volume=main.volume;preview.muted=main.muted;
+            const active=currentMain();
+            preview.volume=active.volume;preview.muted=active.muted;
             preview.src=source;onState(id);
             try{await preview.play();if(request===generation&&!snapshot)preview.pause();}
             catch(error){if(request===generation&&snapshot)fail("Preview unavailable. Main playback restored.");}
         }
         preview.addEventListener("ended",()=>{if(snapshot&&preview.ended!==false)stop(true);});
         preview.addEventListener("error",()=>{if(snapshot&&preview.error)fail("Preview could not be played. Main playback restored.");});
-        main.addEventListener("volumechange",()=>{preview.volume=main.volume;preview.muted=main.muted;});
+        for(const element of (audioElements.length?audioElements:[currentMain()]))element.addEventListener("volumechange",()=>{const active=currentMain();preview.volume=active.volume;preview.muted=active.muted;});
         return {start,stop,active:()=>!!snapshot,track:()=>trackId};
     }
     function nextQueueIndex(queue,index,direction,repeat,available=()=>true){

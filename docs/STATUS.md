@@ -2,6 +2,12 @@
 
 Updated: 2026-12-11
 
+## Current checkpoint — browser streamed crossfade
+
+- Browser Playback settings now expose an account-scoped Off–8 second crossfade control, defaulting Off. The player preloads the next authorized server stream and uses a two-audio-element equal-power fade; it changes the active element at handoff so existing playback controls address the current track. It does not create an offline download. Pause, seek, skip and queue updates cancel or validate the transition.
+- Automated Chrome coverage verifies setting persistence and a streamed overlap: the incoming synthetic track is already playing when it becomes active. This does not verify audible fade quality or physical-device output. Physical Pixel remains untouched; device-specific acceptance stays pending.
+- Same-revision regression: Python `unittest` 83 passed, 1 environment-related Windows symlink skip; browser DOM 49/49; Chrome smoke passed with 12 generated tracks and 0 JS exceptions; Android 17 `Pixel_9_Pro_XL` AVD instrumentation 34 cases (30 passed, 4 harness skips, 0 failures/errors), QA JVM 74/74, debug APK assembled. The only ADB-visible device was `emulator-5554`; no physical phone was connected or accessed.
+
 ## Milestones
 
 - [x] M0 — Preserve and establish the existing baseline.
@@ -17,7 +23,7 @@ Updated: 2026-12-11
 
 ## Current autonomous implementation checkpoint
 
-- M7 browser audio processing: added optional five-band Web Audio EQ, Flat/Bass/Vocal/Treble presets and bounded RMS loudness normalization. Controls persist per signed-in account in this browser, default off and include Reset. The Chrome graph uses peaking filters and a normalizer with gain bounded 0.25x–4x; a peak limiter engages only when an effect is enabled. Pure controller tests cover validation, Nyquist filtering, normalization response and unsupported/partial Web Audio fallback. The real Chrome smoke enables EQ and normalization during synthetic streaming, confirms the browser graph is ready while audio remains playing, verifies 390 px Playback settings have no horizontal overflow and reports zero JS exceptions. Combined browser suites pass 49/49. Browser crossfade remains unavailable and explicitly described as natural transitions; M7 remains partial pending that work plus physical audio acceptance.
+- M7 browser audio processing: optional five-band Web Audio EQ, Flat/Bass/Vocal/Treble presets and bounded RMS loudness normalization persist per signed-in account, default off and include Reset. The Chrome graph uses peaking filters and a normalizer with gain bounded 0.25x–4x; a peak limiter engages only when an effect is enabled. Pure controller tests cover validation, Nyquist filtering, normalization response and unsupported/partial Web Audio fallback. The real Chrome smoke enables EQ and normalization during synthetic streaming, confirms the graph remains ready while audio plays, verifies 390 px Playback settings have no horizontal overflow and reports zero JS exceptions. Browser crossfade is now implemented and covered by the current checkpoint above; M7 remains partial pending physical audio acceptance.
 
 - Checkpoint audit at `edd10d5c04f8681f8996265630512387e9b5bc66`: the approved M8/M9 Server Storage Management addition is already implemented, present in the roadmap/architecture/code map, and covered by reusable backend, migration, rendered Chrome and Android account-storage tests. Fresh verification at this revision passed the full Python suite (83 passed, 1 environment skip), browser DOM suite (42/42), rendered Chrome smoke, full Android 17 AVD suite (34 instrumentation cases: 30 passed, 4 expected harness-only skips; QA JVM 74/74) and isolated FastAPI-to-Android integration (2/2). No application source changes were needed for this audit. The physical Pixel remains untouched; device-specific audio, lock-screen, VPN-route and human visual acceptance remain pending.
 

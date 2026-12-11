@@ -226,7 +226,8 @@
                                 <label><input id="settings_audio_normalization" type="checkbox"> Normalize track loudness (target −18 dBFS)</label>
                                 <p id="settings_audio_status" class="stat-sub" role="status">Effects are off by default. Audio effects start after you press Play.</p>
                             </fieldset>
-                            <p class="stat-sub">Crossfade is currently available in the Android player; this browser uses natural track transitions.</p>
+                            <label class="field" for="settings_crossfade_seconds">Crossfade<input id="settings_crossfade_seconds" type="range" min="0" max="8" step="1" value="0"><output id="settings_crossfade_value">Off</output></label>
+                            <p class="stat-sub">Crossfade overlaps the next queued stream without saving it offline. Set it to Off for natural transitions.</p>
                         </section>
                         <section class="panel settings-panel" id="settings_panel_appearance" role="tabpanel" aria-labelledby="settings_tab_appearance" hidden>
                             <div class="panel-header"><div class="panel-title">Appearance and layout</div></div>
@@ -452,6 +453,7 @@
             <button class="icon-btn" id="btn_toggle_inspector" type="button" title="Toggle queue" aria-label="Toggle queue" aria-controls="inspector" data-icon="queue"></button>
              <div class="audio-wrap">
                 <audio id="audio" preload="metadata"></audio>
+                <audio id="audio_standby" preload="metadata" hidden></audio>
             </div>
         </div>
     </div>
@@ -612,6 +614,10 @@
             queue: [],
             queueTitle: "",
             queueIndex: -1,
+            masterVolume: 0.22,
+            masterMuted: false,
+            audioTransition: null,
+            browserCrossfadeSeconds: 0,
             shuffle: false,
             repeat: "off", // off | all | one
             queuePersistenceReady: false,
@@ -649,11 +655,29 @@
             queueFlashVideoId: null,
         };
 
-        const browserAudio = BrowserAudio.createController($("#audio"), {
-            onStatus: message => setText($("#settings_audio_status"), message),
-        });
+        const audioPlayerElements = [$("#audio"), $("#audio_standby")];
+        let sharedAudioContext = null;
+        const audioEffects = audioPlayerElements.map(element => BrowserAudio.createController(element, {
+            contextFactory: () => {
+                const AudioContextType = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContextType) return null;
+                if (!sharedAudioContext) sharedAudioContext = new AudioContextType();
+                return sharedAudioContext;
+            },
+            onStatus: message => { if (element.id === "audio") setText($("#settings_audio_status"), message); },
+        }));
+        const browserAudio = {
+            unlock(target = activeAudio()) {
+                const index = audioPlayerElements.indexOf(target);
+                return index < 0 ? Promise.resolve(false) : audioEffects[index].unlock();
+            },
+            setSettings(settings) { audioEffects.forEach(controller => controller.setSettings(settings)); },
+        };
         let browserAudioSettings = BrowserAudio.normalizeSettings(null);
         const AUDIO_BAND_IDS = ["60", "250", "1000", "4000", "16000"];
+
+        function activeAudio() { return $("#audio"); }
+        function standbyAudio() { return $("#audio_standby"); }
 
         function renderBrowserAudioSettings() {
             $("#settings_audio_eq_enabled").checked = browserAudioSettings.equalizerEnabled;
@@ -671,6 +695,7 @@
                 browserAudioSettings = BrowserAudio.normalizeSettings(JSON.parse(localStorage.getItem(userScopedStorageKey("browser_audio_settings")) || "null"));
             } catch (_) { browserAudioSettings = BrowserAudio.normalizeSettings(null); }
             renderBrowserAudioSettings();
+            loadBrowserCrossfadeSetting();
         }
 
         function saveBrowserAudioSettings() {
@@ -698,6 +723,178 @@
             AUDIO_BAND_IDS.forEach(frequency => { $("#settings_audio_band_" + frequency).value = "0"; });
             saveBrowserAudioSettings();
             setText($("#settings_audio_status"), "Equalizer and normalization are off.");
+        }
+
+        function renderBrowserCrossfadeSetting() {
+            const control = $("#settings_crossfade_seconds");
+            control.value = String(state.browserCrossfadeSeconds);
+            setText($("#settings_crossfade_value"), state.browserCrossfadeSeconds ? `${state.browserCrossfadeSeconds} sec` : "Off");
+        }
+
+        function loadBrowserCrossfadeSetting() {
+            try {
+                const stored = Number(localStorage.getItem(userScopedStorageKey("browser_crossfade_seconds")));
+                state.browserCrossfadeSeconds = Number.isFinite(stored) ? Math.min(8, Math.max(0, Math.round(stored))) : 0;
+            } catch (_) { state.browserCrossfadeSeconds = 0; }
+            renderBrowserCrossfadeSetting();
+        }
+
+        function saveBrowserCrossfadeSetting() {
+            state.browserCrossfadeSeconds = Math.min(8, Math.max(0, Math.round(Number($("#settings_crossfade_seconds").value) || 0)));
+            renderBrowserCrossfadeSetting();
+            try { localStorage.setItem(userScopedStorageKey("browser_crossfade_seconds"), String(state.browserCrossfadeSeconds)); } catch (_) {}
+            prepareCrossfade();
+        }
+
+        function applyPlayerVolumes() {
+            for (const player of audioPlayerElements) {
+                player.volume = state.masterMuted ? 0 : state.masterVolume;
+                player.muted = state.masterMuted;
+            }
+        }
+
+        function setMasterVolume(volume, muted = state.masterMuted) {
+            state.masterVolume = Math.max(0, Math.min(MASTER_VOLUME_CAP, Number(volume) || 0));
+            state.masterMuted = !!muted;
+            const transition = state.audioTransition;
+            if (transition) {
+                const progress = Math.min(1, Math.max(0, (performance.now() - transition.start) / transition.duration));
+                const master = state.masterMuted ? 0 : state.masterVolume;
+                transition.outgoing.volume = master * Math.cos(progress * Math.PI / 2);
+                transition.incoming.volume = master * Math.sin(progress * Math.PI / 2);
+                transition.outgoing.muted = transition.incoming.muted = state.masterMuted;
+            } else applyPlayerVolumes();
+            try { localStorage.setItem("sp_lite_volume", String(state.masterVolume)); } catch (_) {}
+            $("#p_vol").value = String(volumeToSlider(state.masterVolume));
+        }
+
+        function cancelCrossfade({ keepStandby = false } = {}) {
+            const transition = state.audioTransition;
+            if (transition?.frame) cancelAnimationFrame(transition.frame);
+            state.audioTransition = null;
+            const outgoing = activeAudio(), incoming = standbyAudio();
+            outgoing.volume = state.masterMuted ? 0 : state.masterVolume;
+            if (!keepStandby) {
+                incoming.pause();
+                incoming.volume = state.masterMuted ? 0 : state.masterVolume;
+                incoming.removeAttribute("src");
+                incoming.load();
+            }
+        }
+
+        function prepareCrossfade() {
+            const incoming = standbyAudio();
+            if (state.audioTransition) {
+                const nextDuringFade = state.repeat === "one" ? -1 : MusicShell.nextQueueIndex(state.queue, state.queueIndex, 1, state.repeat === "all" ? "all" : "off", isPlayable);
+                if (nextDuringFade === state.audioTransition.nextIndex && state.queue[nextDuringFade] === state.audioTransition.incoming.dataset.trackId) return;
+                cancelCrossfade();
+            }
+            if (!state.browserCrossfadeSeconds || state.repeat === "one" || state.queueIndex < 0 || !state.playbackDesired || activeAudio().paused) {
+                cancelCrossfade();
+                return;
+            }
+            const next = MusicShell.nextQueueIndex(state.queue, state.queueIndex, 1, state.repeat === "all" ? "all" : "off", isPlayable);
+            const id = next < 0 || state.queue[next] === state.queue[state.queueIndex] ? "" : state.queue[next];
+            if (!id) { cancelCrossfade(); return; }
+            const src = "/library/song/" + encodeURIComponent(id);
+            if (incoming.dataset.trackId === id && incoming.getAttribute("src")?.includes(encodeURIComponent(id))) return;
+            cancelCrossfade();
+            incoming.dataset.trackId = id;
+            incoming.volume = 0;
+            incoming.src = src;
+            incoming.load();
+        }
+
+        function beginCrossfade() {
+            if (state.audioTransition || !state.browserCrossfadeSeconds || state.repeat === "one") return;
+            const outgoing = activeAudio(), incoming = standbyAudio();
+            if (outgoing.paused || incoming.readyState < 2 || !incoming.dataset.trackId) return;
+            const nextIndex = MusicShell.nextQueueIndex(state.queue, state.queueIndex, 1, state.repeat === "all" ? "all" : "off", isPlayable);
+            if (nextIndex < 0 || state.queue[nextIndex] === state.queue[state.queueIndex] || state.queue[nextIndex] !== incoming.dataset.trackId) return;
+            const remaining = Math.max(0, (outgoing.duration || 0) - outgoing.currentTime);
+            const duration = Math.min(state.browserCrossfadeSeconds, remaining);
+            if (duration < 0.25) return;
+            const transition = state.audioTransition = { outgoing, incoming, nextIndex, start: 0, duration: duration * 1000, frame: 0 };
+            browserAudio.unlock(incoming);
+            incoming.volume = 0;
+            incoming.play().then(() => {
+                if (state.audioTransition !== transition) { incoming.pause(); return; }
+                transition.start = performance.now();
+                const tick = now => {
+                    if (state.audioTransition !== transition) return;
+                    const progress = Math.min(1, (now - transition.start) / transition.duration);
+                    const master = state.masterMuted ? 0 : state.masterVolume;
+                    outgoing.volume = master * Math.cos(progress * Math.PI / 2);
+                    incoming.volume = master * Math.sin(progress * Math.PI / 2);
+                    if (progress >= 1) completeCrossfade(transition);
+                    else transition.frame = requestAnimationFrame(tick);
+                };
+                transition.frame = requestAnimationFrame(tick);
+            }).catch(() => { if (state.audioTransition === transition) cancelCrossfade(); });
+        }
+
+        function completeCrossfade(transition = state.audioTransition) {
+            if (!transition || state.audioTransition !== transition) return;
+            cancelAnimationFrame(transition.frame);
+            const outgoing = transition.outgoing, incoming = transition.incoming;
+            if (state.activeListeningEvent) {
+                const old = state.activeListeningEvent;
+                const tick = Date.now();
+                old.listenedMs += MusicShell.listeningDelta(old.lastPositionSeconds, outgoing.currentTime || 0, { paused: false, elapsedMs: tick - (old.lastTickAt || tick) });
+                old.lastPositionSeconds = outgoing.currentTime || 0;
+                old.lastTickAt = tick;
+                sendListeningCheckpoint("played");
+                finishListeningEvent(false);
+            }
+            outgoing.pause();
+            outgoing.volume = state.masterVolume;
+            outgoing.removeAttribute("src");
+            outgoing.load();
+            delete incoming.dataset.trackId;
+            incoming.id = "audio";
+            outgoing.id = "audio_standby";
+            incoming.volume = state.masterMuted ? 0 : state.masterVolume;
+            incoming.muted = state.masterMuted;
+            state.queueIndex = transition.nextIndex;
+            state.playbackEnded = false;
+            state.playbackDesired = true;
+            state.audioTransition = null;
+            state.activeListeningEvent = {
+                id: crypto.randomUUID().replaceAll("-", ""), trackId: state.queue[state.queueIndex],
+                listenedMs: 0, lastPositionSeconds: incoming.currentTime || 0, lastTickAt: Date.now(), lastSentAt: 0,
+                occurredAt: new Date().toISOString(),
+            };
+            setText($("#np_title"), getSongTitle(state.queue[state.queueIndex]));
+            const song = state.library?.songs?.[state.queue[state.queueIndex]];
+            setText($("#np_sub"), song?.artist || "");
+            $("#p_thumb").innerHTML = thumbHtml(song?.thumbnail_url || "", getSongTitle(state.queue[state.queueIndex]));
+            $("#np_art").innerHTML = thumbHtml(song?.thumbnail_url || "", getSongTitle(state.queue[state.queueIndex]));
+            setText($("#np_panel_title"), getSongTitle(state.queue[state.queueIndex]));
+            setText($("#np_panel_artist"), song?.artist || "");
+            renderQueue(); syncPlayerIcons(); setPlaybackState("Playing");
+            schedulePlaybackSync();
+            prepareCrossfade();
+        }
+
+        function onAudioTimeUpdate(audio) {
+            if (audio !== activeAudio()) return;
+            const cur = audio.currentTime || 0;
+            const dur = audio.duration || 0;
+            setText($("#p_cur"), fmtDuration(cur)); setText($("#p_dur"), dur ? fmtDuration(dur) : "0:00");
+            setText($("#np_progress_text"), `${fmtDuration(cur)} / ${dur ? fmtDuration(dur) : "0:00"}`);
+            const fill = $("#np_progress_fill");
+            if (fill) fill.style.width = dur > 0 ? `${Math.min(100, Math.max(0, (cur / dur) * 100))}%` : "0%";
+            const seek = $("#p_seek"); if (!seek.dataset.dragging) seek.value = dur > 0 ? String(Math.floor((cur / dur) * 1000)) : "0";
+            const listening = state.activeListeningEvent;
+            if (listening && listening.trackId === state.queue[state.queueIndex]) {
+                const tick = Date.now();
+                listening.listenedMs += MusicShell.listeningDelta(listening.lastPositionSeconds, cur, { paused: audio.paused, seeking: audio.seeking || previewController.active(), rate: audio.playbackRate || 1, elapsedMs: tick - (listening.lastTickAt || tick) });
+                listening.lastPositionSeconds = cur; listening.lastTickAt = tick;
+                if (!audio.paused && tick - listening.lastSentAt >= 15000) sendListeningCheckpoint("played");
+            }
+            if (Date.now() - state.lastPlaybackSyncAt >= 15000) { state.lastPlaybackSyncAt = Date.now(); schedulePlaybackSync(); }
+            const remaining = dur - cur;
+            if (state.browserCrossfadeSeconds && remaining <= state.browserCrossfadeSeconds && remaining > 0) beginCrossfade();
         }
 
         function escapeHtml(s) {
@@ -1108,6 +1305,7 @@
         }
 
         function clearQueue() {
+            cancelCrossfade();
             previewController.stop(false);finishListeningEvent(false);
             state.playbackGeneration++;clearTimeout(state.audioRetryTimer);state.playbackEnded=false;
             state.queue = [];
@@ -1182,8 +1380,8 @@
                 paused: audio.paused,
                 shuffle: !!state.shuffle,
                 repeat: state.repeat,
-                volume: audio.volume,
-                muted: audio.muted,
+                volume: state.masterVolume,
+                muted: state.masterMuted,
             };
         }
 
@@ -1216,8 +1414,9 @@
                 state.queueTitle=String(saved.queue_title||"");
                 state.shuffle = !!saved.shuffle;
                 state.repeat = ["off", "all", "one"].includes(saved.repeat) ? saved.repeat : "off";
-                if (Number.isFinite(Number(saved.volume))) $("#audio").volume = Math.max(0, Math.min(MASTER_VOLUME_CAP, Number(saved.volume)));
-                $("#audio").muted = !!saved.muted;
+                if (Number.isFinite(Number(saved.volume))) state.masterVolume = Math.max(0, Math.min(MASTER_VOLUME_CAP, Number(saved.volume)));
+                state.masterMuted = !!saved.muted;
+                applyPlayerVolumes();
             }
             state.queuePersistenceReady = true;
             renderQueue();
@@ -1842,6 +2041,7 @@
             if (!state.queue.length) {
                 q.innerHTML = `<div class="empty">Play a song or add tracks from the menu.</div>`;
                 persistQueueState();
+                prepareCrossfade();
                 return;
             }
 
@@ -1888,6 +2088,7 @@
                 });
             });
             persistQueueState();
+            prepareCrossfade();
         }
 
         function renderRecent() {
@@ -2709,6 +2910,7 @@
         }
 
         function playCurrent(autoplay=true) {
+            cancelCrossfade();
             previewController.stop(false);
             const audio = $("#audio");
             if (state.queueIndex < 0 || state.queueIndex >= state.queue.length) return;
@@ -2755,6 +2957,7 @@
         }
 
         function stopPlayback(){
+            cancelCrossfade();
             previewController.stop(false);finishListeningEvent(false);
             state.playbackGeneration++;clearTimeout(state.audioRetryTimer);
             state.playbackDesired=false;state.playbackEnded=false;
@@ -2786,28 +2989,30 @@
                     state.activeListeningEvent={id:crypto.randomUUID().replaceAll("-",""),trackId:id,listenedMs:0,lastPositionSeconds:null,lastSentAt:0,occurredAt:new Date().toISOString()};
                 }
                 state.playbackDesired=true;browserAudio.unlock();audio.play().catch(()=>setPlaybackState("Could not start playback",true));
-            }else{state.playbackDesired=false;clearTimeout(state.audioRetryTimer);audio.pause();setPlaybackState("Paused");}
+            }else{state.playbackDesired=false;clearTimeout(state.audioRetryTimer);cancelCrossfade();audio.pause();setPlaybackState("Paused");}
         }
 
         function nextTrack(dir){
             const audio=$("#audio");
             if(dir<0&&state.queueIndex>=0&&audio.currentTime>3){
+                cancelCrossfade();
                 previewController.stop(false);
                 if(state.activeListeningEvent)state.activeListeningEvent.lastPositionSeconds=null;
                 audio.currentTime=0;schedulePlaybackSync();return;
             }
             const next=MusicShell.nextQueueIndex(state.queue,state.queueIndex,dir,state.repeat==="all"?"all":"off",isPlayable);
             if(next<0){
-                if(dir>0&&state.queueIndex>=0){finishListeningEvent(false);state.playbackDesired=false;state.playbackEnded=true;audio.pause();setPlaybackState("End of queue");syncPlayerIcons();schedulePlaybackSync();}
+                if(dir>0&&state.queueIndex>=0){cancelCrossfade();finishListeningEvent(false);state.playbackDesired=false;state.playbackEnded=true;audio.pause();setPlaybackState("End of queue");syncPlayerIcons();schedulePlaybackSync();}
                 return;
             }
+            cancelCrossfade();
             state.queueIndex=next;playCurrent();
         }
 
         function setShuffle(on){
             const changed=!!on!==state.shuffle;state.shuffle=!!on;
             if(changed&&state.shuffle)state.queue=MusicShell.shuffleUpcoming(state.queue,state.queueIndex);
-            renderQueue();syncPlayerIcons();schedulePlaybackSync();
+            renderQueue();syncPlayerIcons();schedulePlaybackSync();prepareCrossfade();
         }
         function smartShuffleUpcoming(){
             const start=Math.max(-1,state.queueIndex),upcoming=state.queue.slice(start+1);
@@ -2815,7 +3020,7 @@
             const tracks=upcoming.map(id=>({video_id:id,...(state.library?.songs?.[id]||{})}));
             const reordered=MusicShell.intelligentShuffle(tracks,state.smartShuffleOptions).map(track=>track.video_id);
             state.queue=[...state.queue.slice(0,start+1),...reordered];
-            renderQueue();schedulePlaybackSync();
+            renderQueue();schedulePlaybackSync();prepareCrossfade();
         }
 
         function cycleRepeat() {
@@ -2823,6 +3028,7 @@
             $("#btn_repeat").classList.toggle("active", state.repeat !== "off");
             syncPlayerIcons();
             schedulePlaybackSync();
+            prepareCrossfade();
         }
 
         function onEnded(){
@@ -3195,7 +3401,7 @@
             openModal("new_playlist", null, "Queue");
             state.pendingCreateFromQueue = true;
         });
-        $("#btn_queue_shuffle").addEventListener("click",()=>{state.queue=MusicShell.shuffleUpcoming(state.queue,state.queueIndex);renderQueue();});
+        $("#btn_queue_shuffle").addEventListener("click",()=>{state.queue=MusicShell.shuffleUpcoming(state.queue,state.queueIndex);renderQueue();prepareCrossfade();});
         $("#btn_queue_smart_shuffle").addEventListener("click",smartShuffleUpcoming);
         const queueList=$("#queue_list");
         let queueDragIndex=null;
@@ -3309,6 +3515,7 @@
         for(const frequency of AUDIO_BAND_IDS) $("#settings_audio_band_"+frequency).addEventListener("input", saveBrowserAudioSettings);
         document.querySelectorAll("[data-audio-preset]").forEach(button => button.addEventListener("click", () => chooseBrowserAudioPreset(button.dataset.audioPreset)));
         $("#settings_audio_reset").addEventListener("click", resetBrowserAudioSettings);
+        $("#settings_crossfade_seconds").addEventListener("input", saveBrowserCrossfadeSetting);
         for (const name of ["album", "plays", "duration"]) $("#library_column_" + name).addEventListener("change", () => {
             state.libraryColumns = ["album", "plays", "duration"].filter(column => $("#library_column_" + column).checked);
             try { localStorage.setItem(`sp_lite_library_columns:${state.library?.context?.user_id || "anonymous"}`, JSON.stringify(state.libraryColumns)); } catch (_) {}
@@ -3328,8 +3535,12 @@
         $("#btn_shuffle").addEventListener("click", () => setShuffle(!state.shuffle));
         $("#btn_repeat").addEventListener("click", () => cycleRepeat());
 
-        $("#audio").addEventListener("ended", () => onEnded());
-        $("#audio").addEventListener("pause", () => {
+        for (const player of audioPlayerElements) player.addEventListener("ended", () => {
+            if (player === state.audioTransition?.outgoing) return completeCrossfade();
+            if (player === activeAudio()) onEnded();
+        });
+        for (const player of audioPlayerElements) player.addEventListener("pause", () => {
+            if (player !== activeAudio()) return;
             MusicShell.setIcon($("#btn_play"), "play", "Play");
             if(!state.playbackEnded&&!previewController.active()&&$("#audio").paused)setPlaybackState("Paused");
             if (state.activeListeningEvent) {
@@ -3338,51 +3549,33 @@
             }
             schedulePlaybackSync();
         });
-        $("#audio").addEventListener("play", () => {
+        for (const player of audioPlayerElements) player.addEventListener("play", () => {
+            if (player !== activeAudio()) return;
             if(previewController.active())previewController.stop(false);
             MusicShell.setIcon($("#btn_play"), "pause", "Pause");
             if (state.activeListeningEvent) {state.activeListeningEvent.lastPositionSeconds=$("#audio").currentTime||0;state.activeListeningEvent.lastTickAt=Date.now();}
             listeningOutbox.flush();
             setPlaybackState("Playing");
             schedulePlaybackSync();
+            prepareCrossfade();
         });
 
-        $("#audio").addEventListener("volumechange", () => {
-            try { localStorage.setItem("sp_lite_volume", String($("#audio").volume)); } catch (e) {}
-            $("#btn_mute").classList.toggle("active", $("#audio").muted || $("#audio").volume === 0);
+        for (const player of audioPlayerElements) player.addEventListener("volumechange", () => {
+            if (player !== activeAudio() || state.audioTransition) return;
+            state.masterVolume = player.volume;
+            state.masterMuted = player.muted;
+            try { localStorage.setItem("sp_lite_volume", String(state.masterVolume)); } catch (e) {}
+            $("#btn_mute").classList.toggle("active", state.masterMuted || state.masterVolume === 0);
             syncPlayerIcons();
-            $("#p_vol").value = String(volumeToSlider($("#audio").volume));
+            $("#p_vol").value = String(volumeToSlider(state.masterVolume));
         });
-        $("#audio").addEventListener("timeupdate", () => {
-            const a = $("#audio");
-            const cur = a.currentTime || 0;
-            const dur = a.duration || 0;
-            setText($("#p_cur"), fmtDuration(cur));
-            setText($("#p_dur"), dur ? fmtDuration(dur) : "0:00");
-            setText($("#np_progress_text"), `${fmtDuration(cur)} / ${dur ? fmtDuration(dur) : "0:00"}`);
-            const fill = $("#np_progress_fill");
-            if (fill) fill.style.width = dur > 0 ? `${Math.min(100, Math.max(0, (cur / dur) * 100))}%` : "0%";
-            const seek = $("#p_seek");
-            if (!seek.dataset.dragging) {
-                seek.value = dur > 0 ? String(Math.floor((cur / dur) * 1000)) : "0";
-            }
-            const listening = state.activeListeningEvent;
-            if (listening && listening.trackId === state.queue[state.queueIndex]) {
-                const tick=Date.now();
-                listening.listenedMs+=MusicShell.listeningDelta(listening.lastPositionSeconds,cur,{paused:a.paused,seeking:a.seeking||previewController.active(),rate:a.playbackRate||1,elapsedMs:tick-(listening.lastTickAt||tick)});
-                listening.lastPositionSeconds=cur;listening.lastTickAt=tick;
-                if (!a.paused && Date.now() - listening.lastSentAt >= 15000) sendListeningCheckpoint("played");
-            }
-            if (Date.now() - state.lastPlaybackSyncAt >= 15000) {
-                state.lastPlaybackSyncAt = Date.now();
-                schedulePlaybackSync();
-            }
-        });
-        $("#audio").addEventListener("seeking",()=>{if(state.activeListeningEvent)state.activeListeningEvent.lastPositionSeconds=null;});
-        $("#audio").addEventListener("waiting",()=>{if(state.playbackDesired)setPlaybackState("Buffering");});
-        $("#audio").addEventListener("playing",()=>{setPlaybackState("Playing");syncPlayerIcons();});
-        $("#audio").addEventListener("loadedmetadata", () => {
-            const a = $("#audio");
+        for (const player of audioPlayerElements) player.addEventListener("timeupdate", () => onAudioTimeUpdate(player));
+        for (const player of audioPlayerElements) player.addEventListener("seeking",()=>{if(player===activeAudio()&&state.activeListeningEvent)state.activeListeningEvent.lastPositionSeconds=null;if(state.audioTransition)cancelCrossfade();});
+        for (const player of audioPlayerElements) player.addEventListener("waiting",()=>{if(player===activeAudio()&&state.playbackDesired)setPlaybackState("Buffering");});
+        for (const player of audioPlayerElements) player.addEventListener("playing",()=>{if(player===activeAudio()){setPlaybackState("Playing");syncPlayerIcons();}});
+        for (const player of audioPlayerElements) player.addEventListener("loadedmetadata", () => {
+            if (player !== activeAudio()) return;
+            const a = player;
             if (state.restorePositionSeconds != null && Number.isFinite(a.duration) && a.duration > 0) {
                 if(state.activeListeningEvent)state.activeListeningEvent.lastPositionSeconds=null;
                 a.currentTime = Math.min(state.restorePositionSeconds, Math.max(0, a.duration - 1));
@@ -3393,7 +3586,9 @@
             setText($("#np_progress_text"), `${fmtDuration(a.currentTime||0)} / ${dur ? fmtDuration(dur) : "0:00"}`);
             syncPlayerIcons();schedulePlaybackSync();
         });
-        $("#audio").addEventListener("error", () => {
+        for (const player of audioPlayerElements) player.addEventListener("error", () => {
+            if (player === standbyAudio()) { if(state.audioTransition?.incoming===player)cancelCrossfade(); delete player.dataset.trackId; player.removeAttribute("src"); player.load(); return; }
+            if (player !== activeAudio()) return;
             if(previewController.active())return;
             const audio = $("#audio");
             const videoId = state.queue[state.queueIndex];
@@ -3424,6 +3619,7 @@
         $("#p_seek").addEventListener("input", () => { $("#p_seek").dataset.dragging = "1"; });
         $("#p_seek").addEventListener("change", () => {
             const a = $("#audio");
+            cancelCrossfade();
             const dur = a.duration || 0;
             const v = Number($("#p_seek").value) || 0;
             if(state.activeListeningEvent)state.activeListeningEvent.lastPositionSeconds=null;
@@ -3434,14 +3630,12 @@
 
         // Volume slider + mute
         $("#p_vol").addEventListener("input", () => {
-            const a = $("#audio");
-            a.volume = sliderToVolume($("#p_vol").value);
+            setMasterVolume(sliderToVolume($("#p_vol").value));
         });
         $("#btn_mute").addEventListener("click", () => {
-            const a = $("#audio");
-            a.muted = !a.muted;
+            setMasterVolume(state.masterVolume, !state.masterMuted);
             syncPlayerIcons();
-            $("#btn_mute").classList.toggle("active", a.muted);
+            $("#btn_mute").classList.toggle("active", state.masterMuted || state.masterVolume === 0);
         });
 
         // Modals wiring
@@ -3489,7 +3683,8 @@
         });
         $("#btn_build_playlist").addEventListener("click", () => openPlaylistBuilder().catch(err => toast(err.message || err)));
         const listeningOutbox=MusicShell.createListeningOutbox({storage:localStorage,scope:()=>state.library?.context?.user_id||null,send:(user,events)=>apiSend("/api/listening-events","POST",{expected_user_id:user,events}),onStatus:label=>setText($("#listening_sync_status"),label),onAccepted:()=>{const user=state.library?.context?.user_id;apiGet("/api/stats").then(stats=>{if(state.library?.context?.user_id!==user)return;state.stats=stats;if(state.view==="home")renderHome();if(state.view==="stats"){renderStats();loadStatsActivity();}}).catch(()=>{});}});
-        const previewController=MusicShell.createPreviewController($("#audio"),$("#builder_preview_audio"),{
+        const previewController=MusicShell.createPreviewController(activeAudio,$("#builder_preview_audio"),{
+            audioElements: audioPlayerElements,
             onState:id=>{ $("#builder_preview_status").hidden=!id;setText($("#builder_preview_label"),id?"Previewing "+getSongTitle(id):""); },
             onError:message=>toast(message),
             beforeStart:()=>{clearTimeout(state.audioRetryTimer);state.audioRetryTimer=null;},
@@ -3670,9 +3865,9 @@
         // Boot
         try {
             const v = localStorage.getItem("sp_lite_volume");
-            if (v != null) $("#audio").volume = Math.max(0, Math.min(MASTER_VOLUME_CAP, Number(v) || 0.22));
-            else $("#audio").volume = 0.22;
-            $("#p_vol").value = String(volumeToSlider($("#audio").volume));
+            state.masterVolume = v != null ? Math.max(0, Math.min(MASTER_VOLUME_CAP, Number(v) || 0.22)) : 0.22;
+            applyPlayerVolumes();
+            $("#p_vol").value = String(volumeToSlider(state.masterVolume));
         } catch (e) {}
         $("#p_thumb").innerHTML = thumbHtml("", "");
         $("#np_art").innerHTML = thumbHtml("", "");
