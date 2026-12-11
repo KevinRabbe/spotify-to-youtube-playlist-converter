@@ -194,6 +194,37 @@ class MainActivityUiTest {
         }
         assertEquals("account", activeDestination)
         assertTrue("Account screen should show its offline storage state: $accountScreenText", accountScreenText.contains("Storage usage unavailable offline"))
+
+        // Supply a synthetic server summary to exercise the connected account UI
+        // without using the owner's server, account, or music library.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            fun setField(name: String, value: Any) {
+                MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.set(activity, value)
+            }
+            setField("offlineMode", false)
+            setField("accountId", account)
+            setField("storageUsage", StorageUsageSnapshot(2L * 1024 * 1024, 5L * 1024 * 1024, 3L * 1024 * 1024))
+            setField("storageUsageAccountId", account)
+            val api = MainActivity::class.java.getDeclaredField("api").apply { isAccessible = true }.get(activity) as ServerApi
+            setField("storageUsageServerUrl", api.serverUrl())
+            setField("storageUsageLoadingFor", account)
+        }
+        onElement { contentDescription == "Open account settings" }.click()
+        onElement { textAsString() == "2 MB of 5 MB · 3 MB remaining" }
+        val connectedAccountText = mutableListOf<String>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            val appPage = MainActivity::class.java.getDeclaredField("appPage").apply { isAccessible = true }.get(activity) as ViewGroup
+            fun collectText(view: View) {
+                if (view is android.widget.TextView) connectedAccountText += view.text.toString()
+                if (view is ViewGroup) for (index in 0 until view.childCount) collectText(view.getChildAt(index))
+            }
+            collectText(appPage)
+        }
+        assertTrue("Regular account UI must not expose administrator storage metrics: $connectedAccountText", connectedAccountText.none { it.contains("Managed music on server") || it.contains("other-account") })
     }
 
     private fun syntheticWav(): ByteArray {
