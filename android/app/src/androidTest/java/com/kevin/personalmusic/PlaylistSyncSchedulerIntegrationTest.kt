@@ -4,6 +4,9 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -83,6 +86,46 @@ class PlaylistSyncSchedulerIntegrationTest {
         context.getSharedPreferences("device_state", Context.MODE_PRIVATE).edit().remove("account_id").commit()
         PlaylistSyncScheduler.refresh(context)
         awaitNoActiveWork()
+    }
+
+    @Test
+    fun runningSyncShowsItsForegroundNotificationInAndroidNotificationShade() {
+        val certificate = HeldCertificate.Builder()
+            .addSubjectAlternativeName("localhost")
+            .addSubjectAlternativeName("127.0.0.1")
+            .build()
+        val serverCertificates = HandshakeCertificates.Builder().heldCertificate(certificate).build()
+        val trustedCertificates = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+        val mock = MockWebServer().apply {
+            useHttps(serverCertificates.sslSocketFactory(), false)
+            enqueue(MockResponse().setResponseCode(200).setHeadersDelay(20, TimeUnit.SECONDS).setBody("{}"))
+            start()
+        }
+        server = mock
+        ServerApiProvider.useTestClientConfigurer { builder ->
+            builder.sslSocketFactory(trustedCertificates.sslSocketFactory(), trustedCertificates.trustManager)
+        }
+        ServerApi(context).setServerUrl(mock.url("/").toString().trimEnd('/'))
+        val accountId = "notification-instrumentation-account"
+        context.getSharedPreferences("device_state", Context.MODE_PRIVATE)
+            .edit().putString("account_id", accountId).commit()
+        val syncStore = OfflineStore(context).also { store = it }
+        syncStore.setPlaylistSync(accountId, MusicPlaylist("notification-playlist", "Synthetic notification", emptyList(), "manual"), true)
+
+        val request = OneTimeWorkRequestBuilder<PlaylistSyncWorker>().build()
+        oneTimeWorkId = request.id
+        workManager.enqueue(request).result.get(10, TimeUnit.SECONDS)
+        val running = awaitWork(request.id) { it.state == WorkInfo.State.RUNNING }
+        assertEquals(WorkInfo.State.RUNNING, running.state)
+        assertEquals("/api/library", mock.takeRequest(5, TimeUnit.SECONDS)?.path)
+
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        device.openNotification()
+        assertTrue(
+            "The running background sync notification should be visible in Android SystemUI",
+            device.wait(Until.hasObject(By.text("Syncing offline music")), 10_000L),
+        )
+        device.pressBack()
     }
 
     private fun verifyWorkerRetriesThroughWorkManager() {
