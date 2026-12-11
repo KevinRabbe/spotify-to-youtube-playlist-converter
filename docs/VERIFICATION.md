@@ -2,6 +2,14 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Current audit — Server Storage Management (2026-12-11)
+
+- Audited source revision `b02212e0ecb0a6e389ae391f955128188d616952`; the approved storage-management implementation and reusable coverage were already present and pushed, so this was a verification/documentation checkpoint rather than a new implementation change.
+- `$env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 83 passed, 1 environment-related Windows symlink-fixture skip.
+- `node --test tests/test_ui_shell.js` — 43/43 passed.
+- `node tests/browser_smoke.cjs` — passed against disposable data/accounts and 12 generated audio tracks. Chrome saved global and per-account storage limits, rendered managed/logical/deduplication/filesystem metrics, confirmed regular-account access shows only its own allowance and no administrator storage rows, and completed the surrounding playback/UI workflow with 0 JavaScript exceptions and 0 horizontal overflow at desktop and mobile widths.
+- Storage-specific backend and migration coverage, rendered admin workflow, Android Account quota UI, Android storage API integration, and Android 17 AVD regression remain documented in the entries below. Android sources have not changed since the recorded 34-case AVD / 74-JVM verification. The physical Pixel was not accessed; physical lock-screen/audio/VPN and visual acceptance remain pending.
+
 ## Latest verification — Browser streamed crossfade (2026-12-11)
 
 - `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 49/49 passed after adding crossfade controls and dual-player integration.
@@ -21,7 +29,7 @@
 - `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 49/49 passed. The reusable browser audio tests cover malformed and bounded settings, five peaking filters, normalized levels, master-volume compensation, optional disable/reset, Nyquist filtering and ordinary-playback fallback when Web Audio is absent or partial.
 - `node tests/browser_smoke.cjs` passed against Chrome and a disposable FastAPI server with generated WAVs/test accounts. It saved the EQ and normalization settings under the signed-in account key, played streamed audio through the initialized browser effect graph, verified the graph-ready status and persistent playback, checked regular-account isolation, and measured no JS exceptions or horizontal overflow in Playback settings at 390 px.
 - `node --check static/browser-audio.js`, `node --check tests/browser_smoke.cjs` and `git diff --check` passed. No backend or Android source changed in this checkpoint.
-- Browser processing is verified through the Web Audio graph and synthetic playback, not subjective or physical output. Browser crossfade is still unavailable and the player uses natural transitions; M7 remains partial. The physical Pixel was not accessed.
+- Browser processing is verified through the Web Audio graph and synthetic playback, not subjective or physical output. Browser crossfade is implemented and covered by the current checkpoint above. M7 remains partial pending physical audio acceptance. The physical Pixel was not accessed.
 
 ## Latest verification — Approved storage-management checkpoint audit (2026-12-11)
 

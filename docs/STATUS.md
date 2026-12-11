@@ -2,6 +2,10 @@
 
 Updated: 2026-12-11
 
+## Current checkpoint — storage-management audit
+
+- The approved M8/M9 Server Storage Management feature is already implemented, documented in the roadmap and architecture, and included in the repository branch. No source changes were needed for this review. A fresh audit on source revision `b02212e0ecb0a6e389ae391f955128188d616952` passed the full Python suite (83 passed, 1 environment-related Windows symlink skip), browser shell regression (43/43), and rendered Chrome smoke using disposable accounts and generated tracks; admin limit persistence/account isolation passed, with 0 JavaScript exceptions and no desktop/mobile horizontal overflow. Android storage UI and API integration are covered by the existing isolated Android 17 AVD verification recorded below; Android source has not changed since that verification. The physical Pixel remains untouched.
+
 ## Current checkpoint — emulator media controls
 
 - Re-ran the two production MediaSession/SystemUI journeys separately on the Android 17 `Pixel_9_Pro_XL` AVD: `activeMediaSessionPublishesControlsOnTheSwipeLockScreen` and `activeMediaSessionPublishesTransportControlsInTheSystemNotificationShade` each passed 1/1. Both tests verify “Next track” advances the synthetic playing item; the lock-screen test restores the emulator's swipe-keyguard state.
