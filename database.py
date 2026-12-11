@@ -933,13 +933,18 @@ def listening_activity(path: str | os.PathLike[str], user_id: str, period: str) 
         daily = period == "30d"
         bucket = "date(e.occurred_at)" if daily else "strftime('%Y-%m',e.occurred_at)"
         trend = conn.execute(
-            "SELECT " + bucket + " AS bucket,SUM(e.listened_ms) AS listened_ms "
-            "FROM listening_events e WHERE e.user_id=? AND date(e.occurred_at)>=? "
+            "SELECT " + bucket + " AS bucket,SUM(e.listened_ms) AS listened_ms,COUNT(*) AS sessions, "
+            "SUM(CASE WHEN e.event_type='skipped' THEN 1 ELSE 0 END) AS skips, "
+            "SUM(CASE WHEN e.event_type='played' THEN 1 ELSE 0 END) AS plays, "
+            "SUM(CASE WHEN e.event_type='played' AND e.listened_ms >= "
+            "CASE WHEN t.duration_seconds>0 THEN MIN(30000,MAX(1000,t.duration_seconds*500)) ELSE 30000 END "
+            "THEN 1 ELSE 0 END) AS meaningful_plays "
+            "FROM listening_events e JOIN tracks t ON t.id=e.track_id WHERE e.user_id=? AND date(e.occurred_at)>=? "
             "AND date(e.occurred_at)<=? GROUP BY bucket ORDER BY bucket",
             (user_id, day_start if daily else month_start, anchor)
         ).fetchall()
     return {"period": period, "anchor": anchor, "start": start, "totals": totals, "tracks": tracks,
-            "trend": [{"bucket": str(row["bucket"]), "listened_ms": int(row["listened_ms"] or 0)} for row in trend],
+            "trend": [{"bucket": str(row["bucket"]), **{metric: int(row[metric] or 0) for metric in metrics}} for row in trend],
             "trend_unit": "day" if daily else "month"}
 
 

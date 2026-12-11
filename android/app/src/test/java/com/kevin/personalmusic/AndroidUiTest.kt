@@ -270,8 +270,20 @@ class AndroidUiTest {
         assertEquals(listOf("30d", "12m", "all"), StatisticsPresentationModel.periods)
         assertEquals("12 months", StatisticsPresentationModel.periodLabel("12m"))
         assertEquals("Meaningful plays", StatisticsPresentationModel.metricLabel("meaningful_plays"))
+        assertEquals("5 sec", StatisticsPresentationModel.metricValue(5_000, "listened_ms"))
         assertEquals("1 h 30 min", StatisticsPresentationModel.metricValue(90 * 60_000L, "listened_ms"))
         assertEquals("7", StatisticsPresentationModel.metricValue(7, "plays"))
+        assertEquals(0, StatisticsPresentationModel.barHeightPermille(0, 100))
+        assertEquals(250, StatisticsPresentationModel.barHeightPermille(25, 100))
+        assertEquals(1000, StatisticsPresentationModel.barHeightPermille(150, 100))
+        val days = StatisticsPresentationModel.bucketSequence("30d", "2026-01-01", "2026-01-30")
+        assertEquals(30, days.size)
+        assertEquals("2026-01-01", days.first())
+        assertEquals("2026-01-30", days.last())
+        val months = StatisticsPresentationModel.bucketSequence("12m", "2025-12-01", "2026-11-30")
+        assertEquals(12, months.size)
+        assertEquals("2025-12", months.first())
+        assertEquals("2026-11", months.last())
     }
 
     @Test

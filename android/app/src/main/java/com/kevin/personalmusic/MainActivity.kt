@@ -1652,46 +1652,73 @@ class MainActivity : ComponentActivity() {
         periodCard.addView(AndroidUi.action(this, "Refresh listening activity") { loadStatisticsActivity(force = true) }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 6.dp } })
         parent.addView(periodCard)
 
-        val trendTitle = when {
-            statisticsPeriod == "30d" -> "Listening per day"
-            statisticsPeriod == "all" -> "Monthly listening · recent 12 months"
-            else -> "Listening per month"
-        }
-        renderActivityTrend(parent, trendTitle, current.optJSONArray("trend"))
+        val periodUnit = if (statisticsPeriod == "30d") "per day" else "per month"
+        val recentSuffix = if (statisticsPeriod == "all") " · recent 12 months" else ""
+        val trendTitle = "${StatisticsPresentationModel.metricLabel(statisticsMetric)} $periodUnit$recentSuffix"
+        renderActivityTrend(parent, trendTitle, current.optJSONArray("trend"), start.orEmpty(), anchor)
         val trackRanks = current.optJSONObject("top_tracks")?.optJSONArray(statisticsMetric)
         val artistRanks = current.optJSONObject("top_artists")?.optJSONArray(statisticsMetric)
         renderStatsRanking(parent, "Top tracks · ${StatisticsPresentationModel.metricLabel(statisticsMetric)}", trackRanks, "title", statisticsMetric, isArtist = false)
         renderStatsRanking(parent, "Top artists · ${StatisticsPresentationModel.metricLabel(statisticsMetric)}", artistRanks, "artist", statisticsMetric, isArtist = true)
     }
 
-    private fun renderActivityTrend(parent: LinearLayout, title: String, rows: org.json.JSONArray?) {
+    private fun renderActivityTrend(parent: LinearLayout, title: String, rows: org.json.JSONArray?, periodStart: String, anchor: String) {
         addSectionTitle(parent, title)
         if (rows == null || rows.length() == 0) {
             parent.addView(emptyState("No recorded listening events", "Listening history will appear here after the server receives playback events."))
             return
         }
-        val start = (rows.length() - if (statisticsPeriod == "30d") 30 else 12).coerceAtLeast(0)
-        val latest = (start until rows.length()).mapNotNull { rows.optJSONObject(it) }.maxOfOrNull { it.optLong("listened_ms").coerceAtLeast(0L) } ?: 0L
-        for (index in start until rows.length()) {
-            val row = rows.optJSONObject(index) ?: continue
-            val bucket = row.optString("bucket")
-            val listened = row.optLong("listened_ms").coerceAtLeast(0L)
-            val rowView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(4.dp, 5.dp, 4.dp, 5.dp) }
-            val amount = StatisticsPresentationModel.metricValue(listened, "listened_ms")
-            rowView.addView(AndroidUi.label(this, "$bucket · $amount", 13f, AndroidUi.PRIMARY_TEXT).apply {
-                contentDescription = "$bucket, $amount listened"
-            })
-            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 1000
-                progress = if (latest > 0) ((listened.toDouble() / latest) * 1000).toInt().coerceIn(0, 1000) else 0
-                progressTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
-                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(AndroidUi.CONTROL)
-                contentDescription = "$bucket listening time"
-                minimumHeight = 5.dp
-            }
-            rowView.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 8.dp).apply { topMargin = 4.dp })
-            parent.addView(rowView)
+        val firstRow = (rows.length() - if (statisticsPeriod == "30d") 30 else 12).coerceAtLeast(0)
+        val sourceRows = (firstRow until rows.length()).mapNotNull { index -> rows.optJSONObject(index) }.associateBy { it.optString("bucket") }
+        val bucketSequence = StatisticsPresentationModel.bucketSequence(statisticsPeriod, periodStart, anchor)
+        val buckets = if (bucketSequence.isNotEmpty()) {
+            bucketSequence.map { bucket -> bucket to (sourceRows[bucket]?.optLong(statisticsMetric) ?: 0L).coerceAtLeast(0L) }
+        } else {
+            sourceRows.values.map { it.optString("bucket") to it.optLong(statisticsMetric).coerceAtLeast(0L) }
         }
+        val maximum = buckets.maxOfOrNull { it.second } ?: 0L
+        val chart = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            setPadding(0, 4.dp, 0, 0)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val chartHeight = 112.dp
+        val maxBarHeight = 88.dp
+        buckets.forEachIndexed { index, (bucket, value) ->
+            val label = when {
+                statisticsPeriod == "30d" && (index % 5 == 0 || index == buckets.lastIndex) -> bucket.takeLast(2)
+                statisticsPeriod != "30d" -> bucket.takeLast(2)
+                else -> ""
+            }
+            val column = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                contentDescription = "$bucket, ${StatisticsPresentationModel.metricValue(value, statisticsMetric)} ${StatisticsPresentationModel.metricLabel(statisticsMetric).lowercase()}"
+                isFocusable = true
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            }
+            val barHeight = (maxBarHeight * StatisticsPresentationModel.barHeightPermille(value, maximum) / 1000).coerceAtLeast(if (value > 0) 3.dp else 2.dp)
+            val bar = android.view.View(this).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(AndroidUi.ACCENT)
+                    cornerRadius = 3.dp.toFloat()
+                }
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            column.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barHeight))
+            val tick = AndroidUi.label(this, label, 8f, AndroidUi.SECONDARY_TEXT).apply {
+                gravity = Gravity.CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            column.addView(tick, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 14.dp))
+            chart.addView(column, LinearLayout.LayoutParams(0, chartHeight, 1f).apply {
+                marginStart = 1.dp
+                marginEnd = 1.dp
+            })
+        }
+        parent.addView(chart)
+        parent.addView(AndroidUi.label(this, "${StatisticsPresentationModel.metricLabel(statisticsMetric)} · dates use the displayed period", 11f, AndroidUi.SECONDARY_TEXT))
     }
 
     private fun renderStatsRanking(parent: LinearLayout, title: String, rows: org.json.JSONArray?, titleKey: String, metric: String, isArtist: Boolean) {

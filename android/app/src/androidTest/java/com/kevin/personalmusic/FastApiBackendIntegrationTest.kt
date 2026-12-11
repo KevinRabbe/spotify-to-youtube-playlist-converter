@@ -9,6 +9,7 @@ import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
 import androidx.test.uiautomator.onElement
 import androidx.test.uiautomator.textAsString
 import androidx.test.uiautomator.uiAutomator
@@ -86,6 +87,15 @@ class FastApiBackendIntegrationTest {
         onElement { textAsString().orEmpty().contains("Signed in · 1 track") }
         onElement { contentDescription == "Library" }.click()
         onElement { textAsString() == "AVD FastAPI fixture" }
+        onElement { contentDescription == "Open account settings" }.click()
+        device.waitForIdle(5_000L)
+        val statisticsButton = checkNotNull(device.wait(Until.findObject(By.text("Listening statistics")), 10_000L)) {
+            "The Account screen did not show Listening statistics"
+        }
+        val statisticsBounds = statisticsButton.getVisibleBounds()
+        check(device.click(statisticsBounds.centerX(), statisticsBounds.centerY()))
+        onElement { textAsString() == "Listening time per day" }
+        onElement { contentDescription?.toString()?.contains("5 sec") == true && contentDescription?.toString()?.contains("listening time") == true }
     }
 
     @Test

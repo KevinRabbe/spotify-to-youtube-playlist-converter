@@ -2,6 +2,15 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Latest verification — Android Statistics visualization (2026-12-11)
+
+- Android API changes aggregate sessions, starts, meaningful plays and skips per daily/monthly trend bucket alongside listened time. The native Statistics screen displays a compact vertical bar per calendar bucket for the selected metric, zero-fills missing dates/months, and uses accessible descriptions containing each bucket and its exact metric value. Sub-minute listening is displayed in seconds.
+- QA JVM tests: `:app:testQaUnitTest` passed 74/74. Added assertions cover small listening values, normalized bar heights, and 30-day/12-month bucket sequence boundaries.
+- Dedicated Android HTTPS integration: `android/scripts/verify_fastapi_android_integration.ps1` passed with a disposable FastAPI account, temporary SQLite/media roots, and one synthetic five-second listening event. UI Automator authenticated, browsed the fixture, opened Account → Listening statistics, and verified the chart title and accessible `5 sec` bucket. This is emulator/UI integration evidence; the app was not rendered on a physical Pixel.
+- Full Android run on `Pixel_9_Pro_XL` AVD (Android 17/API 37; serial `emulator-5554`): `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --rerun-tasks --console=plain` succeeded; 27 instrumentation cases, 23 passed, 0 failures, 4 wrapper-only skips; JVM 74/74; debug APK assembled at `android/app/build/outputs/apk/debug/app-debug.apk` (ignored). The skipped harness cases are run by dedicated wrappers, including the FastAPI integration above.
+- Cross-platform regression: `MODE=local python -m unittest discover -s tests -q` — 79 passed, 1 Windows symlink-fixture skip; `node --test tests/test_ui_shell.js` — 41/41; `node tests/browser_smoke.cjs` passed with synthetic music, streamed/natural transitions, storage-limit/role isolation, zero browser exceptions and no desktop/mobile overflow. `git diff --check` passes.
+- No real library, personal database, physical phone, or physical audio output was used. M4–M9 and overall M9 visual/product acceptance remain open; physical visual and audio acceptance are pending.
+
 ## Latest verification — Android playback resilience (2026-12-11)
 
 - Device: existing `Pixel_9_Pro_XL` AVD, Android 17 / API 37, serial `emulator-5554`; the physical Pixel was not accessed or updated.

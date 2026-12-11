@@ -105,6 +105,17 @@ try {
     $imported = Invoke-RestMethod -Uri "$hostBaseUrl/api/library/import" -Method Post `
         -Form @{ files = Get-Item -LiteralPath $fixturePath } -WebSession $hostSession -SkipCertificateCheck
     if ($imported.imported_count -ne 1) { throw "Expected one isolated synthetic track import, received $($imported.imported_count)." }
+    $fixtureTrackId = [string]$imported.imported[0].track_id
+    $eventJson = @{ events = @(@{
+        id = [guid]::NewGuid().ToString('N')
+        track_id = $fixtureTrackId
+        event_type = 'played'
+        listened_ms = 5000
+        occurred_at = [DateTimeOffset]::UtcNow.ToString('o')
+    }) } | ConvertTo-Json -Compress -Depth 4
+    $eventResult = Invoke-RestMethod -Uri "$hostBaseUrl/api/listening-events" -Method Post -ContentType 'application/json' `
+        -Headers @{ Accept = 'application/json' } -Body $eventJson -WebSession $hostSession -SkipCertificateCheck
+    if ($eventResult.accepted.Count -ne 1) { throw 'Synthetic listening activity was not accepted for the Android Statistics chart check.' }
 
     $env:JAVA_HOME = 'F:\android_studio\jbr'
     $env:ANDROID_SERIAL = $serial
