@@ -488,6 +488,20 @@ class ServerApi private constructor(context: Context, clientBuilder: OkHttpClien
     private fun url(path: String): String = "${serverUrl().trimEnd('/')}/$path"
 }
 
+/** Shared construction seam so instrumentation can trust only its disposable HTTPS certificate. */
+internal object ServerApiProvider {
+    @Volatile private var testClientConfigurer: ((OkHttpClient.Builder) -> Unit)? = null
+
+    fun create(context: Context): ServerApi {
+        val configure = testClientConfigurer ?: return ServerApi(context)
+        return ServerApi(context, configure)
+    }
+
+    internal fun useTestClientConfigurer(configure: ((OkHttpClient.Builder) -> Unit)?) {
+        testClientConfigurer = configure
+    }
+}
+
 /** Validates the server origin and keeps authenticated media URLs on that HTTPS origin. */
 internal object ServerEndpointPolicy {
     fun normalizeBaseUrl(value: String): String {

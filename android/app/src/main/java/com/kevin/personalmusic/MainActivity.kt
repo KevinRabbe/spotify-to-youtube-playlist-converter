@@ -161,7 +161,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        api = ServerApi(applicationContext)
+        api = ServerApiProvider.create(applicationContext)
         offlineStore = OfflineStore(applicationContext)
         PlaylistSyncScheduler.refresh(applicationContext)
         buildScreen()

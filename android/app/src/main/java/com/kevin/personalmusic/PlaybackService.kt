@@ -81,7 +81,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "service created")
-        api = ServerApi(applicationContext)
+        api = ServerApiProvider.create(applicationContext)
         offlineStore = OfflineStore(applicationContext)
         crossfadeDurationMs = CrossfadeSettingsStore.read(this)
         masterVolume = PlaybackVolumeStore.read(this)

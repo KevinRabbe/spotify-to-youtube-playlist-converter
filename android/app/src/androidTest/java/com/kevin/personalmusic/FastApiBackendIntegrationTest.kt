@@ -8,7 +8,11 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.onElement
+import androidx.test.uiautomator.textAsString
 import androidx.test.uiautomator.uiAutomator
+import androidx.test.uiautomator.watcher.PermissionDialog
 import okhttp3.tls.HandshakeCertificates
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,6 +33,8 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 import java.security.SecureRandom
+import android.content.Intent
+import android.widget.EditText
 
 /** End-to-end Android -> emulator host bridge -> isolated FastAPI server coverage. */
 @RunWith(AndroidJUnit4::class)
@@ -49,7 +55,36 @@ class FastApiBackendIntegrationTest {
     fun tearDown() {
         runCatching { api?.logout() }
         offlineStore?.close()
+        ServerApiProvider.useTestClientConfigurer(null)
         clearQaAppState(context)
+    }
+
+    @Test
+    fun nativeSignInScreenAuthenticatesAndBrowsesIsolatedFastApi() = uiAutomator {
+        val args = InstrumentationRegistry.getArguments()
+        val certificateDer = Base64.decode(args.getString("integrationCertificateBase64"), Base64.DEFAULT)
+        val certificate = CertificateFactory.getInstance("X.509")
+            .generateCertificate(ByteArrayInputStream(certificateDer)) as java.security.cert.X509Certificate
+        val trustedCertificates = HandshakeCertificates.Builder().addTrustedCertificate(certificate).build()
+        ServerApiProvider.useTestClientConfigurer { builder ->
+            builder.sslSocketFactory(trustedCertificates.sslSocketFactory(), trustedCertificates.trustManager)
+        }
+
+        clearQaAppState(context)
+        device.pressHome()
+        watchFor(PermissionDialog) { clickAllow() }
+        startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        onElement { textAsString() == "Connect to your music server" }
+
+        val fields = device.findObjects(By.clazz(EditText::class.java))
+        assertEquals("Sign-in form should expose server, username and password fields", 3, fields.size)
+        fields[0].text = args.getString("integrationBaseUrl").orEmpty()
+        fields[1].text = args.getString("integrationUsername").orEmpty()
+        fields[2].text = args.getString("integrationPassword").orEmpty()
+        onElement { textAsString() == "Connect and sign in" }.click()
+        onElement { textAsString().orEmpty().contains("Signed in · 1 track") }
+        onElement { contentDescription == "Library" }.click()
+        onElement { textAsString() == "AVD FastAPI fixture" }
     }
 
     @Test
