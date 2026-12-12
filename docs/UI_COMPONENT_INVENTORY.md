@@ -1,7 +1,7 @@
 # Unified UI component ownership
 
 Updated: 2026-12-12
-Current source: `ui/website-shell` (record the verified implementation SHA in V2_PROGRESS)
+Current source: `27649ca` (`ui/website-shell`)
 
 This inventory records production owners and current consumers. It distinguishes a shared implementation from pages that still use legacy composition; it is not acceptance evidence by itself.
 
@@ -19,6 +19,7 @@ This inventory records production owners and current consumers. It distinguishes
 | MenuSheet / PlaylistPicker | `.action-menu` in `static/ui-shell.css` and `templates/library.html`; shared modal/picker templates and production handlers | track row actions use the bounded token-owned action menu; playlist assignment uses shared modal/picker flows; importer organization uses the existing multi-select target control | `MainActivity.kt` action-sheet and picker builders | track, selection, collection and importer flows where supported | PC action menu and dialog surfaces use shared tokens and viewport bounds; broader website picker entry-point review and Android migration pending |
 | SettingsGroup / SettingRow | `.settings-group` and `.setting-row` in `static/ui-shell.css`; shared settings markup in `templates/library.html` | personal settings panels and rows; administrator panels and account lists reuse the same group/row owners | `MainActivity.kt` settings row/group helpers | native profile and settings | PC groups and rows use shared token owners; settings subtypes and Android pending |
 | StatusNotice / EmptyState | `.status-notice` and `.empty` in `static/ui-shell.css`; connection and import status variants | Import storage notice; library, home, connection and admin empties/notices still use specialized owners | `MainActivity.emptyState` and status presentation models | native destinations and downloads | StatusNotice owner and first PC consumer established; migrate remaining states |
+| ImportReview / MetadataPreview | staged-file review in `templates/library.html`; `MusicAudioTags` in `static/audio-tags.js`; `.import-file-edit-fields` in `static/ui-shell.css` | Website Import file rows preview ID3 MP3, FLAC Vorbis comments and WAV INFO title/artist/album from a bounded local read, show filename fallbacks and browser duration, and save explicit title/artist edits through the existing account-scoped metadata API | Android Import flow, pending mobile-only specification | PC staged review and token-owned responsive override controls implemented; server stays authoritative for actual import tags and audio validation; unsupported formats and broader import fault coverage remain open |
 | PlayerDock / NowPlaying / QueueList | `static/browser-audio.js` owns audio; website player/panel markup in `templates/library.html` | all website pages | `PlaybackService.kt` owns playback; `MainActivity.kt` renders dock/expanded views | all native pages | Preserve verified owners; common presentation review pending |
 | AudioControlGroup / MetricTile / ActivityChart | production audio and statistics templates/styles | Audio Studio, statistics and storage summaries | `MainActivity.kt`, `StatisticsPresentationModel.kt`, `EqualizerPolicy.kt` | native Audio Studio and Statistics | Existing owners; shared visual review pending |
 
