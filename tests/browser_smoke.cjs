@@ -611,6 +611,13 @@ async function main() {
         await waitFor("dropped audio appears in import review",async()=>await cdp.evaluate("document.querySelector('#import_file_rows .import-file-meta strong')?.textContent==='Dropped preview.mp3'"));
         await cdp.evaluate("document.querySelector('#import_file_rows [data-import-remove]').click()");
         await waitFor("drop fixture removed from review",async()=>await cdp.evaluate("document.querySelector('#import_file_rows .import-file-row')===null"));
+        const directoryFixture=Buffer.from(wavFixture(18)).toString("base64");
+        await cdp.evaluate(`(()=>{const bytes=Uint8Array.from(atob('${directoryFixture}'),ch=>ch.charCodeAt(0)),file=new File([bytes],'Folder-selected.wav',{type:'audio/wav'}),transfer=new DataTransfer();Object.defineProperty(file,'webkitRelativePath',{value:'Album/Folder-selected.wav'});transfer.items.add(file);const input=document.querySelector('#import_music_folder');Object.defineProperty(input,'files',{configurable:true,value:transfer.files});input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+        await waitFor("directory-selected file appears in import review",async()=>await cdp.evaluate("document.querySelector('#import_file_rows .import-file-meta strong')?.textContent==='Folder-selected.wav'"));
+        const directoryReview=await cdp.evaluate("({name:document.querySelector('#import_file_rows .import-file-meta strong')?.textContent,relativePath:document.querySelector('#import_music_folder').files[0]?.webkitRelativePath||'',rows:document.querySelectorAll('#import_file_rows .import-file-row').length})");
+        assert.equal(directoryReview.rows,1);assert.equal(directoryReview.name,"Folder-selected.wav");
+        await cdp.evaluate("document.querySelector('#import_file_rows [data-import-remove]').click()");
+        await waitFor("directory fixture removed from review",async()=>await cdp.evaluate("document.querySelector('#import_file_rows .import-file-row')===null"));
         await captureScreenshot(cdp,"desktop-import-empty");
         await cdp.send("Emulation.setDeviceMetricsOverride",{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
         await cdp.evaluate("document.querySelector('#btn_toggle_inspector').click()");
