@@ -364,6 +364,11 @@ async function main() {
         await waitFor("online Next playback transition", async () => await cdp.evaluate(`!document.querySelector('#audio').paused && document.querySelector('#np_title').textContent.trim()!==${JSON.stringify(firstPlayingTitle)} && document.querySelector('#audio').readyState>=2`));
         const playbackTransition = await cdp.evaluate("({title:document.querySelector('#np_title').textContent.trim(),paused:document.querySelector('#audio').paused,readyState:document.querySelector('#audio').readyState})");
         await cdp.evaluate("document.querySelector('#btn_stop').click()");
+        await cdp.evaluate("document.querySelector('#nav_import').click()");
+        await waitFor("dedicated Import workspace", async () => await cdp.evaluate("!document.querySelector('#view_import').hidden && document.querySelector('#view_title').textContent.trim()==='Import music' && document.querySelector('#nav_import').classList.contains('active')"));
+        const importSafetyCopy=await cdp.evaluate("document.querySelector('.import-safety-note').textContent");
+        assert.match(importSafetyCopy,/original files stay where they are/i,"Import must explain that it copies files without moving originals");
+        await captureScreenshot(cdp,"desktop-import-empty");
         await cdp.evaluate("(()=>{window.prompt=()=> 'Smoke destination';document.querySelector('#btn_new_collection').click()})()");
         await waitFor("new collection destination", async () => await cdp.evaluate("document.querySelectorAll('#import_destination option').length===2 && [...document.querySelectorAll('#import_destination option')].some(option=>option.textContent==='Smoke destination')"));
         const destinationCollectionId = await cdp.evaluate("document.querySelector('#import_destination').value");
@@ -374,6 +379,14 @@ async function main() {
         assert.equal(await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length"), fixtureCount, "selecting the user's collection should retain its authorized tracks");
         const linkedFixture = Buffer.from(wavFixture(0)).toString("base64");
         await cdp.evaluate(`(()=>{const select=document.querySelector('#import_destination');select.value=select.options[1].value;select.dispatchEvent(new Event('change',{bubbles:true}));const binary=atob('${linkedFixture}');const bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));const file=new File([bytes],'Linked existing track.wav',{type:'audio/wav'});const transfer=new DataTransfer();transfer.items.add(file);const input=document.querySelector('#import_music_files');Object.defineProperty(input,'files',{configurable:true,value:transfer.files});input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+        await waitFor("reviewable staged Import file",async()=>await cdp.evaluate("!document.querySelector('#import_staged_review').hidden && document.querySelectorAll('#import_file_rows .import-file-row').length===1 && !document.querySelector('#import_start').disabled"));
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(150);
+        const mobileImportReview=await cdp.evaluate("({width:document.body.scrollWidth,viewport:innerWidth,rows:document.querySelectorAll('#import_file_rows .import-file-row').length})");
+        assert.ok(mobileImportReview.width<=mobileImportReview.viewport+1,`staged Import workspace overflows on narrow screens: ${JSON.stringify(mobileImportReview)}`);
+        await captureScreenshot(cdp,"mobile-import-review");
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:1366,height:768,deviceScaleFactor:1,mobile:false});await sleep(150);
+        await captureScreenshot(cdp,"desktop-import-review");
+        await cdp.evaluate("document.querySelector('#import_start').click()");
         await waitFor("existing track added to destination collection", async () => await cdp.evaluate("document.querySelector('#import_result')?.dataset.phase==='done' && document.querySelector('#import_result_text')?.textContent.includes('1 existing track added to destination')"));
         const destinationImportSummary = await cdp.evaluate("document.querySelector('#import_result_text').textContent.trim()");
         const destinationLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
@@ -390,14 +403,14 @@ async function main() {
         assert.equal(await cdp.evaluate("document.querySelector('th[data-library-column=album]').hidden"), false, "reset should restore default columns");
 
         const skipConflictFixture = Buffer.from(wavFixture(31 + fixtureCount)).toString("base64");
-        await cdp.evaluate(`(() => {window.confirm=message=>{window.__conflictPrompt=message;return false};const binary=atob('${skipConflictFixture}');const bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));const file=new File([bytes],'Browser Fixture 01.wav',{type:'audio/wav'});const transfer=new DataTransfer();transfer.items.add(file);const input=document.querySelector('#import_music_files');Object.defineProperty(input,'files',{configurable:true,value:transfer.files});input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+        await cdp.evaluate(`(() => {window.confirm=message=>{window.__conflictPrompt=message;return false};const binary=atob('${skipConflictFixture}');const bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));const file=new File([bytes],'Browser Fixture 01.wav',{type:'audio/wav'});const transfer=new DataTransfer();transfer.items.add(file);const input=document.querySelector('#import_music_files');Object.defineProperty(input,'files',{configurable:true,value:transfer.files});input.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#import_start').click()})()`);
         await waitFor("skipped filename conflict import", async () => await cdp.evaluate("document.querySelector('#import_result')?.dataset.phase==='done' && document.querySelector('#import_result_text')?.textContent.includes('1 same-name conflict skipped')"));
         const conflictSkip = await cdp.evaluate("({prompt:window.__conflictPrompt,summary:document.querySelector('#import_result_text').textContent.trim()})");
         assert.ok(conflictSkip.prompt.includes("Choose OK to keep"), "conflict prompt should explain both keep and skip choices");
         assert.equal((await (await fetch(`${base}/api/library`, { headers: { cookie } })).json()).songs && Object.keys((await (await fetch(`${base}/api/library`, { headers: { cookie } })).json()).songs).length, fixtureCount, "skipping a conflict must preserve the existing library");
 
         const keepConflictFixture = Buffer.from(wavFixture(32 + fixtureCount)).toString("base64");
-        await cdp.evaluate(`(() => {window.confirm=()=>true;const binary=atob('${keepConflictFixture}');const bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));const file=new File([bytes],'Browser Fixture 01.wav',{type:'audio/wav'});const transfer=new DataTransfer();transfer.items.add(file);const input=document.querySelector('#import_music_files');Object.defineProperty(input,'files',{configurable:true,value:transfer.files});input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+        await cdp.evaluate(`(() => {window.confirm=()=>true;const binary=atob('${keepConflictFixture}');const bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));const file=new File([bytes],'Browser Fixture 01.wav',{type:'audio/wav'});const transfer=new DataTransfer();transfer.items.add(file);const input=document.querySelector('#import_music_files');Object.defineProperty(input,'files',{configurable:true,value:transfer.files});input.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#import_start').click()})()`);
         try {
             await waitFor("kept filename conflict import", async () => await cdp.evaluate("document.querySelector('#import_result')?.dataset.phase==='done' && document.querySelector('#import_result_text')?.textContent.includes('1 track imported')"));
         } catch (error) {
@@ -749,7 +762,7 @@ async function main() {
         assert.equal(mobileLibrary.titlePlayButtons,mobileLibrary.rows,"every mobile track should retain an accessible tap-to-play target");
         assert.equal(mobileLibrary.rows,fixtureCount+1,"mobile Library should keep every authorized track available");
         await cdp.evaluate("document.querySelector('#library_controls_toggle').click()");
-        assert.equal(await cdp.evaluate("getComputedStyle(document.querySelector('#cmd_library_tools')).display!=='none' && document.querySelector('#library_controls_toggle').getAttribute('aria-expanded')==='true'"),true,"Sort, filter and import controls should open on demand");
+        assert.equal(await cdp.evaluate("getComputedStyle(document.querySelector('#cmd_library_tools')).display!=='none' && document.querySelector('#library_controls_toggle').getAttribute('aria-expanded')==='true'"),true,"Sort, filter and column controls should open on demand");
         await cdp.evaluate("document.querySelector('#library_controls_toggle').click()");
         await captureScreenshot(cdp,"mobile-library");
         await cdp.evaluate("document.querySelector('#nav_playlists').click()");
@@ -800,9 +813,26 @@ async function main() {
         const mobileAudioSettings = await cdp.evaluate("({width:document.body.scrollWidth,viewport:innerWidth,bands:document.querySelector('#settings_panel_playback').scrollWidth})");
         assert.ok(mobileAudioSettings.width <= mobileAudioSettings.viewport + 1, `mobile audio settings overflow: ${JSON.stringify(mobileAudioSettings)}`);
         await captureScreenshot(cdp, "mobile-settings-playback");
+        await cdp.evaluate("document.querySelector('#nav_library').click()");
+        await waitFor("Library before reversible removal",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
+        const beforeLibraryRemoval=await(await fetch(`${base}/api/library`,{headers:{cookie}})).json();
+        const removableTrack=beforeLibraryRemoval.songs?.[taggedTrackId];
+        assert.ok(removableTrack,"the disposable imported track should still exist before removal");
+        const managedAudioPath=path.join(dataRoot,"songs",removableTrack.filename);
+        assert.ok(fs.existsSync(managedAudioPath),"synthetic server-managed audio must exist before removal");
+        await cdp.evaluate(`(()=>{const row=[...document.querySelectorAll('#library_content tbody tr')].find(item=>item.querySelector('button[data-video]')?.dataset.video===${JSON.stringify(taggedTrackId)});row?.querySelector('button[data-action=more]')?.click()})()`);
+        await waitFor("track removal context action",async()=>await cdp.evaluate("!document.querySelector('#row_menu').hidden && !!document.querySelector('#row_menu [data-act=del_song]')"));
+        await cdp.evaluate("document.querySelector('#row_menu [data-act=del_song]').click()");
+        await waitFor("safe library-removal confirmation",async()=>await cdp.evaluate("!document.querySelector('#modal4').hidden && document.querySelector('#modal4_text').textContent.includes('audio file will remain stored')"));
+        assert.equal(await cdp.evaluate("document.querySelector('#permanent_delete_files').checked"),false,"permanent server-file deletion must not be preselected");
+        await cdp.evaluate("document.querySelector('#modal4_delete').click()");
+        await waitFor("removed track leaves the library",async()=>await cdp.evaluate(`document.querySelector('#modal4').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready' && ![...document.querySelectorAll('#library_content tbody tr button[data-video]')].some(button=>button.dataset.video===${JSON.stringify(taggedTrackId)})`));
+        const afterLibraryRemoval=await(await fetch(`${base}/api/library`,{headers:{cookie}})).json();
+        assert.equal(afterLibraryRemoval.songs?.[taggedTrackId],undefined,"library-only removal should remove the track from the user's catalog");
+        assert.ok(fs.existsSync(managedAudioPath),"library-only removal must preserve the server-managed audio file");
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: fixtureCount, screenshots: screenshotDir, apiHomeCounts: apiStats.home_collection_counts, desktop: home, wideHome, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, playbackTransition, naturalTransition, browserEffects, browserCrossfade, pausedDuringFade, crossfadeQueueEdit, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats, mobileLayout: mobileStatsLayout }, adminSettings, regularSettings, appearance, mobile, mobileLibrary, mobilePlaylists, mobileBuilderAvailable, mobileBuilderPlaylist, mobileAudioSettings, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: fixtureCount, screenshots: screenshotDir, apiHomeCounts: apiStats.home_collection_counts, desktop: home, wideHome, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, playbackTransition, naturalTransition, browserEffects, browserCrossfade, pausedDuringFade, crossfadeQueueEdit, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats, mobileLayout: mobileStatsLayout }, adminSettings, regularSettings, appearance, mobile, mobileLibrary, mobilePlaylists, mobileBuilderAvailable, mobileBuilderPlaylist, mobileAudioSettings, websiteRemoval:{removedFromLibrary:afterLibraryRemoval.songs?.[taggedTrackId]===undefined,serverCopyPreserved:fs.existsSync(managedAudioPath)}, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}
