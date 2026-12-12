@@ -1448,15 +1448,36 @@ async function main() {
         await waitFor("track removal context action",async()=>await cdp.evaluate("!document.querySelector('#row_menu').hidden && !!document.querySelector('#row_menu [data-act=del_song]')"));
         assert.ok(await cdp.evaluate("!!document.querySelector('#row_menu [data-act=add_playlist]')"),"single-track context menu should expose the shared Add to playlist action");
         await cdp.evaluate("document.querySelector('#row_menu [data-act=add_playlist]').click()");
-        await waitFor("single-track playlist picker",async()=>await cdp.evaluate("!document.querySelector('#modal3').hidden && document.querySelector('#modal3_playlist').options.length>0"));
-        const rowPlaylistPicker=await cdp.evaluate("(()=>({track:document.querySelector('#modal3_track').textContent.trim(),options:[...document.querySelector('#modal3_playlist').options].map(option=>option.textContent.trim()),selectedCount:document.querySelector('#sel_count')?.textContent.trim()||'0',role:document.querySelector('#modal3').getAttribute('role'),label:document.querySelector('#modal3').getAttribute('aria-labelledby')}))()");
+        await waitFor("single-track playlist picker",async()=>await cdp.evaluate("!document.querySelector('#modal3').hidden && document.querySelectorAll('#modal3_targets [data-playlist-target]').length>0"));
+        const rowPlaylistPicker=await cdp.evaluate("(()=>({track:document.querySelector('#modal3_track').textContent.trim(),options:[...document.querySelectorAll('#modal3_targets [data-playlist-target]')].map(option=>option.closest('label').querySelector('strong').textContent.trim()),selectedCount:document.querySelector('#sel_count')?.textContent.trim()||'0',role:document.querySelector('#modal3').getAttribute('role'),label:document.querySelector('#modal3').getAttribute('aria-labelledby')}))()");
         assert.equal(rowPlaylistPicker.track,removableTrack.title_override||removableTrack.title||taggedTrackId,"single-track picker should name the selected track");
         assert.ok(rowPlaylistPicker.options.length>0,"single-track picker should list playlists the current owner can edit");
         assert.equal(rowPlaylistPicker.selectedCount,"0","opening a single-track picker must not turn the row into multi-selection");
         assert.equal(rowPlaylistPicker.role,"dialog","playlist picker should use the shared accessible dialog surface");
         assert.equal(rowPlaylistPicker.label,"modal3_title","playlist picker should have an accessible dialog name");
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:1366,height:768,deviceScaleFactor:1,mobile:false});
+        await sleep(100);
+        const desktopPickerBounds=await cdp.evaluate("(()=>{const r=document.querySelector('#modal3').getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:innerWidth,height:innerHeight}})()");
+        assert.ok(desktopPickerBounds.left>=0&&desktopPickerBounds.right<=desktopPickerBounds.width&&desktopPickerBounds.top>=0&&desktopPickerBounds.bottom<=desktopPickerBounds.height,`desktop playlist picker should remain within the viewport: ${JSON.stringify(desktopPickerBounds)}`);
+        await captureScreenshot(cdp,"desktop-track-playlist-picker");
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+        await sleep(100);
         await captureScreenshot(cdp,"mobile-track-playlist-picker");
-        await cdp.evaluate("document.querySelector('#modal3_cancel').click()");
+        for(const name of ["V2 row picker A","V2 row picker B"]){
+            const quotedName=JSON.stringify(name);
+            await cdp.evaluate("(()=>{document.querySelector('#modal3_create_name').value="+quotedName+";document.querySelector('#modal3_create').click()})()");
+            await waitFor("playlist created inside shared picker: "+name,async()=>await cdp.evaluate("[...document.querySelectorAll('#modal3_targets [data-playlist-target]')].some(item=>item.closest('label').querySelector('strong').textContent==="+quotedName+"&&item.checked)"));
+        }
+        const createdPickerTargets=await cdp.evaluate("(()=>({selected:[...document.querySelectorAll('#modal3_targets [data-playlist-target]:checked')].map(item=>item.closest('label').querySelector('strong').textContent),summary:document.querySelector('#modal3_summary').textContent}))()");
+        assert.deepEqual(createdPickerTargets.selected,["V2 row picker A","V2 row picker B"],"new inline playlists should be selected as simultaneous assignment targets");
+        assert.ok(createdPickerTargets.summary.includes("2 playlists selected"),"picker should report its multi-target selection count");
+        await cdp.evaluate("(()=>{const input=document.querySelector('#modal3_search');input.value='V2 row picker A';input.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        assert.equal(await cdp.evaluate("document.querySelectorAll('#modal3_targets [data-playlist-target]').length"),1,"picker search should filter the writable playlist list");
+        await cdp.evaluate("(()=>{const input=document.querySelector('#modal3_search');input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#modal3_add').click()})()");
+        await waitFor("both picker targets receive the selected track",async()=>{
+            const rows=await(await fetch(base+"/api/playlists",{headers:{cookie}})).json();
+            return ["V2 row picker A","V2 row picker B"].every(name=>rows.find(row=>row.type==='local'&&row.name===name)?.count===1)&&await cdp.evaluate("document.querySelector('#modal3').hidden");
+        });
         await cdp.evaluate(`(()=>{const row=[...document.querySelectorAll('#library_content tbody tr')].find(item=>item.querySelector('button[data-video]')?.dataset.video===${JSON.stringify(taggedTrackId)});row?.querySelector('button[data-action=more]')?.click()})()`);
         await waitFor("track context menu after cancel",async()=>await cdp.evaluate("!document.querySelector('#row_menu').hidden && !!document.querySelector('#row_menu [data-act=del_song]')"));
         const mobileActionMenu = await cdp.evaluate("(()=>{const r=document.querySelector('#row_menu').getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:innerWidth,height:innerHeight}})()");
@@ -1531,22 +1552,22 @@ async function main() {
             assert.equal(selection.found,ids.length,`the rendered Library should expose every selected track for ${assignmentNames[listIndex]}: ${JSON.stringify(selection)}`);
             assert.equal(selection.selected,String(ids.length),`the selection bar should show the exact scope for ${assignmentNames[listIndex]}`);
             await cdp.evaluate("document.querySelector('#sel_add_playlist').click()");
-            await waitFor("manual playlist picker",async()=>await cdp.evaluate("!document.querySelector('#modal3').hidden && document.querySelector('#modal3_playlist').options.length>0"));
+            await waitFor("manual playlist picker",async()=>await cdp.evaluate("!document.querySelector('#modal3').hidden && document.querySelectorAll('#modal3_targets [data-playlist-target]').length>0"));
             const target=assignmentPlaylists[listIndex];
-            await cdp.evaluate(`(()=>{const select=document.querySelector('#modal3_playlist');select.value=${JSON.stringify(target.id)};select.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+            await cdp.evaluate(`(()=>{const target=document.querySelector('[data-playlist-target=\"'+${JSON.stringify(target.id)}+'\"]');target.checked=true;target.dispatchEvent(new Event('change',{bubbles:true}))})()`);
             if(listIndex===1){
                 await cdp.evaluate(`(()=>{const original=window.fetch;let failed=false;window.fetch=async(input,init)=>{const url=String(input);if(!failed&&url.includes('/api/local-playlists/${target.id}/tracks')&&init?.method==='POST'){failed=true;window.fetch=original;return new Response('Synthetic playlist write failure',{status:503,headers:{'Content-Type':'text/plain'}})}return original(input,init)}})()`);
             }
             await cdp.evaluate("document.querySelector('#modal3_add').click()");
             if(listIndex===1){
-                try { await waitFor("failed playlist assignment reports recoverable error",async()=>await cdp.evaluate("document.querySelector('#modal3').hidden && !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent.includes('Synthetic playlist write failure')")); }
-                catch(error) { const failureState=await cdp.evaluate("({modalHidden:document.querySelector('#modal3')?.hidden,selectedPlaylist:document.querySelector('#modal3_playlist')?.value,toastHidden:document.querySelector('#toast')?.hidden,toastText:document.querySelector('#toast')?.textContent,selection:document.querySelector('#sel_count')?.textContent,exceptions:window.__appErrors||[]})");throw new Error(`${error.message}; failed assignment UI state: ${JSON.stringify(failureState)}; browser exceptions: ${cdp.exceptions.join('; ')}`); }
+                try { await waitFor("failed playlist assignment reports recoverable error",async()=>await cdp.evaluate("!document.querySelector('#modal3').hidden && document.querySelector('#modal3_status').textContent.includes('Synthetic playlist write failure')")); }
+                catch(error) { const failureState=await cdp.evaluate("({modalHidden:document.querySelector('#modal3')?.hidden,selectedTargets:[...document.querySelectorAll('#modal3_targets [data-playlist-target]:checked')].map(item=>item.dataset.playlistTarget),status:document.querySelector('#modal3_status')?.textContent,selection:document.querySelector('#sel_count')?.textContent,exceptions:window.__appErrors||[]})");throw new Error(`${error.message}; failed assignment UI state: ${JSON.stringify(failureState)}; browser exceptions: ${cdp.exceptions.join('; ')}`); }
                 const failedRows=await(await fetch(`${base}/api/playlists`,{headers:{cookie}})).json();
                 assert.equal(failedRows.find(row=>row.id===target.id)?.count,0,"a failed network write should leave no phantom playlist membership");
                 assert.equal(await cdp.evaluate("document.querySelector('#sel_count').textContent.trim()"),String(ids.length),"failed assignment should preserve selection for retry");
                 await cdp.evaluate("document.querySelector('#sel_add_playlist').click()");
                 await waitFor("playlist picker reopened for retry",async()=>await cdp.evaluate("!document.querySelector('#modal3').hidden"));
-                await cdp.evaluate(`(()=>{const select=document.querySelector('#modal3_playlist');select.value=${JSON.stringify(target.id)};document.querySelector('#modal3_add').click()})()`);
+                await cdp.evaluate(`(()=>{const target=document.querySelector('[data-playlist-target=\"'+${JSON.stringify(target.id)}+'\"]');target.checked=true;target.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#modal3_add').click()})()`);
             }
             await waitFor(`membership persisted for ${assignmentNames[listIndex]}`,async()=>{
                 const rows=await(await fetch(`${base}/api/playlists`,{headers:{cookie}})).json();

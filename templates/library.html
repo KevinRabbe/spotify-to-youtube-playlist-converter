@@ -649,18 +649,19 @@
             <button class="icon-btn" id="modal3_close" title="Close">x</button>
         </div>
         <div class="modal-body">
+            <div class="field"><label for="modal3_search">Search writable playlists</label><input id="modal3_search" class="input" type="search" autocomplete="off" placeholder="Filter manual playlists"></div>
+            <div class="playlist-picker-summary" id="modal3_summary" aria-live="polite"></div>
+            <div class="playlist-picker-targets" id="modal3_targets" role="group" aria-label="Manual playlist targets"></div>
+            <div class="playlist-picker-create"><label for="modal3_create_name">Create a manual playlist</label><div><input id="modal3_create_name" class="input" type="text" maxlength="120" autocomplete="off" placeholder="Playlist name"><button class="btn btn-secondary btn-sm" id="modal3_create" type="button">Create & select</button></div></div>
+            <div class="playlist-picker-status" id="modal3_status" role="status" aria-live="polite"></div>
             <div class="field">
-                <label for="modal3_playlist">Local playlist</label>
-                <select id="modal3_playlist" class="select"></select>
-            </div>
-            <div class="field">
-                <label>Track</label>
+                <label>Selected tracks</label>
                 <div class="confirm-text" id="modal3_track"></div>
             </div>
         </div>
         <div class="modal-footer">
             <button class="btn btn-secondary" id="modal3_cancel" type="button">Cancel</button>
-            <button class="btn btn-primary" id="modal3_add" type="button">Add</button>
+            <button class="btn btn-primary" id="modal3_add" type="button" disabled>Add to selected</button>
         </div>
     </div>
 
@@ -837,7 +838,7 @@
             lastClickedIndex: null,
             sortMode: "recent",
             filterMode: "all",
-            pendingBatchAdd: null,
+            pendingBatchAdd: null, pendingPlaylistTargetIds: new Set(),
             pendingCreateFromQueue: false,
             deleteSongTarget: null,
             pendingTagVideoId: null,
@@ -4230,22 +4231,39 @@
             toast("Deleted playlist");
         }
 
+        function renderAddPlaylistTargets() {
+            const ids=state.pendingBatchAdd||[];
+            const selectedCount=ids.length;
+            const search=$("#modal3_search").value.trim().toLocaleLowerCase();
+            const playlists=Object.entries(state.library?.local_playlists||{}).map(([id,playlist])=>({id,name:playlist?.name||id,ids:new Set((playlist?.video_ids||[]).map(String))})).filter(playlist=>playlist.name.toLocaleLowerCase().includes(search));
+            $("#modal3_summary").textContent=MusicShell.countLabel(selectedCount,"track")+" selected · "+MusicShell.countLabel(state.pendingPlaylistTargetIds.size,"playlist")+" selected";
+            $("#modal3_targets").innerHTML=playlists.map(playlist=>{
+                const inCount=ids.reduce((count,id)=>count+(playlist.ids.has(String(id))?1:0),0);
+                const membership=inCount===0?"None selected tracks are members":inCount===selectedCount?"All selected tracks already belong":"Some selected tracks already belong ("+inCount+" of "+selectedCount+")";
+                const checked=state.pendingPlaylistTargetIds.has(String(playlist.id));
+                return '<label class="playlist-picker-target"><input type="checkbox" data-playlist-target="'+escapeHtml(playlist.id)+'" '+(checked?"checked":"")+'><span class="playlist-picker-target-copy"><strong>'+escapeHtml(playlist.name)+'</strong><small>'+escapeHtml(membership)+'</small></span></label>';
+            }).join("")||'<div class="empty">'+(search?"No writable playlists match this search.":"Create a manual playlist to organize these tracks.")+'</div>';
+            $("#modal3_targets").querySelectorAll("[data-playlist-target]").forEach(input=>input.addEventListener("change",()=>{
+                const id=String(input.dataset.playlistTarget);
+                if(input.checked)state.pendingPlaylistTargetIds.add(id);else state.pendingPlaylistTargetIds.delete(id);
+                renderAddPlaylistTargets();
+            }));
+            $("#modal3_add").disabled=state.pendingPlaylistTargetIds.size===0;
+        }
+
         function openAddModal(videoId) {
-            state.pendingAddVideoId = videoId;
-            const song = (state.library && state.library.songs) ? state.library.songs[videoId] : null;
-            const title = song ? (song.title_override || song.title || videoId) : videoId;
-            $("#modal3_track").textContent = title;
-            const sel = $("#modal3_playlist");
-            sel.innerHTML = "";
-            const lps = state.library ? (state.library.local_playlists || {}) : {};
-            Object.entries(lps).forEach(([id, p]) => {
-                const opt = document.createElement("option");
-                opt.value = id;
-                opt.textContent = p.name || id;
-                sel.appendChild(opt);
-            });
-            $("#modal3_backdrop").hidden = false;
-            $("#modal3").hidden = false;
+            const ids=(Array.isArray(videoId)?videoId:[videoId]).filter(Boolean).map(String);
+            state.pendingBatchAdd=ids;
+            state.pendingAddVideoId=ids[0]||null;
+            state.pendingPlaylistTargetIds=new Set();
+            $("#modal3_search").value="";
+            $("#modal3_create_name").value="";
+            $("#modal3_status").textContent="";
+            $("#modal3_track").textContent=ids.length===1?(state.library?.songs?.[ids[0]]?.title_override||state.library?.songs?.[ids[0]]?.title||ids[0]):MusicShell.countLabel(ids.length,"track");
+            $("#modal3_backdrop").hidden=false;
+            $("#modal3").hidden=false;
+            renderAddPlaylistTargets();
+            $("#modal3_search").focus();
         }
 
         function closeAddModal() {
@@ -4253,16 +4271,46 @@
             $("#modal3").hidden = true;
             state.pendingAddVideoId = null;
             state.pendingBatchAdd = null;
+            state.pendingPlaylistTargetIds = new Set();
+        }
+
+        async function createAddPlaylistTarget() {
+            const name=$("#modal3_create_name").value.trim();
+            if(!name){$("#modal3_status").textContent="Enter a playlist name.";$("#modal3_create_name").focus();return;}
+            const button=$("#modal3_create");button.disabled=true;
+            try{
+                const result=await apiSend("/api/local-playlists","POST",{name});
+                await refresh();
+                state.pendingPlaylistTargetIds.add(String(result.id));
+                $("#modal3_create_name").value="";
+                $("#modal3_status").textContent="Manual playlist created and selected.";
+                renderAddPlaylistTargets();
+            }catch(error){$("#modal3_status").textContent=error.message||"Could not create the playlist.";}
+            finally{button.disabled=false;}
         }
 
         async function modalAddToLocal() {
-            const pid = $("#modal3_playlist").value;
             const ids = state.pendingBatchAdd ? state.pendingBatchAdd.slice() : [state.pendingAddVideoId];
+            const targets=[...state.pendingPlaylistTargetIds];
+            if(!targets.length){$("#modal3_status").textContent="Choose at least one manual playlist.";return;}
+            const failed=[];
+            let updated=0;
+            for(const pid of targets){
+                try{await apiSend("/api/local-playlists/"+encodeURIComponent(pid)+"/tracks","POST",{video_ids:ids});updated++;}
+                catch(error){failed.push({id:pid,message:error.message||String(error)});}
+            }
+            if(failed.length){
+                await refresh();
+                state.pendingPlaylistTargetIds=new Set(failed.map(row=>row.id));
+                renderAddPlaylistTargets();
+                const completed=targets.filter(id=>!failed.some(row=>row.id===id)).map(id=>state.library?.local_playlists?.[id]?.name||id);
+                const failedLabels=failed.map(row=>(state.library?.local_playlists?.[row.id]?.name||row.id)+": "+row.message);
+                $("#modal3_status").textContent=(completed.length?"Processed "+completed.join(", ")+". ":"")+"Retry failed targets: "+failedLabels.join("; ");
+                return;
+            }
             closeAddModal();
-            if (!pid) return;
-            await apiSend(`/api/local-playlists/${encodeURIComponent(pid)}/tracks`, "POST", { video_ids: ids });
             await refresh();
-            toast("Added");
+            toast("Updated "+updated+" playlist"+(updated===1?"":"s"));
         }
 
         // Wire up events
@@ -4686,8 +4734,7 @@
         $("#sel_add_playlist").addEventListener("click", async () => {
             const ids = selectedTrackIds();
             if (!ids.length) return;
-            openAddModal(ids[0]);
-            state.pendingBatchAdd = ids;
+            openAddModal(ids);
         });
         $("#sel_tags").addEventListener("click", () => openBulkTagsModal(selectedTrackIds()));
         $("#sel_repair_metadata").addEventListener("click",()=>openFilenameMetadataReview(selectedTrackIds()));
@@ -4892,6 +4939,9 @@
         $("#modal3_cancel").addEventListener("click", () => closeAddModal());
         $("#modal3_backdrop").addEventListener("click", () => closeAddModal());
         $("#modal3_add").addEventListener("click", () => modalAddToLocal().catch(err => toast(err)));
+        $("#modal3_search").addEventListener("input", renderAddPlaylistTargets);
+        $("#modal3_create").addEventListener("click", () => createAddPlaylistTarget());
+        $("#modal3_create_name").addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();createAddPlaylistTarget();}});
 
         $("#tags_modal_close").addEventListener("click", closeTagsModal);
         $("#tags_modal_cancel").addEventListener("click", closeTagsModal);
