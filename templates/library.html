@@ -177,8 +177,8 @@
                                 <div class="import-organization-selection"><button class="btn btn-secondary btn-sm" id="import_select_all" type="button">Select all files</button><button class="btn btn-secondary btn-sm" id="import_select_none" type="button">Select none</button></div>
                                 <label class="field">Album override<input class="input" id="import_organization_album" type="text" maxlength="200" placeholder="Leave blank to keep embedded album"></label>
                                 <label class="field">Personal tags<input class="input" id="import_organization_tags" type="text" maxlength="800" placeholder="Separate tags with commas"></label>
-                                <label class="field">Add to manual playlists<select class="select" id="import_organization_playlists" multiple size="4" aria-label="Manual playlists to assign"></select></label>
-                                <div class="import-organization-actions"><button class="btn btn-secondary btn-sm" id="import_create_playlist" type="button">Create & assign playlist</button><button class="btn btn-primary btn-sm" id="import_apply_organization" type="button">Apply to selected</button></div>
+                                <div class="import-playlist-picker"><label class="field" for="import_playlist_search">Add selected files to manual playlists</label><input class="input" id="import_playlist_search" type="search" autocomplete="off" placeholder="Search manual playlists"><div class="playlist-picker-summary" id="import_playlist_summary" aria-live="polite"></div><div class="playlist-picker-targets" id="import_playlist_targets" role="group" aria-label="Manual playlist targets"></div><div class="playlist-picker-create"><label for="import_create_playlist_name">Create a manual playlist</label><div><input id="import_create_playlist_name" class="input" type="text" maxlength="120" autocomplete="off" placeholder="Playlist name"><button class="btn btn-secondary btn-sm" id="import_create_playlist" type="button">Create & assign</button></div></div></div>
+                                <div class="import-organization-actions"><button class="btn btn-primary btn-sm" id="import_apply_organization" type="button">Apply to selected</button></div>
                             </div>
                         </details>
                         <div class="import-file-list" id="import_file_rows"></div>
@@ -795,6 +795,7 @@
             smartShuffleOptions:{avoidSameArtist:true,favorFavorites:false,discoverLessPlayed:false,downRankSkipped:false},
             importedTrackIds: [], importedFilterIds: null, importBusy: false, importDestinationId: "",
             importCollections: [], stagedImportFiles: [], importResultRows: [], importStagedRunning: false, importAnalysis:null, importAnalysisBusy:false,
+            importPlaylistTargetIds:new Set(), importPlaylistSearch:"",
             songs: [],
             stats: null,
             statsActivity:null,statsPeriod:"30d",statsMetric:"listened_ms",statsRequest:0,statsPhase:"idle",statsFocus:null,
@@ -1169,6 +1170,24 @@
             } finally {state.importAnalysisBusy=false;renderImportStage();}
         }
 
+        function playlistTargetRowMarkup(id,name,detail,checked,attribute) {
+            return '<label class="playlist-picker-target"><input type="checkbox" data-'+attribute+'="'+escapeHtml(id)+'" '+(checked?"checked":"")+'><span class="playlist-picker-target-copy"><strong>'+escapeHtml(name)+'</strong><small>'+escapeHtml(detail)+'</small></span></label>';
+        }
+
+        function renderImportPlaylistTargets(files,manualPlaylists) {
+            const search=$("#import_playlist_search");
+            if(search.value!==state.importPlaylistSearch)state.importPlaylistSearch=search.value;
+            const query=state.importPlaylistSearch.trim().toLocaleLowerCase();
+            const selectedFiles=files.filter(item=>item.organizeSelected!==false);
+            const targets=manualPlaylists.filter(playlist=>playlist.name.toLocaleLowerCase().includes(query));
+            $("#import_playlist_summary").textContent=MusicShell.countLabel(selectedFiles.length,"file")+" selected · "+MusicShell.countLabel(state.importPlaylistTargetIds.size,"playlist")+" selected";
+            $("#import_playlist_targets").innerHTML=targets.map(playlist=>{
+                const assigned=selectedFiles.filter(item=>(item.playlistIds||[]).map(String).includes(String(playlist.id))).length;
+                const detail=assigned===0?"Not yet assigned to selected files":assigned===selectedFiles.length&&selectedFiles.length?"Already assigned to all selected files":"Already assigned to "+assigned+" of "+selectedFiles.length+" selected files";
+                return playlistTargetRowMarkup(playlist.id,playlist.name,detail,state.importPlaylistTargetIds.has(String(playlist.id)),"import-playlist-target");
+            }).join("")||'<div class="playlist-picker-empty">'+(query?"No writable playlists match this search.":"Create a manual playlist to organize the selected files.")+'</div>';
+        }
+
         function renderImportStage() {
             const rows=$("#import_file_rows"), files=state.stagedImportFiles||[];
             $("#import_staged_empty").hidden=files.length>0;
@@ -1177,10 +1196,8 @@
             const collections=state.importCollections||[];
             const options=collections.map(collection=>'<option value="'+escapeHtml(collection.id)+'">'+escapeHtml(collection.name)+'</option>').join("");
             const manualPlaylists=Object.entries(state.library?.local_playlists||{}).map(([id,playlist])=>({id,name:playlist?.name||id}));
-            const playlistSelect=$("#import_organization_playlists");
-            const priorPlaylistSelection=new Set(Array.from(playlistSelect.selectedOptions||[]).map(option=>String(option.value)));
-            playlistSelect.innerHTML=manualPlaylists.map(playlist=>'<option value="'+escapeHtml(playlist.id)+'">'+escapeHtml(playlist.name)+'</option>').join("");
-            for(const option of playlistSelect.options)option.selected=priorPlaylistSelection.has(String(option.value));
+            state.importPlaylistTargetIds=new Set([...state.importPlaylistTargetIds].filter(id=>manualPlaylists.some(playlist=>String(playlist.id)===String(id))));
+            renderImportPlaylistTargets(files,manualPlaylists);
             const bytes=files.reduce((sum,item)=>sum+(Number(item.file?.size)||0),0);
             const organizationSelected=files.filter(item=>item.organizeSelected!==false).length;
             setText($("#import_review_summary"),MusicShell.countLabel(files.length,"file")+" staged · "+MusicShell.countLabel(organizationSelected,"file")+" selected for organization · "+fmtBytes(bytes)+" · originals remain unchanged");
@@ -1217,7 +1234,7 @@
             for(const select of rows.querySelectorAll("[data-import-destination]"))select.value=files.find(item=>item.id===select.dataset.importDestination)?.destinationId||state.importDestinationId;
             $("#import_start").disabled=state.importBusy||state.importStagedRunning||!collections.length||files.some(item=>!collections.some(collection=>String(collection.id)===String(item.destinationId||state.importDestinationId)));
             $("#import_analyze_storage").disabled=state.importBusy||state.importStagedRunning||state.importAnalysisBusy;
-            for(const id of ["import_select_all","import_select_none","import_organization_album","import_organization_tags","import_organization_playlists","import_create_playlist","import_apply_organization"])$("#"+id).disabled=state.importBusy||state.importStagedRunning;
+            for(const id of ["import_select_all","import_select_none","import_organization_album","import_organization_tags","import_playlist_search","import_playlist_targets","import_create_playlist_name","import_create_playlist","import_apply_organization"])$("#"+id).disabled=state.importBusy||state.importStagedRunning;
         }
         function filenamePreview(fileName) {
             const leaf=String(fileName||"").split(/[\\/]/).pop()||"";
@@ -1294,7 +1311,7 @@
             const tags=[...new Set(rawTags.split(",").map(tag=>tag.replace(/\s+/g," ").trim()).filter(Boolean).map(tag=>tag.normalize("NFC")))];
             if(album.length>200)return toast("Album names must be 200 characters or fewer.");
             if(tags.length>50||tags.some(tag=>tag.length>40))return toast("Use up to 50 personal tags, each 40 characters or fewer.");
-            const playlistIds=Array.from($("#import_organization_playlists").selectedOptions).map(option=>String(option.value));
+            const playlistIds=[...state.importPlaylistTargetIds];
             if(!album&&!tags.length&&!playlistIds.length)return toast("Enter an album or tags, or choose one or more manual playlists.");
             for(const item of selected){
                 if(album)item.albumOverride=album;
@@ -1308,16 +1325,15 @@
         async function createImportPlaylistForSelection() {
             const selected=state.stagedImportFiles.filter(item=>item.organizeSelected!==false);
             if(!selected.length)return toast("Select the files for the new playlist first.");
-            const name=window.prompt("Name this manual playlist:");
-            if(name===null)return;
-            if(!name.trim())return toast("Enter a playlist name.");
+            const name=$("#import_create_playlist_name").value.trim();
+            if(!name)return toast("Enter a playlist name.");
             try{
-                const result=await apiSend("/api/local-playlists","POST",{name:name.trim()});
+                const result=await apiSend("/api/local-playlists","POST",{name});
                 await refresh();
                 for(const item of selected){item.playlistIds=[...new Set([...(item.playlistIds||[]),String(result.id)])];item.organizationError="";}
+                state.importPlaylistTargetIds.add(String(result.id));
+                $("#import_create_playlist_name").value="";
                 renderImportStage();
-                const option=Array.from($("#import_organization_playlists").options).find(item=>String(item.value)===String(result.id));
-                if(option)option.selected=true;
                 toast("Manual playlist created and assigned to "+selected.length+" selected "+(selected.length===1?"file":"files"));
             }catch(error){toast(error.message||"Could not create the manual playlist.");}
         }
@@ -1381,6 +1397,7 @@
                     }catch(error){item.organizationError=error.message||String(error);failed.push(item);}
                 }
                 state.stagedImportFiles=failed;
+                if(!failed.length){state.importPlaylistTargetIds.clear();state.importPlaylistSearch="";$("#import_playlist_search").value="";}
                 let refreshFailed=false;
                 try{await refresh();}catch(error){refreshFailed=true;}
                 renderImportStage();
@@ -2266,6 +2283,12 @@
             catch (_) { if (!availableScopeIds.has(state.libraryScopeId)) state.libraryScopeId = ""; }
             const browseModeKey=`sp_lite_library_browse:${library.context?.user_id||"anonymous"}`;
             try { const savedMode=localStorage.getItem(browseModeKey)||"tracks";state.libraryBrowseMode=["tracks","artists","albums","tags"].includes(savedMode)?savedMode:"tracks"; } catch (_) { state.libraryBrowseMode="tracks"; }
+            const sortKey=`sp_lite_library_sort:${library.context?.user_id||"anonymous"}`;
+            try {
+                const savedSort=localStorage.getItem(sortKey)||"recent";
+                state.sortMode=[...$("#song_sort").options].some(option=>option.value===savedSort)?savedSort:"recent";
+            } catch (_) { state.sortMode="recent"; }
+            $("#song_sort").value=state.sortMode;
             const scopeSelect = $("#library_scope");
             scopeSelect.replaceChildren();
             const allScope = document.createElement("option"); allScope.value = ""; allScope.textContent = "All accessible music"; scopeSelect.appendChild(allScope);
@@ -4243,7 +4266,7 @@
                 const inCount=ids.reduce((count,id)=>count+(playlist.ids.has(String(id))?1:0),0);
                 const membership=inCount===0?"None selected tracks are members":inCount===selectedCount?"All selected tracks already belong":"Some selected tracks already belong ("+inCount+" of "+selectedCount+")";
                 const checked=state.pendingPlaylistTargetIds.has(String(playlist.id));
-                return '<label class="playlist-picker-target"><input type="checkbox" data-playlist-target="'+escapeHtml(playlist.id)+'" '+(checked?"checked":"")+'><span class="playlist-picker-target-copy"><strong>'+escapeHtml(playlist.name)+'</strong><small>'+escapeHtml(membership)+'</small></span></label>';
+                return playlistTargetRowMarkup(playlist.id,playlist.name,membership,checked,"playlist-target");
             }).join("")||'<div class="empty">'+(search?"No writable playlists match this search.":"Create a manual playlist to organize these tracks.")+'</div>';
             $("#modal3_targets").querySelectorAll("[data-playlist-target]").forEach(input=>input.addEventListener("change",()=>{
                 const id=String(input.dataset.playlistTarget);
@@ -4580,7 +4603,7 @@
         importDropZone.addEventListener("drop",event=>{event.preventDefault();importDropZone.classList.remove("is-dragging");stageMusicFiles(event.dataTransfer?.files);});
         $("#import_start").addEventListener("click",()=>startStagedMusicImport());
         $("#import_analyze_storage").addEventListener("click",analyzeStagedMusicImport);
-        $("#import_clear_selection").addEventListener("click",()=>{if(state.importBusy)return;state.importAnalysis=null;state.stagedImportFiles=[];renderImportStage();});
+        $("#import_clear_selection").addEventListener("click",()=>{if(state.importBusy)return;state.importAnalysis=null;state.stagedImportFiles=[];state.importPlaylistTargetIds.clear();state.importPlaylistSearch="";$("#import_playlist_search").value="";renderImportStage();});
         $("#import_file_rows").addEventListener("input",event=>{
             const input=event.target.closest("[data-import-metadata-field]");if(!input)return;
             const item=state.stagedImportFiles.find(file=>file.id===input.dataset.importFileId);if(!item)return;
@@ -4598,6 +4621,13 @@
             const checkbox=event.target.closest("[data-import-select]");if(!checkbox)return;
             const item=state.stagedImportFiles.find(file=>file.id===checkbox.dataset.importSelect);if(!item)return;
             item.organizeSelected=checkbox.checked;renderImportStage();
+        });
+        $("#import_playlist_search").addEventListener("input",event=>{state.importPlaylistSearch=event.target.value;renderImportPlaylistTargets(state.stagedImportFiles,Object.entries(state.library?.local_playlists||{}).map(([id,playlist])=>({id,name:playlist?.name||id})));});
+        $("#import_playlist_targets").addEventListener("change",event=>{
+            const checkbox=event.target.closest("[data-import-playlist-target]");if(!checkbox)return;
+            const id=String(checkbox.dataset.importPlaylistTarget);
+            if(checkbox.checked)state.importPlaylistTargetIds.add(id);else state.importPlaylistTargetIds.delete(id);
+            renderImportPlaylistTargets(state.stagedImportFiles,Object.entries(state.library?.local_playlists||{}).map(([playlistId,playlist])=>({id:playlistId,name:playlist?.name||playlistId})));
         });
         $("#import_file_rows").addEventListener("click",event=>{
             const button=event.target.closest("[data-import-remove]");if(!button||state.importBusy)return;
@@ -4778,7 +4808,12 @@
             if (state.view === "library") renderSongs();
         });
 
-        $("#song_sort").addEventListener("change", () => { state.sortMode = $("#song_sort").value; state.lastClickedIndex = null; renderSongs(); });
+        $("#song_sort").addEventListener("change", () => {
+            state.sortMode = [...$("#song_sort").options].some(option=>option.value===$("#song_sort").value)?$("#song_sort").value:"recent";
+            try { localStorage.setItem(`sp_lite_library_sort:${state.library?.context?.user_id||"anonymous"}`,state.sortMode); } catch (_) {}
+            state.lastClickedIndex = null;
+            renderSongs();
+        });
         $("#song_filter").addEventListener("change", () => { state.filterMode = $("#song_filter").value; state.lastClickedIndex = null; renderSongs(); });
         $("#library_scope").addEventListener("change", () => {
             const allowed = new Set((state.library?.collections || []).map(collection => String(collection.id)));
