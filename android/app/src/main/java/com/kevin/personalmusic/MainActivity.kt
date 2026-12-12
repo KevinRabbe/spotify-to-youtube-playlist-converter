@@ -1594,7 +1594,17 @@ class MainActivity : ComponentActivity() {
         } else {
             val downloaded = tracks.filter { it.id in verifiedOfflineTrackIds }
             val uniqueBytes = downloaded.distinctBy { it.contentSha256 }.sumOf { it.byteSize }
-            card.addView(AndroidUi.label(this, "${CountLabels.tracks(downloaded.size)} · ${AndroidUi.bytes(uniqueBytes)} · ${CountLabels.of(downloaded.distinctBy { it.contentSha256 }.size, "unique audio file")}", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 5.dp, 0, 10.dp) })
+            card.addView(AndroidUi.label(
+                this,
+                DownloadsStoragePresentation.deviceSummary(
+                    downloadedTrackCount = downloaded.size,
+                    uniqueAudioFileCount = downloaded.distinctBy { it.contentSha256 }.size,
+                    uniqueAudioBytes = uniqueBytes,
+                    appAvailableBytes = filesDir.usableSpace,
+                ),
+                13f,
+                AndroidUi.SECONDARY_TEXT,
+            ).apply { setPadding(0, 5.dp, 0, 10.dp) })
             card.addView(AndroidUi.action(this, "Refresh offline library") { refreshLibraryInBackground() })
         }
         body.addView(card)
@@ -1615,6 +1625,8 @@ class MainActivity : ComponentActivity() {
                 }
             })
         }
+
+        renderAccountStorageSummary(body)
 
         val wifi = CheckBox(this).apply {
             text = "Wi-Fi only for downloads and sync"
@@ -1661,6 +1673,27 @@ class MainActivity : ComponentActivity() {
                 })
             }
             body.addView(row)
+        }
+    }
+
+    private fun renderAccountStorageSummary(body: LinearLayout) {
+        addSectionTitle(body, "Account server storage", "Unique audio attributed to this account")
+        val storage = storageUsage?.takeIf { storageUsageAccountId == accountId && storageUsageServerUrl == api.serverUrl() }
+        when {
+            storage != null -> body.addView(AndroidUi.card(this).apply {
+                addView(AndroidUi.label(this@MainActivity, StorageUsagePresentation.summary(storage), 14f, bold = true))
+                addView(AndroidUi.label(this@MainActivity, "This is server quota usage. Device free space is shown separately above.", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 4.dp, 0, 0) })
+                if (offlineMode) addView(AndroidUi.label(this@MainActivity, "Last available while connected; may be stale.", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 4.dp, 0, 0) })
+            })
+            offlineMode -> body.addView(emptyState("Server storage unavailable offline", "Reconnect to refresh your account's attributed server usage."))
+            storageUsageError != null -> {
+                body.addView(emptyState("Server storage unavailable", storageUsageError.orEmpty()))
+                body.addView(AndroidUi.action(this, "Retry server storage") { loadStorageUsage(force = true) })
+            }
+            else -> {
+                body.addView(emptyState("Account server storage", if (storageUsageLoadingFor == accountId) "Loading your attributed server usage…" else "Account storage usage is available while connected to your server."))
+                if (storageUsageLoadingFor != accountId) loadStorageUsage()
+            }
         }
     }
 
@@ -1727,7 +1760,7 @@ class MainActivity : ComponentActivity() {
         val generation = ++storageUsageGeneration
         storageUsageLoadingFor = owner
         storageUsageError = null
-        if (appShellVisible && activeDestination == "account") renderDestination("account")
+        if (appShellVisible && activeDestination in setOf("account", "downloads")) renderDestination(activeDestination)
         lifecycleScope.launch {
             try {
                 val data = withContext(Dispatchers.IO) { api.loadStorageUsage() }
@@ -1740,7 +1773,7 @@ class MainActivity : ComponentActivity() {
                 if (generation == storageUsageGeneration && owner == accountId && server == api.serverUrl()) storageUsageError = error.message ?: "Could not load storage usage."
             } finally {
                 if (generation == storageUsageGeneration) storageUsageLoadingFor = null
-                if (generation == storageUsageGeneration && appShellVisible && activeDestination == "account" && owner == accountId) renderDestination("account")
+                if (generation == storageUsageGeneration && appShellVisible && activeDestination in setOf("account", "downloads") && owner == accountId) renderDestination(activeDestination)
             }
         }
     }

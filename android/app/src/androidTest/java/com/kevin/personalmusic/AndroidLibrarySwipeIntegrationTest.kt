@@ -118,6 +118,16 @@ class AndroidLibrarySwipeIntegrationTest {
         assertEquals("The favorite toggle should be reversible", false, fixture.favorite)
 
         onElement { contentDescription == "Downloads" }.click()
+        checkNotNull(device.wait(Until.findObject(By.textContains("free in app storage")), 5_000L)) {
+            "The Downloads screen did not show actual free app-storage space separately from downloaded music."
+        }
+        checkNotNull(device.wait(Until.findObject(By.text("Account server storage")), 5_000L)) {
+            "The Downloads screen did not show the separate account server-storage section."
+        }
+        val accountStorage = StorageUsagePresentation.summary(api.loadStorageUsage())
+        checkNotNull(device.wait(Until.findObject(By.text(accountStorage)), 10_000L)) {
+            "The Downloads screen did not show the authenticated account's server usage summary."
+        }
         val downloadAllButton = checkNotNull(device.wait(Until.findObject(By.textContains("Download all library tracks")), 5_000L)) {
             "The Downloads screen did not show its Download all library tracks button."
         }
