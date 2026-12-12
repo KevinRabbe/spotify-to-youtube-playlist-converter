@@ -97,6 +97,9 @@ class MainActivity : ComponentActivity() {
     private var selectedCollectionId: String? = null
     private var selectedLibraryGroup: LibraryEntityGroup? = null
     private val selectedTrackIds = linkedSetOf<String>()
+    private val selectedDownloadedTrackIds = linkedSetOf<String>()
+    private var downloadedSearchQuery = ""
+    private var bulkDownloadRemovalRunning = false
     private val libraryRemovalInProgress = mutableSetOf<String>()
     private var bulkDownloadRunning = false
     private var bulkDownloadPreflightRunning = false
@@ -174,6 +177,8 @@ class MainActivity : ComponentActivity() {
         playlistEditorPane = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_PANE) ?: "available"
         playlistEditorQuery = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_QUERY).orEmpty()
         selectedEditorTrackIds.addAll(savedInstanceState?.getStringArrayList(STATE_PLAYLIST_EDITOR_SELECTION).orEmpty())
+        downloadedSearchQuery = savedInstanceState?.getString(STATE_DOWNLOAD_SEARCH).orEmpty()
+        selectedDownloadedTrackIds.addAll(savedInstanceState?.getStringArrayList(STATE_DOWNLOAD_SELECTION).orEmpty())
         WindowCompat.setDecorFitsSystemWindows(window, false)
         api = ServerApiProvider.create(applicationContext)
         offlineStore = OfflineStore(applicationContext)
@@ -199,6 +204,8 @@ class MainActivity : ComponentActivity() {
         outState.putString(STATE_PLAYLIST_EDITOR_PANE, playlistEditorPane)
         outState.putString(STATE_PLAYLIST_EDITOR_QUERY, playlistEditorQuery)
         outState.putStringArrayList(STATE_PLAYLIST_EDITOR_SELECTION, ArrayList(selectedEditorTrackIds))
+        outState.putString(STATE_DOWNLOAD_SEARCH, downloadedSearchQuery)
+        outState.putStringArrayList(STATE_DOWNLOAD_SELECTION, ArrayList(selectedDownloadedTrackIds))
         super.onSaveInstanceState(outState)
     }
 
@@ -1654,6 +1661,9 @@ class MainActivity : ComponentActivity() {
                         addView(AndroidUi.label(this@MainActivity, playlist.name, 15f, bold = true))
                         addView(AndroidUi.label(this@MainActivity, "$synced / ${playlist.trackIds.distinct().size} verified tracks", 12f, AndroidUi.SECONDARY_TEXT).apply { setPadding(0, 3.dp, 0, 8.dp) })
                         addView(AndroidUi.action(this@MainActivity, "Sync now") { lifecycleScope.launch { syncSelectedPlaylists() } })
+                        addView(AndroidUi.action(this@MainActivity, "Stop keeping offline") { confirmStopKeepingPlaylistOffline(playlist) }.apply {
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 6.dp }
+                        })
                     }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8.dp } })
                 }
             }
@@ -1661,19 +1671,216 @@ class MainActivity : ComponentActivity() {
         addSectionTitle(body, "Downloaded tracks", if (offlineAvailabilityReady) "Only verified files are shown" else "Verifying files")
         if (!offlineAvailabilityReady) return
         val downloaded = tracks.filter { it.id in verifiedOfflineTrackIds }
-        if (downloaded.isEmpty()) body.addView(emptyState("No music downloaded yet", "Download a track or keep a playlist offline to listen without a connection."))
-        else downloaded.forEach { track ->
-            val row = trackRow(track, showDownload = false) { playTracks(downloaded, track.id, "Downloaded music") }
-            if (!offlineMode && offlineStore.isManuallyDownloaded(accountId, track.id)) {
-                row.addView(AndroidUi.action(this, "Remove") {
-                    offlineStore.removeManualDownload(accountId, track.id)
-                        offlineAvailabilityReady = false
-                        refreshOfflineAvailability(force = true)
-                        if (appShellVisible) renderDestination("downloads")
-                })
-            }
-            body.addView(row)
+        selectedDownloadedTrackIds.retainAll(downloaded.mapTo(mutableSetOf()) { it.id })
+        if (downloaded.isEmpty()) {
+            selectedDownloadedTrackIds.clear()
+            body.addView(emptyState("No music downloaded yet", "Download a track or keep a playlist offline to listen without a connection."))
+            return
         }
+
+        val search = EditText(this).apply {
+            hint = "Search downloaded tracks"
+            setSingleLine()
+            setTextColor(AndroidUi.PRIMARY_TEXT)
+            setHintTextColor(AndroidUi.SECONDARY_TEXT)
+            setText(downloadedSearchQuery)
+            contentDescription = "Search downloaded music"
+        }
+        body.addView(search)
+        val matchingTracks = { DownloadedTrackSelectionPolicy.matching(downloaded, downloadedSearchQuery) }
+        val selectionCount = AndroidUi.label(this, "", 13f, AndroidUi.ACCENT, bold = true).apply { setPadding(2.dp, 7.dp, 2.dp, 4.dp) }
+        body.addView(selectionCount)
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val removeSelected = AndroidUi.action(this, "Remove selected downloads") { confirmRemoveSelectedDownloads() }
+        val selectionActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val selectMatching = AndroidUi.action(this, "Select all matching") {
+            selectedDownloadedTrackIds.addAll(DownloadedTrackSelectionPolicy.selectMatching(selectedDownloadedTrackIds, matchingTracks()))
+            updateDownloadedSelectionPresentation(selectionCount, removeSelected, downloaded, matchingTracks, rows)
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+        val deselect = AndroidUi.action(this, "Deselect") {
+            selectedDownloadedTrackIds.clear()
+            updateDownloadedSelectionPresentation(selectionCount, removeSelected, downloaded, matchingTracks, rows)
+        }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 6.dp } }
+        selectionActions.addView(selectMatching)
+        selectionActions.addView(deselect)
+        body.addView(selectionActions)
+        body.addView(removeSelected.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 6.dp; bottomMargin = 6.dp } })
+        body.addView(rows)
+
+        fun refreshRowsAndSelection() = updateDownloadedSelectionPresentation(selectionCount, removeSelected, downloaded, matchingTracks, rows)
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                downloadedSearchQuery = s?.toString().orEmpty()
+                refreshRowsAndSelection()
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+        refreshRowsAndSelection()
+    }
+
+    private fun updateDownloadedSelectionPresentation(
+        summary: TextView,
+        removeButton: TextView,
+        downloaded: List<Track>,
+        matchingTracks: () -> List<Track>,
+        rows: LinearLayout,
+    ) {
+        val visible = matchingTracks()
+        val hiddenSelected = selectedDownloadedTrackIds.count { id -> downloaded.none { it.id == id } || visible.none { it.id == id } }
+        summary.text = "${CountLabels.of(selectedDownloadedTrackIds.size, "selected track")} · ${CountLabels.of(visible.size, "shown")}" +
+            if (hiddenSelected > 0) " · ${CountLabels.of(hiddenSelected, "selected track")} hidden by search" else ""
+        summary.contentDescription = summary.text
+        removeButton.text = if (bulkDownloadRemovalRunning) "Removing downloads…" else "Remove selected downloads · ${selectedDownloadedTrackIds.size}"
+        removeButton.isEnabled = selectedDownloadedTrackIds.isNotEmpty() && !bulkDownloadRemovalRunning
+        removeButton.alpha = if (removeButton.isEnabled) 1f else 0.55f
+        rows.removeAllViews()
+        visible.forEach { track ->
+            rows.addView(downloadedTrackRow(track, track.id in selectedDownloadedTrackIds, downloaded) { checked ->
+                val updated = if (checked) selectedDownloadedTrackIds + track.id else selectedDownloadedTrackIds - track.id
+                selectedDownloadedTrackIds.clear()
+                selectedDownloadedTrackIds.addAll(updated)
+                refreshDownloadedRowsAfterSelection(summary, removeButton, downloaded, matchingTracks, rows)
+            })
+        }
+    }
+
+    private fun refreshDownloadedRowsAfterSelection(
+        summary: TextView,
+        removeButton: TextView,
+        downloaded: List<Track>,
+        matchingTracks: () -> List<Track>,
+        rows: LinearLayout,
+    ) = updateDownloadedSelectionPresentation(summary, removeButton, downloaded, matchingTracks, rows)
+
+    private fun downloadedTrackRow(track: Track, selected: Boolean, downloaded: List<Track>, onSelected: (Boolean) -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(7.dp, 5.dp, 4.dp, 5.dp)
+            background = AndroidUi.rounded(if (selected) AndroidUi.ACTIVE else AndroidUi.CONTENT, 9.dp.toFloat())
+            contentDescription = "Downloaded track ${track.title} by ${track.artist}"
+        }
+        row.addView(CheckBox(this).apply {
+            isChecked = selected
+            buttonTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+            contentDescription = if (selected) "Deselect downloaded ${track.title}" else "Select downloaded ${track.title}"
+            setOnCheckedChangeListener { _, checked -> onSelected(checked) }
+        })
+        val titleBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Play ${track.title} by ${track.artist}"
+            setOnClickListener { playTracks(downloaded, track.id, "Downloaded music") }
+            setOnLongClickListener { onSelected(!selected); true }
+        }
+        titleBlock.addView(AndroidUi.label(this, track.title.ifBlank { "Untitled track" }, 14f, bold = true))
+        titleBlock.addView(AndroidUi.label(this, listOf(track.artist.ifBlank { "Unknown artist" }, AndroidUi.duration(track.durationSeconds)).joinToString(" · "), 12f, AndroidUi.SECONDARY_TEXT))
+        row.addView(titleBlock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(AndroidUi.action(this, "More") { showDownloadedTrackActions(track, downloaded) }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 4.dp }
+            minHeight = 38.dp
+            setPadding(8.dp, 4.dp, 8.dp, 4.dp)
+        })
+        row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 5.dp }
+        return row
+    }
+
+    private fun showDownloadedTrackActions(track: Track, downloaded: List<Track>) {
+        val actions = mutableListOf("Play now")
+        if (offlineStore.isManuallyDownloaded(accountId, track.id)) actions += "Remove direct download"
+        if (playlists.any { playlist -> offlineStore.isPlaylistSyncEnabled(accountId, playlist.id) && track.id in playlist.trackIds }) actions += "View kept offline collection"
+        AlertDialog.Builder(this).setTitle(track.title.ifBlank { "Untitled track" }).setItems(actions.toTypedArray()) { _, index ->
+            when (actions[index]) {
+                "Play now" -> playTracks(downloaded, track.id, "Downloaded music")
+                "Remove direct download" -> {
+                    selectedDownloadedTrackIds.clear()
+                    selectedDownloadedTrackIds.add(track.id)
+                    confirmRemoveSelectedDownloads()
+                }
+                "View kept offline collection" -> status.text = "This track is retained by an offline collection. Stop keeping that playlist offline below."
+            }
+        }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun confirmRemoveSelectedDownloads() {
+        if (bulkDownloadRemovalRunning || accountId.isBlank() || selectedDownloadedTrackIds.isEmpty()) return
+        val owner = accountId
+        val selected = selectedDownloadedTrackIds.toSet()
+        bulkDownloadRemovalRunning = true
+        if (activeDestination == "downloads") renderDestination("downloads")
+        lifecycleScope.launch {
+            try {
+                val preview = withContext(Dispatchers.IO) { offlineStore.previewManualDownloadRemoval(owner, selected) }
+                if (owner != accountId) return@launch
+                if (preview.directDownloadTrackCount == 0) {
+                    status.text = if (preview.offlineCollectionTrackCount > 0) {
+                        "These tracks are kept by offline collections. Stop keeping those playlists offline below to remove their local copies."
+                    } else "The selected tracks no longer have direct downloads to remove."
+                    return@launch
+                }
+                val retainedMessage = buildList {
+                    if (preview.retainedUniqueAudioFiles > 0) add("${CountLabels.of(preview.retainedUniqueAudioFiles, "unique audio file")} · ${AndroidUi.bytes(preview.retainedUniqueBytes)} remain because other local references still use them")
+                    if (preview.offlineCollectionTrackCount > 0) add("${CountLabels.of(preview.offlineCollectionTrackCount, "selected track")} are also kept by offline collections; those synced copies will stay")
+                }.joinToString("\n")
+                val detail = buildList {
+                    add("${CountLabels.of(preview.directDownloadTrackCount, "direct download")} selected")
+                    add("Estimated space freed: ${AndroidUi.bytes(preview.reclaimableUniqueBytes)}")
+                    if (retainedMessage.isNotBlank()) add(retainedMessage)
+                    add("Only this device is affected. Server music and other offline references stay safe.")
+                }.joinToString("\n\n")
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Remove selected downloads?")
+                    .setMessage(detail)
+                    .setPositiveButton("Remove from device") { _, _ ->
+                        lifecycleScope.launch {
+                            val removed = withContext(Dispatchers.IO) { offlineStore.removeManualDownloads(owner, selected) }
+                            if (owner != accountId) return@launch
+                            selectedDownloadedTrackIds.removeAll(selected)
+                            bulkDownloadRemovalRunning = false
+                            offlineAvailabilityReady = false
+                            status.text = "Removed ${CountLabels.tracks(removed)} from this device. Server music was not changed."
+                            refreshOfflineAvailability(force = true)
+                            if (appShellVisible && activeDestination == "downloads") renderDestination("downloads")
+                        }
+                    }
+                    .setNegativeButton("Cancel") { _, _ ->
+                        bulkDownloadRemovalRunning = false
+                        if (appShellVisible && activeDestination == "downloads") renderDestination("downloads")
+                    }
+                    .setOnCancelListener {
+                        bulkDownloadRemovalRunning = false
+                        if (appShellVisible && activeDestination == "downloads") renderDestination("downloads")
+                    }
+                    .show()
+            } catch (error: Exception) {
+                bulkDownloadRemovalRunning = false
+                status.text = error.message ?: "Could not inspect local download references."
+                if (appShellVisible && activeDestination == "downloads") renderDestination("downloads")
+            }
+        }
+    }
+
+    private fun confirmStopKeepingPlaylistOffline(playlist: MusicPlaylist) {
+        if (!offlineStore.isPlaylistSyncEnabled(accountId, playlist.id)) return
+        val owner = accountId
+        AlertDialog.Builder(this)
+            .setTitle("Stop keeping ${playlist.name} offline?")
+            .setMessage("The playlist and server music stay unchanged. Its local sync references are removed; tracks used by another offline collection or direct download remain on this device. You can keep it offline again later.")
+            .setPositiveButton("Stop keeping offline") { _, _ ->
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) { offlineStore.setPlaylistSync(owner, playlist, false) }
+                    if (owner != accountId) return@launch
+                    PlaylistSyncScheduler.refresh(applicationContext)
+                    offlineAvailabilityReady = false
+                    status.text = "Stopped keeping ${playlist.name} offline on this device."
+                    refreshOfflineAvailability(force = true)
+                    if (appShellVisible && activeDestination == "downloads") renderDestination("downloads")
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun renderAccountStorageSummary(body: LinearLayout) {
@@ -2883,6 +3090,9 @@ class MainActivity : ComponentActivity() {
             controller = null
             tracks = emptyList()
             selectedTrackIds.clear()
+            selectedDownloadedTrackIds.clear()
+            downloadedSearchQuery = ""
+            bulkDownloadRemovalRunning = false
             accountId = ""
             playlists = emptyList()
             offlineMode = false
@@ -3439,6 +3649,8 @@ class MainActivity : ComponentActivity() {
         const val STATE_PLAYLIST_EDITOR_PANE = "personal_music.playlist_editor_pane"
         const val STATE_PLAYLIST_EDITOR_QUERY = "personal_music.playlist_editor_query"
         const val STATE_PLAYLIST_EDITOR_SELECTION = "personal_music.playlist_editor_selection"
+        const val STATE_DOWNLOAD_SEARCH = "personal_music.download_search"
+        const val STATE_DOWNLOAD_SELECTION = "personal_music.download_selection"
         val RESTORABLE_DESTINATIONS = setOf("home", "library", "playlists", "downloads", "account", "statistics", "search", "queue", "now_playing", "playlist_editor")
     }
 

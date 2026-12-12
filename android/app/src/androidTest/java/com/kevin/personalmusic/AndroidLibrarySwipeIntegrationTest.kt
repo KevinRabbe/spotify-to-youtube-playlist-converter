@@ -159,6 +159,38 @@ class AndroidLibrarySwipeIntegrationTest {
                 offlineStore.localFile(api.savedAccountId(), fixture.id, fixture.contentSha256, fixture.byteSize),
             )
 
+            onElement { contentDescription == "Downloads" }.click()
+            val downloadSearch = checkNotNull(device.wait(Until.findObject(By.desc("Search downloaded music")), 5_000L)) {
+                "Downloads did not show a search field for saved tracks."
+            }
+            downloadSearch.setText("AVD FastAPI fixture")
+            checkNotNull(device.wait(Until.findObject(By.text("Select all matching")), 5_000L)) {
+                "Downloads did not show selection actions."
+            }.click()
+            checkNotNull(device.wait(Until.findObject(By.text("Remove selected downloads · 1")), 5_000L)) {
+                "Select all matching did not select the synthetic saved track."
+            }.click()
+            checkNotNull(device.wait(Until.findObject(By.textContains("Remove selected downloads?")), 5_000L)) {
+                "Removing saved tracks did not show a local-storage confirmation."
+            }
+            checkNotNull(device.findObject(By.textContains("Estimated space freed:"))) {
+                "Removal confirmation did not estimate reclaimable unique audio space."
+            }
+            checkNotNull(device.findObject(By.textContains("Only this device is affected"))) {
+                "Removal confirmation did not explain its local-only scope."
+            }
+            val removeLocal = device.findObjects(By.clazz(Button::class.java))
+                .firstOrNull { it.text?.equals("Remove from device", ignoreCase = true) == true }
+            checkNotNull(removeLocal) { "Could not find Remove from device on the local removal confirmation." }.click()
+            checkNotNull(device.wait(Until.findObject(By.textContains("Removed 1 track from this device")), 10_000L)) {
+                "The selected direct download was not removed from this device."
+            }
+            assertNull(
+                "Removing a direct download should release its local audio when no other refs use it",
+                offlineStore.localFile(api.savedAccountId(), fixture.id, fixture.contentSha256, fixture.byteSize),
+            )
+            assertEquals("Removing a download must not delete its server library track", 1, api.loadLibrary().tracks.size)
+
             onElement { contentDescription == "Library" }.click()
             checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 5_000L))
             onElement { textAsString() == "More" }.click()

@@ -16,6 +16,15 @@ import java.time.Instant
 
 data class PlaylistSyncReport(val downloaded: Int, val failures: List<String>, val deferredByWifiOnly: Boolean = false)
 
+data class ManualDownloadRemovalPreview(
+    val selectedTrackCount: Int,
+    val directDownloadTrackCount: Int,
+    val offlineCollectionTrackCount: Int,
+    val reclaimableUniqueBytes: Long,
+    val retainedUniqueAudioFiles: Int,
+    val retainedUniqueBytes: Long,
+)
+
 /** Hash-addressed app-private audio, cached catalog metadata, playlist sync selections and pending events. */
 class OfflineStore(context: Context, databaseName: String = "offline_library.db") : SQLiteOpenHelper(context.applicationContext, databaseName, null, 4) {
     private val appContext = context.applicationContext
@@ -138,6 +147,72 @@ class OfflineStore(context: Context, databaseName: String = "offline_library.db"
     ) = download(api, accountId, track, sourceType, sourceId, onProgress)
 
     fun removeManualDownload(accountId: String, trackId: String) = removeReference(accountId, trackId, "manual", trackId)
+
+    fun previewManualDownloadRemoval(accountId: String, trackIds: Collection<String>): ManualDownloadRemovalPreview {
+        val selectedIds = trackIds.filter(String::isNotBlank).toSet()
+        if (accountId.isBlank() || selectedIds.isEmpty()) return ManualDownloadRemovalPreview(0, 0, 0, 0L, 0, 0L)
+        val references = mutableListOf<RemovalReference>()
+        selectedIds.toList().chunked(400).forEach { chunk ->
+            val placeholders = chunk.joinToString(",") { "?" }
+            val args = arrayOf(accountId) + chunk
+            readableDatabase.query(
+                "offline_track_refs",
+                arrayOf("track_id", "sha256", "byte_size", "source_type", "source_id"),
+                "account_id=? AND track_id IN ($placeholders)",
+                args,
+                null,
+                null,
+                null,
+            ).use { cursor ->
+                while (cursor.moveToNext()) references += RemovalReference(
+                    trackId = cursor.getString(0),
+                    sha256 = cursor.getString(1),
+                    byteSize = cursor.getLong(2),
+                    sourceType = cursor.getString(3),
+                    sourceId = cursor.getString(4),
+                )
+            }
+        }
+        val manual = references.filter { it.sourceType == "manual" && it.sourceId == it.trackId }
+        val manualIds = manual.mapTo(mutableSetOf()) { it.trackId }
+        val collectionIds = references.filter { it.sourceType == "playlist" }.mapTo(mutableSetOf()) { it.trackId }
+        val byHash = manual.groupBy { it.sha256.lowercase() }
+        var reclaimableBytes = 0L
+        var retainedBytes = 0L
+        var retainedFiles = 0
+        byHash.forEach { (hash, rows) ->
+            val totalReferences = readableDatabase.rawQuery(
+                "SELECT COUNT(*) FROM offline_track_refs WHERE sha256=?",
+                arrayOf(hash),
+            ).use { cursor -> if (cursor.moveToFirst()) cursor.getInt(0) else 0 }
+            val uniqueBytes = rows.maxOfOrNull { it.byteSize }?.coerceAtLeast(0L) ?: 0L
+            if (totalReferences <= rows.size) reclaimableBytes += uniqueBytes
+            else {
+                retainedFiles++
+                retainedBytes += uniqueBytes
+            }
+        }
+        return ManualDownloadRemovalPreview(
+            selectedTrackCount = selectedIds.size,
+            directDownloadTrackCount = manualIds.size,
+            offlineCollectionTrackCount = collectionIds.size,
+            reclaimableUniqueBytes = reclaimableBytes,
+            retainedUniqueAudioFiles = retainedFiles,
+            retainedUniqueBytes = retainedBytes,
+        )
+    }
+
+    fun removeManualDownloads(accountId: String, trackIds: Collection<String>): Int {
+        if (accountId.isBlank()) return 0
+        var removed = 0
+        trackIds.asSequence().filter(String::isNotBlank).distinct().forEach { trackId ->
+            if (isManuallyDownloaded(accountId, trackId)) {
+                removeManualDownload(accountId, trackId)
+                removed++
+            }
+        }
+        return removed
+    }
 
     fun isManuallyDownloaded(accountId: String, trackId: String): Boolean = readableDatabase.query(
         "offline_track_refs", arrayOf("track_id"), "account_id=? AND track_id=? AND source_type='manual' AND source_id=?",
@@ -438,6 +513,14 @@ class OfflineStore(context: Context, databaseName: String = "offline_library.db"
 
     private fun blobFile(hash: String) = File(blobDirectory, hash)
     private fun validHash(value: String) = value.matches(Regex("[a-fA-F0-9]{64}"))
+
+    private data class RemovalReference(
+        val trackId: String,
+        val sha256: String,
+        val byteSize: Long,
+        val sourceType: String,
+        val sourceId: String,
+    )
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 

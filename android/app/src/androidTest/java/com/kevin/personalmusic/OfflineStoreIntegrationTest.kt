@@ -10,9 +10,52 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.security.MessageDigest
 
 @RunWith(AndroidJUnit4::class)
 class OfflineStoreIntegrationTest {
+    @Test
+    fun removingSelectedManualDownloadsPreservesPlaylistAndOtherAccountReferences() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val databaseName = "offline_bulk_remove_${java.util.UUID.randomUUID()}.db"
+        val directory = File(context.filesDir, "offline-audio").apply { mkdirs() }
+        val sharedBytes = "shared offline fixture".toByteArray()
+        val unsharedBytes = "manual only fixture".toByteArray()
+        val sharedHash = sha256(sharedBytes)
+        val unsharedHash = sha256(unsharedBytes)
+        val sharedFile = File(directory, sharedHash).apply { writeBytes(sharedBytes) }
+        val unsharedFile = File(directory, unsharedHash).apply { writeBytes(unsharedBytes) }
+        val account = "bulk-removal-account"
+        val store = OfflineStore(context, databaseName)
+        try {
+            addOfflineRef(store, account, "shared-track", sharedHash, sharedBytes.size.toLong(), "manual", "shared-track")
+            addOfflineRef(store, account, "shared-track", sharedHash, sharedBytes.size.toLong(), "playlist", "kept-playlist")
+            addOfflineRef(store, "another-account", "shared-track", sharedHash, sharedBytes.size.toLong(), "manual", "shared-track")
+            addOfflineRef(store, account, "manual-only-track", unsharedHash, unsharedBytes.size.toLong(), "manual", "manual-only-track")
+
+            val preview = store.previewManualDownloadRemoval(account, setOf("shared-track", "manual-only-track"))
+            assertEquals(2, preview.selectedTrackCount)
+            assertEquals(2, preview.directDownloadTrackCount)
+            assertEquals(1, preview.offlineCollectionTrackCount)
+            assertEquals("Only the unshared unique blob can be reclaimed", unsharedBytes.size.toLong(), preview.reclaimableUniqueBytes)
+            assertEquals(1, preview.retainedUniqueAudioFiles)
+            assertEquals(sharedBytes.size.toLong(), preview.retainedUniqueBytes)
+
+            assertEquals(2, store.removeManualDownloads(account, setOf("shared-track", "manual-only-track")))
+            assertFalse(store.isManuallyDownloaded(account, "shared-track"))
+            assertFalse(store.isManuallyDownloaded(account, "manual-only-track"))
+            assertNotNull("A playlist ref on this device must keep the shared file available", store.localFile(account, "shared-track", sharedHash, sharedBytes.size.toLong()))
+            assertTrue("The shared hash must remain while other references exist", sharedFile.exists())
+            assertFalse("A blob with no remaining refs should be reclaimed", unsharedFile.exists())
+            assertTrue("A different account's reference must remain intact", store.localFile("another-account", "shared-track", sharedHash, sharedBytes.size.toLong()) != null)
+        } finally {
+            store.close()
+            context.deleteDatabase(databaseName)
+            sharedFile.delete()
+            unsharedFile.delete()
+        }
+    }
+
     @Test
     fun cachedLibraryPlaylistSelectionAndPendingEventsSurviveDatabaseReopen() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -122,4 +165,14 @@ class OfflineStoreIntegrationTest {
         assertTrue("Referenced finalized blob must be preserved", referenced.exists())
         afterRestart.close()
     }
+
+    private fun addOfflineRef(store: OfflineStore, account: String, trackId: String, hash: String, size: Long, type: String, source: String) {
+        val values = ContentValues().apply {
+            put("account_id", account); put("track_id", trackId); put("sha256", hash); put("byte_size", size)
+            put("source_type", type); put("source_id", source)
+        }
+        assertTrue(store.writableDatabase.insert("offline_track_refs", null, values) != -1L)
+    }
+
+    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }
