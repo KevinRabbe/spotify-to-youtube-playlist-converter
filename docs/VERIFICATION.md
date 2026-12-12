@@ -970,3 +970,13 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Android emulator instrumentation | Pass with expected harness skips | `Pixel_9_Pro_XL` Android 17: 40 total cases, 35 passed, 5 skipped by explicit assumptions for dedicated HTTPS/server or separate-process harnesses, 0 failures. The separate isolated Download all HTTPS/UI journey passed 1/1. The 10k-track Android UI/performance case passed 1/1. |
 | Android large-library timing | Pass | Tagged `V2_G04` log on `emulator-5554`: 1k initial render 77 ms, query+select 60 ms; 10k initial 344 ms, query+scroll 119 ms, full select 3,770 ms. Website still has only 10k DOM-harness coverage; actual Chrome/API performance remains open. |
 | Physical device | Pending | All ADB installs and instrumentation were pinned to `emulator-5554`; the physical Pixel was not accessed or updated. |
+
+## 2026-12-12 — V2 compact Library and left-swipe removal (`03f71b5`)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Browser unit and source checks | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_ui_shell.js` — 50/50; `git diff --check`. |
+| Real Chrome/API workflow and desktop compact density | Pass | `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks, 0 JavaScript exceptions, no measured overflow. At 1366×768, comfortable mode shows 8 complete rows and Compact mode shows 12 complete rows (34.75px each) above the active player. The test switches the saved appearance preference through Settings and asserts the rendered layout. The capture `desktop-library-compact.png` was inspected. |
+| Android QA build and instrumentation source | Pass | From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:testQaUnitTest :app:compileQaAndroidTestKotlin :app:assembleDebug --offline --console=plain` — successful; Android instrumentation Kotlin compiled. |
+| Android isolated HTTPS/UI Automator journey | Pass | From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\scripts\verify_fastapi_android_integration.ps1 -SkipCoreIntegration` — `AndroidLibrarySwipeIntegrationTest.downloadsScreenDownloadsAllAndLibraryRemovalKeepsServerAudio` passed 1/1 on `emulator-5554`. This test now performs the actual left swipe, verifies the removal confirmation, confirms server-side library removal, and asserts the server music file is retained. It also reruns the Download all and download-removal flow. |
+| Device safety | Pass | Integration runner targeted only `emulator-5554`; the physical Pixel was not contacted or modified. |
