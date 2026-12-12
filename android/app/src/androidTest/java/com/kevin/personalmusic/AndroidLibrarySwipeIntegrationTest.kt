@@ -79,6 +79,23 @@ class AndroidLibrarySwipeIntegrationTest {
         val title = checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 10_000L)) {
             "The Library did not render the synthetic track."
         }
+        val libraryDownloadAll = checkNotNull(device.wait(Until.findObject(By.text("Download all songs · 1")), 5_000L)) {
+            "The Library did not show the prominent Download all songs action near its summary."
+        }
+        libraryDownloadAll.click()
+        checkNotNull(device.wait(Until.findObject(By.textContains("Download all library tracks?")), 5_000L)) {
+            "The Library Download all action did not open the storage preflight."
+        }
+        checkNotNull(device.wait(Until.findObject(By.textContains("Selected: 1 track")), 5_000L)) {
+            "The Library Download all preflight did not report its track count."
+        }
+        checkNotNull(device.findObjects(By.clazz(Button::class.java))
+            .firstOrNull { it.text?.equals("Cancel", ignoreCase = true) == true }) {
+            "Could not find Cancel on the Library Download all preflight."
+        }.click()
+        checkNotNull(device.wait(Until.gone(By.textContains("Download all library tracks?")), 5_000L)) {
+            "The Library Download all preflight did not close after cancellation."
+        }
         onElement { textAsString() == "More" }.click()
         checkNotNull(device.wait(Until.findObject(By.text("Add to favorites")), 5_000L)) {
             "The context actions did not expose adding a favorite."

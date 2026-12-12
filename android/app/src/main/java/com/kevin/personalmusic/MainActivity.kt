@@ -999,6 +999,22 @@ class MainActivity : ComponentActivity() {
     private fun renderLibrary(body: LinearLayout) {
         librarySummary = AndroidUi.label(this, "", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 0, 0, 8.dp) }
         body.addView(librarySummary)
+        if (!offlineMode && libraryMode == "tracks" && selectedLibraryGroup == null && tracks.isNotEmpty()) {
+            body.addView(AndroidUi.action(
+                this,
+                if (bulkDownloadRunning) "Stop after current track" else "Download all songs · ${tracks.size}",
+                primary = true,
+            ) {
+                if (bulkDownloadRunning) {
+                    bulkDownloadStopRequested = true
+                    status.text = "Will stop after the current track finishes downloading."
+                } else confirmDownloadAllTracks()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = 8.dp
+                }
+            })
+        }
         if (!offlineMode && (libraryMode == "tracks" || selectedLibraryGroup != null)) {
             body.addView(AndroidUi.label(this, "Swipe right to toggle favorite · swipe left to remove from library", 12f, AndroidUi.SECONDARY_TEXT).apply {
                 setPadding(2.dp, 0, 0, 8.dp)
@@ -1026,18 +1042,6 @@ class MainActivity : ComponentActivity() {
         body.addView(filters, matchWrap())
         libraryActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         body.addView(libraryActions)
-        if (!offlineMode && libraryMode == "tracks" && selectedLibraryGroup == null && tracks.isNotEmpty()) {
-            body.addView(AndroidUi.action(this, if (bulkDownloadRunning) "Stop after current track" else "Download all tracks · ${tracks.size}") {
-                if (bulkDownloadRunning) {
-                    bulkDownloadStopRequested = true
-                    status.text = "Will stop after the current track finishes downloading."
-                } else confirmDownloadAllTracks()
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = 6.dp; bottomMargin = 8.dp
-                }
-            })
-        }
         body.addView(songs, matchWrap())
         showLibraryActions()
         showFilters()
