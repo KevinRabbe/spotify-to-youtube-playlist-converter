@@ -365,14 +365,23 @@ class MainActivityUiTest {
 
         onElement { contentDescription == "Library" }.click()
         onElement { textAsString().orEmpty().startsWith("120 tracks ·") }
+        assertTrue("Could not capture QA offline Library with collapsed filters", device.takeScreenshot(File(context.cacheDir, "qa-offline-library-compact.png")))
+        onElement { contentDescription == "Open library filters" }.click()
+        checkNotNull(device.findObject(By.text("Advanced rules"))) { "Advanced rules should remain available inside the on-demand filters panel." }
+        assertTrue("Could not capture QA offline Library filters panel", device.takeScreenshot(File(context.cacheDir, "qa-offline-library-filters.png")))
+        checkNotNull(device.findObjects(By.clazz(android.widget.Button::class.java)).firstOrNull {
+            it.text?.toString()?.equals("Close", ignoreCase = true) == true
+        }) { "The on-demand filters panel did not expose a close action." }.click()
         onElement { textAsString() == "Tags" }.click()
         onElement { contentDescription == "Browse tag-0" }
         onElement { contentDescription == "Browse tag-0" }.click()
         onElement { contentDescription == "Play Synthetic Track 000 by Artist 00" }
+        assertTrue("Could not capture QA offline tag detail", device.takeScreenshot(File(context.cacheDir, "qa-offline-tag-detail.png")))
         onElement { textAsString() == "Back to Tags" }.click()
         onElement { textAsString() == "Artists" }.click()
         onElement { contentDescription == "Browse Artist 00" }.click()
         onElement { contentDescription == "Play Synthetic Track 000 by Artist 00" }
+        assertTrue("Could not capture QA offline artist detail", device.takeScreenshot(File(context.cacheDir, "qa-offline-artist-detail.png")))
 
         onElement { textAsString() == "Back to Artists" }.click()
         onElement { textAsString() == "Albums" }.click()
@@ -382,10 +391,14 @@ class MainActivityUiTest {
                 device.findObjects(By.clazz(android.widget.TextView::class.java)).mapNotNull { it.text?.toString()?.takeIf(String::isNotBlank) }.joinToString(" | ")
         }.click()
         onElement { contentDescription == "Play Synthetic Track 000 by Artist 00" }
+        assertTrue("Could not capture QA offline album detail", device.takeScreenshot(File(context.cacheDir, "qa-offline-album-detail.png")))
         onElement { textAsString() == "Back to Albums" }.click()
         onElement { textAsString() == "Tracks" }.click()
+        onElement { contentDescription == "Open library filters" }.click()
         onElement { textAsString() == "Favorites" }.click()
         onElement { contentDescription == "Play Synthetic Track 000 by Artist 00" }
+        assertTrue("Could not capture QA offline Favorites", device.takeScreenshot(File(context.cacheDir, "qa-offline-favorites.png")))
+        onElement { contentDescription == "Open library filters, 1 active" }.click()
         onElement { textAsString() == "All" }.click()
 
         // Confirm the long library remains reachable at its end instead of only

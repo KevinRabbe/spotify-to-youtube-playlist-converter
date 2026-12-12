@@ -124,6 +124,48 @@ class AndroidLibrarySwipeIntegrationTest {
         checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 5_000L)) {
             "Returning from Global Search did not restore the synthetic Library track."
         }
+        onElement { textAsString() == "Artists" }.click()
+        checkNotNull(device.wait(Until.findObject(By.descStartsWith("Browse ")), 5_000L)) {
+            "The online Library did not render an artist collection."
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Download 1 track from this view")), 5_000L)) {
+            val state = arrayOf("unavailable")
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().single()
+                val field = { name: String -> MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(activity) }
+                val group = field("selectedLibraryGroup")
+                val count = MainActivity::class.java.getDeclaredMethod("visibleLibraryTracks").apply { isAccessible = true }
+                    .invoke(activity) as List<*>
+                state[0] = "offlineMode=${field("offlineMode")}, libraryMode=${field("libraryMode")}, selectedGroup=$group, computedVisibleTracks=${count.size}"
+            }
+            "The artist detail did not provide a scoped bulk-download action (${state[0]}). Visible text: " +
+                device.findObjects(By.clazz(TextView::class.java)).mapNotNull { it.text?.toString()?.takeIf(String::isNotBlank) }.joinToString(" | ")
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.textContains("Download 1 track from current view?")), 5_000L)) {
+            "The artist collection download did not identify its scoped preflight."
+        }
+        checkNotNull(device.findObjects(By.clazz(Button::class.java)).firstOrNull {
+            it.text?.equals("Cancel", ignoreCase = true) == true
+        }) { "The artist collection download preflight did not expose Cancel." }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Add to playlists")), 5_000L)) {
+            "The artist detail did not provide a collection-level playlist action."
+        }
+        assertTrue("Could not capture QA artist collection detail", device.takeScreenshot(File(context.cacheDir, "qa-artist-collection-detail.png")))
+        device.findObject(By.text("Add to playlists")).click()
+        checkNotNull(device.wait(Until.findObject(By.text("Add 1 track to playlists")), 5_000L)) {
+            "The collection action did not scope playlist assignment to the group's tracks."
+        }
+        checkNotNull(device.findObject(By.text("Cancel"))) {
+            "The collection playlist picker did not expose a cancel action."
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Back to Artists")), 5_000L)) {
+            "Cancelling collection playlist assignment did not restore the artist detail."
+        }.click()
+        onElement { textAsString() == "Tracks" }.click()
+        checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 5_000L)) {
+            "Returning to Tracks did not restore the synthetic Library row."
+        }
         val libraryDownloadAll = checkNotNull(device.wait(Until.findObject(By.text("Download all songs · 1")), 5_000L)) {
             "The Library did not show the prominent Download all songs action near its summary."
         }

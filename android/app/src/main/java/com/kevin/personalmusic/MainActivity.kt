@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var filters: LinearLayout
     private lateinit var librarySummary: TextView
     private lateinit var libraryActions: LinearLayout
+    private var libraryDownloadAction: TextView? = null
     private lateinit var appRoot: LinearLayout
     private lateinit var appPage: LinearLayout
     private lateinit var appStatus: TextView
@@ -1051,35 +1052,16 @@ class MainActivity : ComponentActivity() {
     private fun renderLibrary(body: LinearLayout) {
         librarySummary = AndroidUi.label(this, "", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 0, 0, 8.dp) }
         body.addView(librarySummary)
-        val downloadTargets = if (libraryMode == "tracks" || selectedLibraryGroup != null) visibleLibraryTracks() else emptyList()
-        if (!offlineMode && downloadTargets.isNotEmpty()) {
-            val isWholeLibrary = libraryMode == "tracks" && selectedLibraryGroup == null &&
-                searchInput.text.isNullOrBlank() && !favoritesOnly && !downloadedOnly &&
-                selectedCollectionId == null && libraryRuleTrackIds == null && downloadTargets.size == tracks.size
-            body.addView(AndroidUi.action(
-                this,
-                if (bulkDownloadRunning) "Stop after current track" else if (isWholeLibrary) "Download all songs · ${downloadTargets.size}" else "Download ${CountLabels.tracks(downloadTargets.size)} from this view",
-                primary = true,
-            ) {
-                if (bulkDownloadRunning) {
-                    bulkDownloadStopRequested = true
-                    status.text = "Will stop after the current track finishes downloading."
-                } else confirmDownloadTracks(downloadTargets, if (isWholeLibrary) "library" else "current view", isWholeLibrary)
-            }.apply {
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = 8.dp
-                }
-            })
+        libraryDownloadAction = AndroidUi.action(this, "", primary = true) {}.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = 8.dp
+            }
         }
+        body.addView(checkNotNull(libraryDownloadAction))
+        updateLibraryDownloadAction()
         if (!offlineMode && (libraryMode == "tracks" || selectedLibraryGroup != null)) {
             body.addView(AndroidUi.label(this, "Swipe right to toggle favorite · swipe left to remove from library", 12f, AndroidUi.SECONDARY_TEXT).apply {
                 setPadding(2.dp, 0, 0, 8.dp)
-            })
-        }
-        if (!offlineMode && libraryCollections.isNotEmpty()) {
-            val selectedName = libraryCollections.firstOrNull { it.id == selectedCollectionId }?.name ?: "All accessible music"
-            body.addView(AndroidUi.action(this, "Collection · $selectedName") { showCollectionScopePicker() }.apply {
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 7.dp }
             })
         }
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -3541,6 +3523,7 @@ class MainActivity : ComponentActivity() {
         if (visibleTracks.map { it.id } != nextVisibleTracks.map { it.id }) libraryPageLimit = LIBRARY_PAGE_SIZE
         visibleTracks = nextVisibleTracks
         libraryRenderedItemCount = 0
+        updateLibraryDownloadAction()
         showLibraryActions()
         if (::librarySummary.isInitialized) {
             val durationSummary = DurationSummary.fromSeconds(visibleTracks.map { it.durationSeconds })
@@ -3559,7 +3542,20 @@ class MainActivity : ComponentActivity() {
                 selectedTag = null
                 renderDestination("library")
             })
-            songs.addView(AndroidUi.label(this, selected.name, 18f, bold = true).apply { setPadding(3.dp, 10.dp, 3.dp, 8.dp) })
+            songs.addView(AndroidUi.label(this, selected.name, 18f, bold = true).apply { setPadding(3.dp, 10.dp, 3.dp, 2.dp) })
+            songs.addView(AndroidUi.label(
+                this,
+                "${CountLabels.tracks(visibleTracks.size)} · ${DurationSummary.fromSeconds(visibleTracks.map { it.durationSeconds }).label}",
+                13f,
+                AndroidUi.SECONDARY_TEXT,
+            ).apply { setPadding(3.dp, 0, 3.dp, 8.dp) })
+            if (!offlineMode) {
+                songs.addView(AndroidUi.action(this, "Add to playlists") { showPlaylistPicker(visibleTracks) }.apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = 8.dp
+                    }
+                })
+            }
             appendLibraryPage(visibleTracks, "track") { track -> songs.addView(trackRow(track, showDownload = !offlineMode) { playTracks(visibleTracks, track.id, selected.name) }) }
             return
         }
@@ -3607,7 +3603,7 @@ class MainActivity : ComponentActivity() {
         if (!::libraryActions.isInitialized) return
         libraryActions.removeAllViews()
         if (selectedTrackIds.isEmpty()) {
-            libraryActions.addView(AndroidUi.action(this, "Play all") { playTracks(visibleTracks, null, "Library") }, weightedAction())
+            libraryActions.addView(AndroidUi.action(this, "Play all") { playTracks(visibleTracks, null, selectedLibraryGroup?.name ?: "Library") }, weightedAction())
             libraryActions.addView(AndroidUi.action(this, "Shuffle") { showSmartShuffle() }.apply { layoutParams = weightedAction(5.dp) })
             libraryActions.addView(AndroidUi.action(this, "Sort") { showLibrarySortOptions() }.apply { layoutParams = weightedAction(5.dp) })
             libraryActions.addView(AndroidUi.action(this, "Select") { selectVisibleTracks() }.apply { layoutParams = weightedAction(5.dp) })
@@ -3621,6 +3617,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun weightedAction(leftMargin: Int = 0) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (leftMargin > 0) this.leftMargin = leftMargin }
+
+    private fun updateLibraryDownloadAction() {
+        val action = libraryDownloadAction ?: return
+        val targets = if (libraryMode == "tracks" || selectedLibraryGroup != null) visibleLibraryTracks() else emptyList()
+        val isWholeLibrary = libraryMode == "tracks" && selectedLibraryGroup == null &&
+            searchInput.text.isNullOrBlank() && !favoritesOnly && !downloadedOnly &&
+            selectedCollectionId == null && libraryRuleTrackIds == null && targets.size == tracks.size
+        action.visibility = if (!offlineMode && targets.isNotEmpty()) View.VISIBLE else View.GONE
+        action.text = if (bulkDownloadRunning) "Stop after current track" else if (isWholeLibrary) {
+            "Download all songs · ${targets.size}"
+        } else {
+            "Download ${CountLabels.tracks(targets.size)} from this view"
+        }
+        action.contentDescription = action.text.toString()
+        action.setOnClickListener {
+            if (bulkDownloadRunning) {
+                bulkDownloadStopRequested = true
+                status.text = "Will stop after the current track finishes downloading."
+            } else {
+                confirmDownloadTracks(targets, if (isWholeLibrary) "library" else "current view", isWholeLibrary)
+            }
+        }
+    }
 
     private fun selectVisibleTracks() {
         val updated = TrackSelectionPolicy.selectVisible(selectedTrackIds, visibleTracks.map { it.id })
@@ -3742,34 +3761,72 @@ class MainActivity : ComponentActivity() {
 
     private fun showFilters() {
         filters.removeAllViews()
+        val activeFilters = listOf(favoritesOnly || downloadedOnly, selectedCollectionId != null, libraryRuleTrackIds != null).count { it }
+        val label = when {
+            libraryRuleLoading -> "Filters · Applying rules…"
+            activeFilters > 0 -> "Filters · $activeFilters active"
+            else -> "Filters"
+        }
+        filters.addView(AndroidUi.action(this, label) { openLibraryFilters() }.apply {
+            contentDescription = if (activeFilters == 0) "Open library filters" else "Open library filters, $activeFilters active"
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 6.dp }
+        })
+    }
+
+    private fun openLibraryFilters() {
+        val dialogContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18.dp, 8.dp, 18.dp, 4.dp)
+        }
+        dialogContent.addView(AndroidUi.label(this, "Show", 13f, AndroidUi.SECONDARY_TEXT, bold = true).apply { setPadding(2.dp, 0, 2.dp, 6.dp) })
         val quickFilters = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        lateinit var dialog: AlertDialog
         listOf("All" to (!favoritesOnly && !downloadedOnly), "Favorites" to favoritesOnly, "Offline" to downloadedOnly).forEach { (name, selected) ->
             quickFilters.addView(AndroidUi.action(this, name, primary = selected) {
                 favoritesOnly = name == "Favorites"
                 downloadedOnly = name == "Offline"
-                showFilters(); showTracks()
-            }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 5.dp }; minHeight = 38.dp })
+                dialog.dismiss()
+                showFilters()
+                showTracks()
+            }.apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 5.dp }; minHeight = 44.dp })
         }
-        filters.addView(quickFilters, matchWrap())
-        val advanced = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 5.dp, 0, 0) }
-        advanced.addView(AndroidUi.action(this, when {
+        dialogContent.addView(quickFilters, matchWrap())
+        if (!offlineMode && libraryCollections.isNotEmpty()) {
+            val selectedName = libraryCollections.firstOrNull { it.id == selectedCollectionId }?.name ?: "All accessible music"
+            dialogContent.addView(AndroidUi.action(this, "Collection · $selectedName") {
+                dialog.dismiss()
+                showCollectionScopePicker()
+            }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp } })
+        }
+        dialogContent.addView(AndroidUi.action(this, when {
             libraryRuleLoading -> "Applying rules…"
             libraryRuleTrackIds != null -> "Advanced rules · ${libraryRuleTrackIds?.size ?: 0} matches"
             else -> "Advanced rules"
-        }, primary = libraryRuleTrackIds != null) { openLibraryRuleFilter() }.apply {
+        }, primary = libraryRuleTrackIds != null) {
+            dialog.dismiss()
+            openLibraryRuleFilter()
+        }.apply {
             isEnabled = !offlineMode && !libraryRuleLoading
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             contentDescription = if (libraryRuleTrackIds != null) "Edit advanced library rules" else "Add advanced library rules"
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
         })
-        if (libraryRuleTrackIds != null) advanced.addView(AndroidUi.action(this, "Clear") {
+        val hasActiveFilters = favoritesOnly || downloadedOnly || selectedCollectionId != null || libraryRuleTrackIds != null
+        if (hasActiveFilters) dialogContent.addView(AndroidUi.action(this, "Clear filters") {
+            favoritesOnly = false
+            downloadedOnly = false
+            selectedCollectionId = null
+            selectedLibraryGroup = null
+            selectedTag = null
             libraryRuleGeneration++
             libraryRuleSet = null
             libraryRuleTrackIds = null
             libraryRuleLoading = false
+            dialog.dismiss()
             showFilters()
             showTracks()
-        }.apply { isEnabled = !libraryRuleLoading; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 6.dp } })
-        filters.addView(advanced, matchWrap())
+        }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp } })
+        dialog = AlertDialog.Builder(this).setTitle("Library filters").setView(dialogContent).setNegativeButton("Close", null).create()
+        dialog.show()
     }
 
     private fun openLibraryRuleFilter() {
