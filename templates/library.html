@@ -443,6 +443,7 @@
                     <div class="np-mini-fill" id="np_progress_fill"></div>
                 </div>
                 <div class="np-mini-time" id="np_progress_text">0:00 / 0:00</div>
+                <div class="np-playlist-actions"><button class="btn btn-secondary btn-sm" id="np_add_to_playlists" type="button">Add to playlists</button></div>
             </section>
 
             <section class="panel recent-card">
@@ -1611,6 +1612,7 @@
             const currentFavorite=!!currentSong?.favorite;
             MusicShell.setIcon($("#btn_favorite_current"),currentFavorite?"heartFilled":"heart",currentSong?(currentFavorite?"Remove from favorites":"Add to favorites"):"No track to favorite");
             $("#btn_favorite_current").disabled=!currentSong;
+            $("#np_add_to_playlists").disabled=!currentSong;
             $("#btn_favorite_current").classList.toggle("active",currentFavorite);
             $("#btn_favorite_current").setAttribute("aria-pressed",String(currentFavorite));
             MusicShell.setIcon($("#btn_play"), audio.paused ? "play" : "pause", audio.paused ? "Play" : "Pause");
@@ -4322,6 +4324,11 @@
         $("#btn_open_audio_studio").addEventListener("click", () => { setPlaybackPanelView("audio"); shellLayout.setQueueOpen(true); });
         $("#settings_open_audio_studio").addEventListener("click", () => { setPlaybackPanelView("audio"); shellLayout.setQueueOpen(true); });
         $("#btn_toggle_inspector").addEventListener("click", () => setPlaybackPanelView("queue"));
+        $("#np_add_to_playlists").addEventListener("click",()=>{
+            const videoId=state.queue[state.queueIndex];
+            if(!videoId||!state.library?.songs?.[videoId])return toast("Choose a track in this library first.");
+            openAddModal(videoId);
+        });
         $("#nav_favorites").addEventListener("click", () => {
             state.homeCollection = null;clearLibraryRule();state.importedFilterIds=null;state.statsFocus=null;
             $("#search").value = ""; $("#song_filter").value = "favorites"; state.filterMode = "favorites"; state.lastClickedIndex = null;

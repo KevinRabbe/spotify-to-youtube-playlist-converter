@@ -658,6 +658,15 @@ async function main() {
         await cdp.evaluate("document.querySelector('#btn_next').click()");
         await waitFor("online Next playback transition", async () => await cdp.evaluate(`!document.querySelector('#audio').paused && document.querySelector('#np_title').textContent.trim()!==${JSON.stringify(firstPlayingTitle)} && document.querySelector('#audio').readyState>=2`));
         const playbackTransition = await cdp.evaluate("({title:document.querySelector('#np_title').textContent.trim(),paused:document.querySelector('#audio').paused,readyState:document.querySelector('#audio').readyState})");
+        await cdp.evaluate("document.querySelector('#inspector_tab_now').click();document.querySelector('#np_add_to_playlists').click()");
+        await waitFor("Now Playing playlist picker",async()=>await cdp.evaluate("!document.querySelector('#modal3').hidden && document.querySelectorAll('#modal3_targets [data-playlist-target]').length>0"));
+        const nowPlayingPicker=await cdp.evaluate("({track:document.querySelector('#modal3_track').textContent.trim(),title:document.querySelector('#np_title').textContent.trim(),paused:document.querySelector('#audio').paused,addDisabled:document.querySelector('#np_add_to_playlists').disabled})");
+        assert.equal(nowPlayingPicker.track,nowPlayingPicker.title,"Now Playing should assign the current track through the shared picker");
+        assert.equal(nowPlayingPicker.paused,false,"opening the Now Playing picker must preserve playback");
+        assert.equal(nowPlayingPicker.addDisabled,false,"Now Playing assignment should become available for the active track");
+        await captureScreenshot(cdp,"desktop-now-playing-playlist-picker");
+        await cdp.evaluate("document.querySelector('#modal3_cancel').click()");
+        assert.equal(await cdp.evaluate("document.querySelector('#np_title').textContent.trim()"),nowPlayingPicker.title,"closing Now Playing assignment should preserve the current track");
         await cdp.evaluate("document.querySelector('#btn_stop').click()");
         await cdp.evaluate("document.querySelector('#nav_import').click()");
         await waitFor("dedicated Import workspace", async () => await cdp.evaluate("!document.querySelector('#view_import').hidden && document.querySelector('#view_title').textContent.trim()==='Import music' && document.querySelector('#nav_import').classList.contains('active')"));
@@ -1338,6 +1347,7 @@ async function main() {
         await waitFor("empty-account Home onboarding",async()=>await cdp.evaluate("!document.querySelector('#view_home').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
         const emptyHome=await cdp.evaluate("(()=>({onboardingHidden:document.querySelector('#home_empty_onboarding').hidden,sections:[...document.querySelectorAll('[data-home-section]')].filter(row=>!row.hidden).length,shortcuts:document.querySelectorAll('#home_quick_access .home-quick-card').length,plays:document.querySelectorAll('#view_home [data-home-play-all]:not(:disabled)').length}))()");
         assert.equal(emptyHome.onboardingHidden,false,"empty accounts should get import and playlist onboarding");
+        assert.equal(await cdp.evaluate("document.querySelector('#np_add_to_playlists').disabled"),true,"Now Playing assignment should be disabled when no current track exists");
         assert.equal(emptyHome.sections,0,"empty accounts should not see empty normal Home sections");
         assert.equal(emptyHome.plays,0,"empty sections must not expose Play all");
         await captureScreenshot(cdp,"desktop-home-empty");

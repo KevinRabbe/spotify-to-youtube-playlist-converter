@@ -206,6 +206,7 @@ body.app-console {
 .app-console .np-t { font-size:14px;font-weight:650; }
 .app-console .np-a,.app-console .np-h,.app-console .np-mini-time { font-size:12px; }
 .app-console .np-nextrow { margin-top:8px;padding-top:8px; }
+.app-console .np-playlist-actions { display:flex;justify-content:flex-end;margin-top:8px; }
 .app-console .inspector .recent-card { display:none; } /* Recently played belongs on Home. */
 .app-console .inspector .queue-card { min-height:0;flex:1;overflow:hidden;padding:0;background:none;border:0; }
 .app-console .queue-card .queue-list { min-height:0;overflow:auto;overscroll-behavior:contain; }
