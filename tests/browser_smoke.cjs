@@ -195,8 +195,14 @@ class DevTools {
 async function captureScreenshot(cdp, name) {
     if (!screenshotDir) return;
     fs.mkdirSync(screenshotDir, { recursive: true });
-    const result = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, fromSurface: true });
-    fs.writeFileSync(path.join(screenshotDir, `${name}.png`), Buffer.from(result.data, "base64"));
+    const toastWasHidden = await cdp.evaluate("document.querySelector('#toast')?.hidden ?? true");
+    if (!toastWasHidden) await cdp.evaluate("document.querySelector('#toast').hidden=true");
+    try {
+        const result = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false, fromSurface: true });
+        fs.writeFileSync(path.join(screenshotDir, `${name}.png`), Buffer.from(result.data, "base64"));
+    } finally {
+        if (!toastWasHidden) await cdp.evaluate("document.querySelector('#toast').hidden=false");
+    }
 }
 
 async function main() {
@@ -579,11 +585,21 @@ async function main() {
         const firstArtistGroup=await cdp.evaluate("document.querySelector('#library_content [data-library-group-open]').dataset.libraryGroupOpen");
         await cdp.evaluate("document.querySelector('#library_content [data-library-group-open]').click()");
         await waitFor("artist group track detail",async()=>await cdp.evaluate("document.querySelector('#library_title').textContent.startsWith('"+firstArtistGroup.replaceAll("'","\\'")+" (')&&document.querySelectorAll('#library_content tbody tr').length>0"));
+        await captureScreenshot(cdp,"desktop-library-artist-detail");
         await cdp.evaluate("document.querySelector('[data-library-browse-mode=albums]').click()");
         await waitFor("Library album groups",async()=>await cdp.evaluate("document.querySelector('#library_title').textContent.startsWith('Albums (')&&document.querySelectorAll('#library_content [data-library-group-open]').length>0"));
         await captureScreenshot(cdp,"desktop-library-albums");
+        const firstAlbumGroup=await cdp.evaluate("document.querySelector('#library_content [data-library-group-open]').dataset.libraryGroupOpen");
+        await cdp.evaluate("document.querySelector('#library_content [data-library-group-open]').click()");
+        await waitFor("album group track detail",async()=>await cdp.evaluate("document.querySelector('#library_title').textContent.startsWith('"+firstAlbumGroup.replaceAll("'","\\'")+" (')&&document.querySelectorAll('#library_content tbody tr').length>0"));
+        await captureScreenshot(cdp,"desktop-library-album-detail");
         await cdp.evaluate("document.querySelector('[data-library-browse-mode=tracks]').click()");
         await waitFor("Library tracks mode restored",async()=>await cdp.evaluate("document.querySelector('#library_title').textContent.startsWith('Songs (')&&document.querySelectorAll('#library_content tbody tr').length>0"));
+        await cdp.evaluate("document.querySelector('#nav_favorites').click()");
+        await waitFor("Favorites collection detail",async()=>await cdp.evaluate("document.querySelector('#song_filter').value==='favorites'&&document.querySelectorAll('#library_content tbody tr').length>0"));
+        await captureScreenshot(cdp,"desktop-library-favorites");
+        await cdp.evaluate("(()=>{document.querySelector('#nav_library').click();const filter=document.querySelector('#song_filter');filter.value='all';filter.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        await waitFor("Library restored after Favorites detail",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden&&document.querySelector('#library_title').textContent.startsWith('Songs (')"));
         await cdp.evaluate("document.querySelector('#nav_account').click()");
         await waitFor("Account settings", async () => await cdp.evaluate("!document.querySelector('#view_account').hidden"));
         await cdp.evaluate("document.querySelector('#settings_tab_appearance').click()");
@@ -840,6 +856,7 @@ async function main() {
         await cdp.evaluate("[...document.querySelectorAll('#library_content [data-library-group-open]')].find(card=>card.dataset.libraryGroupOpen==='Smoke manual').click()");
         const taggedDetailExpression=`document.querySelector('#library_content tbody tr button[data-video=${JSON.stringify(taggedTrackId)}]')!==null`;
         await waitFor("personal tag track detail",async()=>await cdp.evaluate(taggedDetailExpression));
+        await captureScreenshot(cdp,"desktop-library-tag-detail");
         await cdp.evaluate("document.querySelector('[data-library-browse-mode=tracks]').click()");
         await waitFor("all tracks restored after tag browse",async()=>await cdp.evaluate(`document.querySelector('#library_title').textContent.startsWith('Songs (')&&document.querySelectorAll('#library_content tbody tr').length===${Math.min(fixtureCount+2,200)}`));
 
