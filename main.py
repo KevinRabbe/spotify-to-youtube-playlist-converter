@@ -30,12 +30,13 @@ HOME_SECTION_IDS = (
     "recently_played", "favorites", "recently_added", "manual_playlists",
     "forgotten_favorites", "frequently_played", "rarely_played", "unplayed_tracks", "smart_playlists",
 )
+HOME_DEFAULT_SECTIONS = ["recently_played", "recently_added", "manual_playlists"]
 HOME_RULE_SECTION_IDS = (
     "recently_played", "favorites", "recently_added", "frequently_played",
     "forgotten_favorites", "rarely_played", "unplayed_tracks",
 )
 HOME_SHORTCUT_SECTION_IDS = tuple(section for section in HOME_RULE_SECTION_IDS if section != "recently_played") + ("recently_played",)
-HOME_DEFAULT_SHORTCUTS = ["section:favorites", "section:recently_added"]
+HOME_DEFAULT_SHORTCUTS = ["section:favorites", "section:recently_played", "section:recently_added", "section:frequently_played"]
 HOME_SHORTCUT_LIMIT = 6
 API_CONTRACT_VERSION = "2026-12-09.v1"
 
@@ -2053,10 +2054,10 @@ def api_get_preferences(request: Request):
     preferences = lib.get("preferences") if isinstance(lib.get("preferences"), dict) else {}
     sections = preferences.get("home_sections")
     if not isinstance(sections, list):
-        sections = list(HOME_SECTION_IDS)
+        sections = list(HOME_DEFAULT_SECTIONS)
     sections = [section for section in sections if section in HOME_SECTION_IDS]
     shortcuts = _effective_home_shortcuts(preferences, lib, user_id)
-    return JSONResponse({"home_sections": sections, "home_shortcuts": shortcuts, "home_default_shortcuts": list(HOME_DEFAULT_SHORTCUTS), "home_rules": _effective_home_rules(preferences), "home_default_sections": list(HOME_SECTION_IDS), "home_default_rules": _default_home_rules()})
+    return JSONResponse({"home_sections": sections, "home_shortcuts": shortcuts, "home_default_shortcuts": list(HOME_DEFAULT_SHORTCUTS), "home_rules": _effective_home_rules(preferences), "home_default_sections": list(HOME_DEFAULT_SECTIONS), "home_default_rules": _default_home_rules()})
 
 
 @app.put("/api/preferences")
@@ -2102,7 +2103,7 @@ def api_set_preferences(request: Request, payload: dict = Body(...)):
     lib["preferences"] = preferences
     CatalogService.save_user_library(lib, user_id)
     shortcuts = _effective_home_shortcuts(preferences, lib, user_id)
-    return JSONResponse({"home_sections": sections, "home_shortcuts": shortcuts, "home_default_shortcuts": list(HOME_DEFAULT_SHORTCUTS), "home_rules": _effective_home_rules(preferences), "home_default_sections": list(HOME_SECTION_IDS), "home_default_rules": _default_home_rules()})
+    return JSONResponse({"home_sections": sections, "home_shortcuts": shortcuts, "home_default_shortcuts": list(HOME_DEFAULT_SHORTCUTS), "home_rules": _effective_home_rules(preferences), "home_default_sections": list(HOME_DEFAULT_SECTIONS), "home_default_rules": _default_home_rules()})
 
 
 @app.post("/api/library/query")

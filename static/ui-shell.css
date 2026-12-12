@@ -23,7 +23,7 @@ body.app-console {
 .app-console .panel,.app-console .section { padding:var(--space-3);box-shadow:none;backdrop-filter:none;border-radius:var(--radius-tile); }
 .app-console .panel-header,.app-console .section-header { gap:var(--space-3);margin-bottom:var(--space-3);flex-wrap:wrap; }
 .app-console .panel-title,.app-console .section-heading { color:var(--primary-text);font-weight:600;font-size:18px;line-height:1.3; }
-.app-console .page-frame { min-width:0;min-height:0;padding:var(--space-4) var(--space-5) var(--space-5); }
+.app-console .page-frame { min-width:0;min-height:0;padding:12px var(--space-5) var(--space-5); }
 .app-console .page-header { min-width:0;background:var(--canvas);border-bottom:1px solid var(--line); }
 .app-console .page-title,.app-console .cmd-title { margin:0;color:var(--primary-text);font-size:28px;line-height:1.2;font-weight:650; }
 .app-console .section-header { display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-width:0;margin-bottom:var(--space-3); }
@@ -93,7 +93,7 @@ body.app-console {
 .app-console #rail_resize { right:0; }
 .app-console #queue_resize { left:0; }
 .app-console .panel-resize:hover,.app-console .panel-resize:focus-visible { background:#93c5b744; }
-.app-console .cmdbar { flex:none;position:relative;display:flex;flex-direction:column;align-items:stretch;gap:10px;background:var(--canvas);backdrop-filter:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:14px 24px 8px;z-index:30;min-width:0; }
+.app-console .cmdbar { flex:none;position:relative;display:flex;flex-direction:column;align-items:stretch;gap:6px;background:var(--canvas);backdrop-filter:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:8px 24px 4px;z-index:30;min-width:0; }
 .app-console .cmd-top { display:flex;align-items:center;gap:10px;min-width:0; }
 .app-console .cmd-search { display:flex;align-items:center;position:relative;flex:1;min-width:0;margin:0;max-width:620px; }
 .app-console .cmd-search .ui-icon { position:absolute;left:11px;color:var(--text-tertiary);pointer-events:none; }
@@ -105,7 +105,7 @@ body.app-console {
 .app-console[data-view=library] .library-local-search { display:flex; }
 .app-console[data-view=library] .global-search-trigger { flex:none;width:40px;height:40px;justify-content:center;padding:0; }
 .app-console[data-view=library] .global-search-trigger>span:not(.global-search-icon),.app-console[data-view=library] .global-search-trigger kbd { display:none; }
-.app-console .cmd-heading { display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 14px; }
+.app-console .cmd-heading { display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0; }
 .app-console .cmd-title { font-size:28px;line-height:1.2;font-weight:650; }
 .app-console .cmd-status { font-weight:400;font-size:13px;margin:0;white-space:normal; }
 .app-console .cmd-actions { justify-content:flex-start;align-items:center;gap:6px;flex-wrap:wrap;width:auto; }
@@ -132,16 +132,14 @@ body.app-console {
 .app-console #shell[data-library-ready=false] .view:not(#view_account) { display:none!important; }
 .app-console .view { flex:1;min-height:0;min-width:0;overflow:auto;padding:8px 24px 24px;overscroll-behavior:contain;container-type:inline-size;container-name:workspace-view; }
 .app-console .view > .panel { padding:12px; }
-.app-console .home-welcome { padding:10px 0;background:none;border:0;margin-bottom:10px; }
-.app-console .home-welcome .panel-title { font-size:18px; }
-.app-console .home-columns { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px 24px;align-items:start; }
+.app-console .home-columns { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;align-items:start; }
 .app-console .home-section { padding:12px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent; }
 .app-console .home-section .panel-header { margin-bottom:8px; }
 .app-console .home-section .home-track-list { display:grid;grid-template-columns:minmax(0,1fr);gap:0;min-width:0;overflow:visible;overscroll-behavior:auto;padding:0; }
 .app-console .home-section .home-song-row { min-width:0;min-height:54px;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent; }
 .app-console .home-section .home-song-row:first-child { border-top:0; }
 .app-console .home-quick-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2);margin:4px 0 18px; }
-@container workspace-view (min-width:1200px) { .app-console .home-quick-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@container workspace-view (min-width:1650px) { .app-console .home-quick-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 .app-console .home-quick-card { display:flex;align-items:center;gap:10px;min-width:0;min-height:56px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--radius-tile);background:var(--surface); }
 .app-console .home-quick-icon { display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:var(--radius-control);background:var(--collection-teal-bg);color:var(--collection-teal-fg); }
 .app-console .home-quick-card[data-kind=recently_played] .home-quick-icon,.app-console .home-quick-card[data-kind=rarely_played] .home-quick-icon { background:var(--collection-violet-bg);color:var(--collection-violet-fg); }
@@ -149,14 +147,14 @@ body.app-console {
 .app-console .home-quick-open { display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:var(--space-1);min-width:0;padding:0;border:0;background:none;color:var(--primary-text);text-align:left;cursor:pointer; }
 .app-console .home-quick-open span { max-width:100%;font-weight:650;overflow-wrap:anywhere; }
 .app-console .home-quick-open small { color:var(--text-secondary);font-size:12px; }
-.app-console .home-rediscover,.app-console .home-empty-onboarding { display:flex;align-items:center;justify-content:space-between;gap:16px;margin:8px 0 20px;padding:20px;border:1px solid var(--line);border-radius:var(--radius-feature);background:linear-gradient(115deg,var(--surface),var(--navigation)); }
-.app-console .home-rediscover-mark { display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:var(--radius-feature);background:var(--collection-teal-bg);color:var(--collection-teal-fg); }
+.app-console .home-rediscover { display:flex;align-items:center;justify-content:space-between;gap:16px;margin:8px 0 16px;padding:12px 16px;border:1px solid var(--line);border-radius:var(--radius-feature);background:var(--selected); }
+.app-console .home-empty-onboarding { display:flex;align-items:center;justify-content:space-between;gap:16px;margin:8px 0 20px;padding:20px;border:1px solid var(--line);border-radius:var(--radius-feature);background:linear-gradient(115deg,var(--surface),var(--navigation)); }
+.app-console .home-rediscover-mark { display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:var(--radius-tile);background:var(--collection-teal-bg);color:var(--collection-teal-fg); }
 .app-console .home-rediscover-mark .ui-icon { width:24px;height:24px; }
 .app-console .home-rediscover-mark[data-kind=forgotten_favorites] { background:var(--collection-violet-bg);color:var(--collection-violet-fg); }
 .app-console .home-rediscover-copy,.app-console .home-empty-onboarding>div:first-child { display:flex;flex-direction:column;gap:5px;min-width:0; }
 .app-console .home-rediscover-copy { flex:1; }
-.app-console .home-rediscover-copy strong { font-size:20px;line-height:1.25; }
-.app-console .home-rediscover-detail { color:var(--primary-text);font-size:13px;overflow-wrap:anywhere; }
+.app-console .home-rediscover-copy strong { font-size:18px;line-height:1.25; }
 .app-console .home-rediscover-copy>span:last-child,.app-console .home-empty-onboarding span { color:var(--text-secondary); }
 .app-console .home-eyebrow { color:var(--accent);font-size:11px;text-transform:uppercase;letter-spacing:.08em; }
 .app-console .home-rediscover-actions,.app-console .home-empty-onboarding .home-actions { display:flex;gap:8px;flex-shrink:0; }
@@ -265,7 +263,6 @@ body.app-console {
     .app-console .account-layout { grid-template-columns:minmax(0,1fr); }
     .app-console .stats-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .app-console .stats-cols { grid-template-columns:minmax(0,1fr); }
-    .app-console .home-welcome { align-items:flex-start;flex-direction:column;gap:8px; }
 }
 @media(max-width:650px) {
     body.app-console { --player-height:66px; }
@@ -335,12 +332,21 @@ body.app-console {
 .app-console .home-song-main small,.app-console .home-duration { color:var(--text-secondary);font-size:11px; }
 .app-console .home-duration { font-variant-numeric:tabular-nums; }
 .app-console .home-collection-row { grid-template-columns:minmax(0,1fr) 27px; }
+.app-console .home-playlist-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px;overflow:visible;padding:0; }
+.app-console .home-playlist-grid .collection-tile { display:grid;grid-template-columns:minmax(0,1fr) 34px;grid-template-rows:auto 1fr;gap:4px;min-height:84px;padding:10px;border:1px solid var(--line);border-radius:var(--radius-tile);background:var(--surface); }
+.app-console .home-playlist-grid .collection-tile-art { grid-column:1/-1;display:grid;place-items:center;width:100%;height:44px;border-radius:var(--radius-small);background:var(--collection-violet-bg);color:var(--collection-violet-fg); }
+.app-console .home-playlist-grid .collection-tile[data-kind=manual] .collection-tile-art { background:var(--collection-teal-bg);color:var(--collection-teal-fg); }
+.app-console .home-playlist-grid .collection-tile[data-kind=imported] .collection-tile-art { background:var(--collection-gold-bg);color:var(--collection-gold-fg); }
+.app-console .home-playlist-grid .collection-tile-main { grid-column:1;grid-row:2;min-height:0;gap:3px;padding:2px 0;align-items:flex-start;text-align:left; }
+.app-console .home-playlist-grid .collection-tile-main .li-title { color:var(--primary-text);font-size:13px;font-weight:600; }
+.app-console .home-playlist-grid .collection-tile-main .li-sub { color:var(--secondary-text);font-size:11px;font-weight:400; }
+.app-console .home-playlist-grid .collection-tile>.icon-btn { grid-column:2;grid-row:2; }
 .app-console .home-section .empty { padding:8px 0;font-size:12px; }
 .app-console .home-section-options { display:grid;grid-template-columns:minmax(0,1fr);gap:5px; }
 .app-console .home-section-option { display:flex;justify-content:space-between;align-items:center;gap:6px;border-radius:5px;min-height:36px;padding:5px 8px; }
 .app-console .home-section-option label { display:flex;align-items:center;gap:7px;min-width:0; }
 .app-console .home-order-actions { display:flex;align-items:center;gap:3px;flex:none; }
-@media(min-width:1180px) {
+@media(min-width:1700px) {
     .app-console .home-quick-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
 }
 .app-console .home-song-main .track-identity-title { color:var(--primary-text);font-size:13px;font-weight:550; }

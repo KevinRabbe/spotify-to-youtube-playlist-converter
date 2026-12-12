@@ -444,9 +444,19 @@ async function main() {
         assert.equal(home.title, "Home");
         assert.ok(home.addedTracks > 0, "Home should render imported synthetic tracks");
         assert.ok(home.width <= home.viewport + 1, `desktop page overflows horizontally: ${JSON.stringify(home)}`);
-        const homeFeatures=await cdp.evaluate("(()=>({shortcuts:document.querySelectorAll('#home_quick_access .home-quick-card').length,rediscover:document.querySelector('#home_rediscover').dataset.collection,featuredHidden:document.querySelector('#home_rediscover').hidden}))()");
-        assert.ok(homeFeatures.shortcuts>0,"Home should show configured account shortcuts");
+        const homeFeatures=await cdp.evaluate("(()=>{const title=document.querySelector('#view_title').getBoundingClientRect(),subtitle=document.querySelector('#view_status').getBoundingClientRect();return {subtitleText:document.querySelector('#view_status').textContent.trim(),subtitleBelowTitle:subtitle.top>=title.bottom,welcome:!!document.querySelector('.home-welcome'),shortcuts:document.querySelectorAll('#home_quick_access .home-quick-card').length,quickColumns:getComputedStyle(document.querySelector('#home_quick_access')).gridTemplateColumns.split(' ').length,rediscover:document.querySelector('#home_rediscover').dataset.collection,rediscoverEyebrow:document.querySelector('#home_rediscover .home-eyebrow').textContent.trim(),rediscoverHeight:document.querySelector('#home_rediscover').getBoundingClientRect().height,featuredHidden:document.querySelector('#home_rediscover').hidden,homeColumns:getComputedStyle(document.querySelector('.home-columns')).gridTemplateColumns.split(' ').length,visibleSections:[...document.querySelectorAll('[data-home-section]')].filter(section=>!section.hidden).map(section=>section.dataset.homeSection),playlistTiles:document.querySelectorAll('#home_playlists .collection-tile').length}})()");
+        assert.equal(homeFeatures.subtitleBelowTitle,true,"the shared PageHeader should stack title and subtitle vertically");
+        assert.equal(homeFeatures.subtitleText,"Your personal music collection","Home should use the approved shared PageHeader subtitle");
+        assert.equal(homeFeatures.subtitleText,"Your personal music collection","Home should use the approved shared PageHeader subtitle");
+        assert.equal(homeFeatures.welcome,false,"Home should not repeat its page header in a second welcome card");
+        assert.equal(homeFeatures.shortcuts,4,"the approved Home default should show a two-by-two quick-access grid");
+        assert.equal(homeFeatures.quickColumns,2,"default quick access should form the approved two-column grid at the standard desktop workspace width");
         assert.ok(homeFeatures.rediscover&&!homeFeatures.featuredHidden,"Home should feature a non-empty Rediscover collection");
+        assert.equal(homeFeatures.rediscoverEyebrow,"Rediscover your music","rediscovery should use the approved feature label");
+        assert.ok(homeFeatures.rediscoverHeight<=110,`Home rediscovery should use the compact shared feature band: ${JSON.stringify(homeFeatures)}`);
+        assert.equal(homeFeatures.homeColumns,2,"Home previews should retain the approved two-column desktop composition");
+        assert.deepEqual(homeFeatures.visibleSections,["recently_played","recently_added","manual_playlists"],"new accounts should start with the reference Home preview and playlist sections while retaining optional sections for customization");
+        assert.ok(homeFeatures.playlistTiles>0,"Home playlists should reuse the shared collection tile component");
         await captureScreenshot(cdp, "desktop-home");
         const shellDefaults=await cdp.evaluate("(()=>({rail:document.querySelector('#rail_resize').getAttribute('aria-valuenow'),queue:document.querySelector('#queue_resize').getAttribute('aria-valuenow')}))()");
         assert.deepEqual(shellDefaults,{rail:"212",queue:"276"},"new desktop sessions should use the approved shell panel dimensions");
@@ -556,7 +566,7 @@ async function main() {
 
         await cdp.evaluate("(()=>{document.querySelector('#nav_account').click();document.querySelector('#settings_tab_home').click();document.querySelector('#home_configure').click()})()");
         await waitFor("Home customization dialog", async () => await cdp.evaluate("!document.querySelector('#home_preferences_modal').hidden && document.querySelectorAll('#home_section_options [data-home-enabled]').length===9"));
-        await cdp.evaluate("(()=>{document.querySelector('#home_section_options [data-home-move=favorites]')?.click();const section=document.querySelector('#home_section_options [data-home-enabled=recently_added]');section.checked=false;section.dispatchEvent(new Event('change',{bubbles:true}));const shortcut=document.querySelector('#home_shortcut_options [data-home-shortcut-option=\\\"section:recently_played\\\"]');shortcut.checked=true;shortcut.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#home_preferences_save').click()})()");
+        await cdp.evaluate("(()=>{for(let index=0;index<3;index++)document.querySelector('#home_section_options [data-home-move=favorites]')?.click();const favorite=document.querySelector('#home_section_options [data-home-enabled=favorites]');favorite.checked=true;favorite.dispatchEvent(new Event('change',{bubbles:true}));const section=document.querySelector('#home_section_options [data-home-enabled=recently_added]');section.checked=false;section.dispatchEvent(new Event('change',{bubbles:true}));const shortcut=document.querySelector('#home_shortcut_options [data-home-shortcut-option=\\\"section:recently_played\\\"]');shortcut.checked=true;shortcut.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#home_preferences_save').click()})()");
         const homeSaveState=await waitFor("saved Home layout or actionable save error", async () => await cdp.evaluate("document.querySelector('#home_preferences_modal').hidden ? 'saved' : (document.querySelector('#toast')?.textContent.trim() || false)"));
         assert.equal(homeSaveState,"saved",`Home preferences save failed: ${homeSaveState}`);
         await cdp.evaluate("document.querySelector('#nav_home').click()");
@@ -1372,7 +1382,7 @@ async function main() {
         const readerTags = await (await fetch(`${base}/api/tags`, { headers: { cookie: readerCookie } })).json();
         assert.deepEqual(readerTags, [], "personal tags must not appear in another user's library");
         const readerHomePreferences=await(await fetch(`${base}/api/preferences`,{headers:{cookie:readerCookie}})).json();
-        assert.deepEqual(readerHomePreferences.home_shortcuts,["section:favorites","section:recently_added"],"Home shortcuts must be account scoped and use safe defaults for another user");
+        assert.deepEqual(readerHomePreferences.home_shortcuts,["section:favorites","section:recently_played","section:recently_added","section:frequently_played"],"Home shortcuts must be account scoped and use the approved four-section defaults for another user");
         await cdp.send("Network.setCookie", { name: "session", value: readerCookie.slice("session=".length), url: base, httpOnly: true, sameSite: "Lax" });
         await cdp.send("Page.navigate", { url: base });
         await waitFor("regular account session", async () => await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelector('#nav_account')"));

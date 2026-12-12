@@ -121,7 +121,7 @@ test("approved Home row contract uses shared vertical track rows without horizon
     assert.match(html,/<section class="view page-frame" id="view_home"/);
     assert.match(html,/home-quick-icon/);
     assert.match(css,/\.home-section \.home-track-list \{[^}]*display:grid[^}]*overflow:visible/);
-    assert.match(css,/\.home-columns \{[^}]*grid-template-columns:repeat\(auto-fit/);
+    assert.match(css,/\.home-columns \{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
     assert.match(html,/MusicShell\.trackIdentity\(title,song\.artist\)/);
 });
 test("global Search track results reuse shared identity and artwork fallback",()=>{

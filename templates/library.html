@@ -99,12 +99,9 @@
             <div id="library_state_panel" role="status" aria-live="polite">Loading your music library…</div>
 
             <section class="view page-frame" id="view_home" hidden>
-                <div class="panel home-welcome">
-                    <div><div class="panel-title" id="home_greeting">Your music, ready to play</div><div class="home-subtitle">Pick up where you left off or rediscover your collection.</div></div>
-                </div>
                 <div class="home-empty-onboarding" id="home_empty_onboarding" hidden><div><strong>Your library is ready when you are.</strong><span>Import your music from this website, then create playlists to shape your collection.</span></div><div class="home-actions"><button class="btn btn-primary btn-sm" id="home_import_music" type="button">Import music</button><button class="btn btn-secondary btn-sm" id="home_open_playlists" type="button">Create a playlist</button></div></div>
                 <div class="home-quick-grid" id="home_quick_access" aria-label="Quick access"></div>
-                <section class="home-rediscover section" id="home_rediscover" hidden><span class="home-rediscover-mark" id="home_rediscover_mark" aria-hidden="true"></span><div class="home-rediscover-copy"><span class="home-eyebrow">A little farther back in your library</span><strong id="home_rediscover_title">Rediscover</strong><span id="home_rediscover_summary"></span><span class="home-rediscover-detail" id="home_rediscover_detail"></span></div><div class="home-rediscover-actions"><button class="btn btn-primary btn-sm action-button" type="button" id="home_rediscover_play">Play</button><button class="btn btn-secondary btn-sm action-button" type="button" id="home_rediscover_browse">Browse</button></div></section>
+                <section class="home-rediscover section" id="home_rediscover" hidden><span class="home-rediscover-mark" id="home_rediscover_mark" aria-hidden="true"></span><div class="home-rediscover-copy"><span class="home-eyebrow">Rediscover your music</span><strong id="home_rediscover_title">Rediscover</strong><span id="home_rediscover_summary"></span></div><div class="home-rediscover-actions"><button class="btn btn-primary btn-sm action-button" type="button" id="home_rediscover_play">Play</button><button class="btn btn-secondary btn-sm action-button" type="button" id="home_rediscover_browse">Browse</button></div></section>
                 <div class="home-columns">
                     <section class="panel section home-section" data-home-section="recently_played"><div class="panel-header section-header"><div><div class="panel-title section-heading">Recently played</div><div class="home-section-count" data-home-count="recently_played"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm action-button" type="button" data-home-play-all="recently_played">Play all</button><button class="btn btn-secondary btn-sm action-button" type="button" data-home-view="recently_played">View all</button></div></div><div id="home_recent" class="home-track-list"></div></section>
                     <section class="panel home-section" data-home-section="favorites"><div class="panel-header"><div><div class="panel-title">Favorites</div><div class="home-section-count" data-home-count="favorites"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="favorites">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="favorites">View all</button></div></div><div id="home_favorites" class="home-track-list"></div></section>
@@ -113,8 +110,8 @@
                     <section class="panel home-section" data-home-section="forgotten_favorites"><div class="panel-header"><div><div class="panel-title">Forgotten favorites</div><div class="home-section-count" data-home-count="forgotten_favorites"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="forgotten_favorites">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="forgotten_favorites">View all</button></div></div><div id="home_forgotten" class="home-track-list"></div></section>
                     <section class="panel home-section" data-home-section="rarely_played"><div class="panel-header"><div><div class="panel-title">Rarely played</div><div class="home-section-count" data-home-count="rarely_played"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="rarely_played">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="rarely_played">View all</button></div></div><div id="home_rare" class="home-track-list"></div></section>
                     <section class="panel home-section" data-home-section="unplayed_tracks"><div class="panel-header"><div><div class="panel-title">Unplayed tracks</div><div class="home-section-count" data-home-count="unplayed_tracks"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="unplayed_tracks">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="unplayed_tracks">View all</button></div></div><div id="home_unplayed" class="home-track-list"></div></section>
-                    <section class="panel home-section" data-home-section="manual_playlists"><div class="panel-header"><div><div class="panel-title">Your playlists</div><div class="home-section-count" data-home-count="manual_playlists"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-overview="manual_playlists">View all</button></div></div><div id="home_playlists" class="home-track-list"></div></section>
-                    <section class="panel home-section" data-home-section="smart_playlists"><div class="panel-header"><div><div class="panel-title">Smart collections</div><div class="home-section-count" data-home-count="smart_playlists"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-overview="smart_playlists">View all</button><button class="btn btn-secondary btn-sm" type="button" id="home_new_smart_playlist">Create</button></div></div><div id="home_smart" class="home-track-list"></div></section>
+                    <section class="panel home-section" data-home-section="manual_playlists"><div class="panel-header"><div><div class="panel-title">Your playlists</div><div class="home-section-count" data-home-count="manual_playlists"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-overview="manual_playlists">View all</button></div></div><div id="home_playlists" class="home-track-list home-playlist-grid"></div></section>
+                    <section class="panel home-section" data-home-section="smart_playlists"><div class="panel-header"><div><div class="panel-title">Smart collections</div><div class="home-section-count" data-home-count="smart_playlists"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-overview="smart_playlists">View all</button><button class="btn btn-secondary btn-sm" type="button" id="home_new_smart_playlist">Create</button></div></div><div id="home_smart" class="home-track-list home-playlist-grid"></div></section>
                 </div>
             </section>
 
@@ -764,6 +761,8 @@
             ["manual_playlists", "Your playlists"], ["forgotten_favorites", "Forgotten favorites"], ["frequently_played", "Frequently played"],
             ["rarely_played", "Rarely played"], ["unplayed_tracks", "Unplayed tracks"], ["smart_playlists", "Smart collections"],
         ];
+        const HOME_DEFAULT_SECTIONS = ["recently_played", "recently_added", "manual_playlists"];
+        const HOME_DEFAULT_SHORTCUTS = ["section:favorites", "section:recently_played", "section:recently_added", "section:frequently_played"];
 
         const state = {
             view: "library", // home | search | library | import | playlists | stats | account | admin
@@ -771,13 +770,13 @@
             library: null,
             playlists: [],
             smartPlaylists: [],
-            homeSections: HOME_SECTIONS.map(([id]) => id),
-            homeShortcuts: ["section:favorites", "section:recently_added"],
-            homeDefaultShortcuts: ["section:favorites", "section:recently_added"],
+            homeSections: [...HOME_DEFAULT_SECTIONS],
+            homeShortcuts: [...HOME_DEFAULT_SHORTCUTS],
+            homeDefaultShortcuts: [...HOME_DEFAULT_SHORTCUTS],
             homeShortcutDraft: null,
             homeRules: {},
             homeDefaults: {},
-            homeDefaultSections: HOME_SECTIONS.map(([id]) => id),
+            homeDefaultSections: [...HOME_DEFAULT_SECTIONS],
             homeDraft: null,
             homeCollection: null,
             globalSearchQuery: "",
@@ -2154,7 +2153,7 @@
 
             if (view === "home") {
                 setText($("#view_title"), "Home");
-                setText($("#view_status"), state.catalogReady ? `${MusicShell.countLabel(state.songs.length,"track")} in your library` : MusicShell.connectionPresentation(state.connectionPhase, false)[0]);
+                setText($("#view_status"), state.catalogReady ? "Your personal music collection" : MusicShell.connectionPresentation(state.connectionPhase, false)[0]);
                 renderHome();
             } else if (view === "search") {
                 setText($("#view_title"), "Search");
@@ -2302,12 +2301,12 @@
             for (const name of ["album", "plays", "duration"]) $("#library_column_" + name).checked = state.libraryColumns.includes(name);
             state.playlists = playlists;
             state.smartPlaylists = smartPlaylists;
-            state.homeSections = preferences.home_sections || HOME_SECTIONS.map(([id]) => id);
-            state.homeShortcuts = Array.isArray(preferences.home_shortcuts) ? preferences.home_shortcuts : ["section:favorites", "section:recently_added"];
-            state.homeDefaultShortcuts = Array.isArray(preferences.home_default_shortcuts) ? preferences.home_default_shortcuts : ["section:favorites", "section:recently_added"];
+            state.homeSections = preferences.home_sections || [...HOME_DEFAULT_SECTIONS];
+            state.homeShortcuts = Array.isArray(preferences.home_shortcuts) ? preferences.home_shortcuts : [...HOME_DEFAULT_SHORTCUTS];
+            state.homeDefaultShortcuts = Array.isArray(preferences.home_default_shortcuts) ? preferences.home_default_shortcuts : [...HOME_DEFAULT_SHORTCUTS];
             state.homeRules = preferences.home_rules || {};
             state.homeDefaults = preferences.home_default_rules || {};
-            state.homeDefaultSections = preferences.home_default_sections || HOME_SECTIONS.map(([id]) => id);
+            state.homeDefaultSections = preferences.home_default_sections || [...HOME_DEFAULT_SECTIONS];
             state.stats = stats;
             // Songs list comes from library so we can show title overrides consistently.
             state.songs = Object.entries(state.library.songs || {}).map(([video_id, s]) => ({
@@ -2370,7 +2369,7 @@
             if (state.view === "playlists") renderPlaylistsList();
             if (state.view === "stats") {renderStats();loadStatsActivity();}
             if(state.view!=="library")updateCommandStatus();
-            if (state.view === "home") setText($("#view_status"), `${MusicShell.countLabel(state.songs.length,"track")} in your library`);
+            if (state.view === "home") setText($("#view_status"), "Your personal music collection");
             } catch (error) {
                 if (generation !== refreshGeneration) return;
                 const phase = error.status === 401 ? "auth" : error.status === 403 ? "forbidden" : error.network ? "unreachable" : "error";
@@ -2494,8 +2493,6 @@
         }
         function renderHome() {
             if (!state.catalogReady) return;
-            const context = state.library?.context || {};
-            setText($("#home_greeting"), "Welcome, " + (context.username || "music fan"));
             const collections = state.stats?.home_collections || {};
             const counts = state.stats?.home_collection_counts || {};
             for (const section of $$("[data-home-section]")) {
@@ -2527,7 +2524,9 @@
                 const type = smart ? "smart" : pl.type;
                 const attrs = ' data-home-playlist="'+escapeHtml(pl.id)+'" data-home-playlist-type="'+escapeHtml(type)+'"';
                 const ownerNote=pl.is_owner===false?" · Shared by "+(pl.owner_username||"another account"):" · "+(pl.visibility==="shared"?"Shared":"Private");
-                return '<div class="home-song-row home-collection-row"><button class="home-song-main" type="button"'+attrs+'>'+MusicShell.icon("list")+'<span><strong>'+escapeHtml(pl.name)+'</strong><small>'+escapeHtml(smart?"Smart playlist":type==="local"?"Manual playlist":"Imported playlist")+' · '+MusicShell.countLabel(Number(pl.count)||0,"track")+escapeHtml(ownerNote)+'</small></span></button><button type="button" class="icon-btn icon-btn-xs" data-home-play-playlist="'+escapeHtml(pl.id)+'" data-home-playlist-type="'+escapeHtml(type)+'" aria-label="Play '+escapeHtml(pl.name)+'">'+MusicShell.icon("play")+'</button></div>';
+                const kind=smart?"smart":type==="local"?"manual":"imported";
+                const glyph=smart?"spark":"list";
+                return '<div class="home-song-row home-collection-row collection-tile" data-kind="'+kind+'"><span class="collection-tile-art" aria-hidden="true">'+MusicShell.icon(glyph)+'</span><button class="collection-tile-main" type="button"'+attrs+'><span class="li-title">'+escapeHtml(pl.name)+'</span><span class="li-sub">'+escapeHtml(smart?"Smart playlist":type==="local"?"Manual playlist":"Imported playlist")+' · '+MusicShell.countLabel(Number(pl.count)||0,"track")+escapeHtml(ownerNote)+'</span></button><button type="button" class="icon-btn icon-btn-xs" data-home-play-playlist="'+escapeHtml(pl.id)+'" data-home-playlist-type="'+escapeHtml(type)+'" aria-label="Play '+escapeHtml(pl.name)+'">'+MusicShell.icon("play")+'</button></div>';
             }).join("") || '<div class="empty">No collections yet.</div>';
             $("#home_playlists").innerHTML = playlistRows(state.playlists,false);
             $("#home_smart").innerHTML = playlistRows(state.smartPlaylists,true);
@@ -2536,7 +2535,7 @@
             renderHomeShortcuts();
             const featured=["forgotten_favorites","rarely_played","unplayed_tracks","frequently_played","recently_added"].find(id=>Number(counts[id]??collections[id]?.length)>0);
             const card=$("#home_rediscover");card.hidden=empty||!featured;
-            if(featured){card.dataset.collection=featured;setText($("#home_rediscover_title"),homeLabel(featured));setText($("#home_rediscover_summary"),MusicShell.countLabel(Number(counts[featured]??collections[featured]?.length)||0,"track")+" to revisit");const first=(collections[featured]||[]).map(row=>state.library.songs[row.video_id]).find(Boolean);setText($("#home_rediscover_detail"),first?[first.title_override||first.title||"Untitled track",first.artist||"Unknown artist"].join(" · "):"");const mark=$("#home_rediscover_mark"),glyph=featured==="favorites"||featured==="forgotten_favorites"?"heart":featured==="recently_played"||featured==="rarely_played"?"clock":featured==="frequently_played"?"stats":"album";mark.innerHTML=MusicShell.icon(glyph);mark.dataset.kind=featured;}
+            if(featured){card.dataset.collection=featured;setText($("#home_rediscover_title"),homeLabel(featured));setText($("#home_rediscover_summary"),MusicShell.countLabel(Number(counts[featured]??collections[featured]?.length)||0,"track")+" to revisit");const mark=$("#home_rediscover_mark"),glyph=featured==="favorites"||featured==="forgotten_favorites"?"heart":featured==="recently_played"||featured==="rarely_played"?"clock":featured==="frequently_played"?"stats":"album";mark.innerHTML=MusicShell.icon(glyph);mark.dataset.kind=featured;}
         }
 
         function renderHomeShortcutOptions() {

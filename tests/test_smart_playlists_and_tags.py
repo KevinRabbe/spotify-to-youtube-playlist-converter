@@ -261,7 +261,7 @@ class SmartPlaylistsAndTagsTests(unittest.TestCase):
         guest = AuthenticatedTestClient(main.app)
         self.assertEqual(guest.post("/auth/login", json={"username": "guest", "password": "guest-password-123"}).status_code, 200)
         guest_preferences = guest.get("/api/preferences").json()
-        self.assertEqual(guest_preferences["home_sections"], list(main.HOME_SECTION_IDS))
+        self.assertEqual(guest_preferences["home_sections"], list(main.HOME_DEFAULT_SECTIONS))
         self.assertEqual(guest_preferences["home_shortcuts"], main.HOME_DEFAULT_SHORTCUTS)
         self.assertNotEqual(guest_preferences["home_rules"]["favorites"], preset)
         self.assertEqual(guest.get("/api/stats").json()["home_collections"]["favorites"], [])
