@@ -1075,9 +1075,83 @@ async function main() {
         const afterLibraryRemoval=await(await fetch(`${base}/api/library`,{headers:{cookie}})).json();
         assert.equal(afterLibraryRemoval.songs?.[taggedTrackId],undefined,"library-only removal should remove the track from the user's catalog");
         assert.ok(fs.existsSync(managedAudioPath),"library-only removal must preserve the server-managed audio file");
+
+        // Exercise the real Library selection bar and playlist picker with 50
+        // tracks, overlapping destinations, a transient write failure/retry,
+        // and a second account attempting to modify an owner's playlist.
+        const assignmentNames=["V2 assignment A","V2 assignment B","V2 assignment C"];
+        const assignmentPlaylists=[];
+        for(const name of assignmentNames){
+            await cdp.evaluate("document.querySelector('#nav_playlists').click()");
+            await waitFor("playlist overview before assignment setup",async()=>await cdp.evaluate("!document.querySelector('#view_playlists').hidden && !!document.querySelector('#btn_new_playlist')"));
+            await cdp.evaluate("document.querySelector('#btn_new_playlist').click()");
+            await waitFor("manual playlist naming dialog",async()=>await cdp.evaluate("!document.querySelector('#modal').hidden && document.querySelector('#modal_title').textContent.trim()==='New Playlist'"));
+            await cdp.evaluate(`(()=>{document.querySelector('#modal_name').value=${JSON.stringify(name)};document.querySelector('#modal_save').click()})()`);
+            await waitFor(`manual playlist builder ${name}`,async()=>await cdp.evaluate(`!document.querySelector('#playlist_builder').hidden && document.querySelector('#playlist_builder_title').textContent.trim()==='Editing: ${name}'`));
+            const playlistRows=await(await fetch(`${base}/api/playlists`,{headers:{cookie}})).json();
+            const playlist=playlistRows.find(row=>row.type==='local'&&row.name===name);
+            assert.ok(playlist,`the UI-created ${name} playlist should be persisted`);
+            assignmentPlaylists.push(playlist);
+            await cdp.evaluate("document.querySelector('#playlist_builder_close').click()");
+        }
+        const assignmentLibrary=await(await fetch(`${base}/api/library`,{headers:{cookie}})).json();
+        const assignmentSets=[
+            fixtureTrackIds.slice(1,31),
+            fixtureTrackIds.slice(21,41),
+            fixtureTrackIds.slice(36,51),
+        ];
+        const assignmentMemberships=[];
+        await cdp.evaluate("document.querySelector('#nav_library').click()");
+        await waitFor("Library for overlapping playlist assignment",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
+        for(let listIndex=0;listIndex<assignmentSets.length;listIndex++){
+            const ids=assignmentSets[listIndex];
+            const titles=ids.map(id=>{
+                const song=assignmentLibrary.songs[id];
+                return song?.title_override||song?.title||id;
+            });
+            const selection=await cdp.evaluate(`(()=>{const wanted=new Set(${JSON.stringify(titles)}),rows=[...document.querySelectorAll('#library_content tbody tr')],found=[];for(const row of rows){const title=row.querySelector('.t-title')?.textContent.trim();if(wanted.has(title)){const checkbox=row.querySelector('input.rowcheck[data-index]');if(checkbox){checkbox.click();found.push(title)}}}return {found:found.length,missing:[...wanted].filter(title=>!found.includes(title)),selected:document.querySelector('#sel_count').textContent.trim()}})()`);
+            assert.equal(selection.found,ids.length,`the rendered Library should expose every selected track for ${assignmentNames[listIndex]}: ${JSON.stringify(selection)}`);
+            assert.equal(selection.selected,String(ids.length),`the selection bar should show the exact scope for ${assignmentNames[listIndex]}`);
+            await cdp.evaluate("document.querySelector('#sel_add_playlist').click()");
+            await waitFor("manual playlist picker",async()=>await cdp.evaluate("!document.querySelector('#modal3').hidden && document.querySelector('#modal3_playlist').options.length>0"));
+            const target=assignmentPlaylists[listIndex];
+            await cdp.evaluate(`(()=>{const select=document.querySelector('#modal3_playlist');select.value=${JSON.stringify(target.id)};select.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+            if(listIndex===1){
+                await cdp.evaluate(`(()=>{const original=window.fetch;let failed=false;window.fetch=async(input,init)=>{const url=String(input);if(!failed&&url.includes('/api/local-playlists/${target.id}/tracks')&&init?.method==='POST'){failed=true;window.fetch=original;return new Response('Synthetic playlist write failure',{status:503,headers:{'Content-Type':'text/plain'}})}return original(input,init)}})()`);
+            }
+            await cdp.evaluate("document.querySelector('#modal3_add').click()");
+            if(listIndex===1){
+                await waitFor("failed playlist assignment reports recoverable error",async()=>await cdp.evaluate("document.querySelector('#modal3').hidden && !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent.includes('Synthetic playlist write failure')"));
+                const failedRows=await(await fetch(`${base}/api/playlists`,{headers:{cookie}})).json();
+                assert.equal(failedRows.find(row=>row.id===target.id)?.count,0,"a failed network write should leave no phantom playlist membership");
+                assert.equal(await cdp.evaluate("document.querySelector('#sel_count').textContent.trim()"),String(ids.length),"failed assignment should preserve selection for retry");
+                await cdp.evaluate("document.querySelector('#sel_add_playlist').click()");
+                await waitFor("playlist picker reopened for retry",async()=>await cdp.evaluate("!document.querySelector('#modal3').hidden"));
+                await cdp.evaluate(`(()=>{const select=document.querySelector('#modal3_playlist');select.value=${JSON.stringify(target.id)};document.querySelector('#modal3_add').click()})()`);
+            }
+            await waitFor(`membership persisted for ${assignmentNames[listIndex]}`,async()=>{
+                const rows=await(await fetch(`${base}/api/playlists`,{headers:{cookie}})).json();
+                return rows.find(row=>row.id===target.id)?.count===ids.length;
+            });
+            const playlistDetail=await(await fetch(`${base}/api/playlist/local/${encodeURIComponent(target.id)}`,{headers:{cookie}})).json();
+            const memberIds=playlistDetail.tracks.map(track=>track.video_id);
+            assert.deepEqual(new Set(memberIds),new Set(ids),`${assignmentNames[listIndex]} should contain exactly the chosen tracks`);
+            assignmentMemberships.push({name:target.name,tracks:memberIds.length});
+            await cdp.evaluate("document.querySelector('#sel_clear').click()");
+        }
+        const allAssignedIds=new Set(assignmentSets.flat());
+        assert.equal(allAssignedIds.size,50,"the three manual playlists should span 50 distinct tracks");
+        assert.equal(assignmentSets[0].filter(id=>assignmentSets[1].includes(id)).length,10,"the first two playlists should share 10 tracks");
+        assert.equal(assignmentSets[1].filter(id=>assignmentSets[2].includes(id)).length,5,"the latter two playlists should share 5 tracks");
+        const deniedAssignment=await fetch(`${base}/api/local-playlists/${encodeURIComponent(assignmentPlaylists[0].id)}/tracks`,{
+            method:"POST",headers:{cookie:readerCookie,"content-type":"application/json"},body:JSON.stringify({video_ids:assignmentSets[0]}),
+        });
+        assert.equal(deniedAssignment.status,404,"a different account must not add tracks to an owner's private playlist");
+        const ownerPlaylistAfterDenied=await(await fetch(`${base}/api/playlist/local/${encodeURIComponent(assignmentPlaylists[0].id)}`,{headers:{cookie}})).json();
+        assert.equal(ownerPlaylistAfterDenied.tracks.length,assignmentSets[0].length,"denied cross-account writes must preserve owner playlist membership");
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: fixtureCount, screenshots: screenshotDir, apiHomeCounts: apiStats.home_collection_counts, desktop: home, wideHome, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, compactLibrary, playbackTransition, naturalTransition, browserEffects, browserCrossfade, pausedDuringFade, crossfadeQueueEdit, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats, mobileLayout: mobileStatsLayout }, adminSettings, regularSettings, appearance, mobile, mobileLibrary, mobilePlaylists, mobileBuilderAvailable, mobileBuilderPlaylist, mobileAudioSettings, websiteRemoval:{removedFromLibrary:afterLibraryRemoval.songs?.[taggedTrackId]===undefined,serverCopyPreserved:fs.existsSync(managedAudioPath)}, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: fixtureCount, screenshots: screenshotDir, apiHomeCounts: apiStats.home_collection_counts, desktop: home, wideHome, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, compactLibrary, playbackTransition, naturalTransition, browserEffects, browserCrossfade, pausedDuringFade, crossfadeQueueEdit, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, playlistAssignments: {memberships:assignmentMemberships,distinctTracks:allAssignedIds.size,deniedStatus:deniedAssignment.status,retryPreservedSelection:true}, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats, mobileLayout: mobileStatsLayout }, adminSettings, regularSettings, appearance, mobile, mobileLibrary, mobilePlaylists, mobileBuilderAvailable, mobileBuilderPlaylist, mobileAudioSettings, websiteRemoval:{removedFromLibrary:afterLibraryRemoval.songs?.[taggedTrackId]===undefined,serverCopyPreserved:fs.existsSync(managedAudioPath)}, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}
