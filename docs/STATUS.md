@@ -1,5 +1,12 @@
 # Project status
 
+## V2 bulk metadata editor — checkpoint `73fa37f` (2026-12-12)
+
+- Library multi-selection now offers **Edit metadata**. The account-scoped editor lets the user explicitly choose title, artist or album fields to apply to every selected track; a checked blank value clears only that personal override and restores the shared value.
+- The authenticated API validates all selected IDs and fields before writing, rejects inaccessible selections without partial changes, normalizes duplicates, and saves once. Shared catalog/audio data is not rewritten.
+- Verification: focused import-organization tests passed 9/9; full Python passed 98 tests with one environment-related Windows symlink-fixture skip; browser UI/audio passed 53/53; the 120-track Chrome workflow passed with no JavaScript exceptions or measured horizontal overflow. Desktop and mobile editor captures were inspected.
+- Commit `73fa37f` is pushed to `origin/ui/website-shell`. Broader metadata format coverage, Android cache propagation, the full V2 acceptance matrix, large-fixture performance and other pending gates remain open. No Android APK or physical phone was touched.
+
 ## V2 staged audio review — checkpoint `782c539` (2026-12-12)
 
 - Website Import now shows a conservative filename title/artist suggestion and browser-readable duration for formats the current browser can preview. The UI states clearly that embedded tags and definitive audio validity are read by the server during import; a browser codec limitation does not block server validation.

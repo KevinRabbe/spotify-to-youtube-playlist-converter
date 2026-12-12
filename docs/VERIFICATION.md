@@ -1,5 +1,13 @@
 # Verification plan: M4–M9
 
+## Selected-track bulk metadata editor — checkpoint `73fa37f` (2026-12-12)
+
+- `$env:PYTHONPATH='tests'; $env:MODE='local'; .\.venv\Scripts\python.exe -m unittest test_import_organization -q` — 9/9 passed, including explicit-field bulk edits, inaccessible-track all-or-nothing behavior, duplicate-ID normalization and invalid-field rejection.
+- `$env:PYTHONPATH='tests'; $env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 98 passed; 1 environment-related Windows symlink-fixture skip.
+- `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 53/53; `node --check tests/browser_smoke.cjs`, `.\.venv\Scripts\python.exe -m py_compile main.py database.py`, and `git diff --check` passed.
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks and isolated accounts. The rendered workflow edits only title on two selected tracks, verifies the third track and unselected fields remain unchanged, clears the personal overrides, and continues the rest of the import/playlist/playback regression. Desktop 1366×768 and mobile 390×844 bulk editor screenshots were inspected; mobile modal bounds are asserted. Chrome reported 0 JavaScript exceptions and no measured horizontal overflow.
+- Website/backend only; Android sources and APK were not changed or rebuilt. No physical phone, live library, database, or music was accessed. Source commit `73fa37f` is pushed to `origin/ui/website-shell`. W07/D02/G02 remain partial due to broader metadata-format coverage and Android cache propagation, as well as other V2 gates.
+
 ## Staged audio preview and corrupt-file checkpoint — 2026-12-12 (`782c539`)
 
 - `$env:PYTHONPATH='tests'; $env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 97 passed; 1 environment-related Windows symlink-fixture skip. The new malformed WAV test confirms the import is rejected with `audio_unreadable`, leaves the catalog unchanged and removes the server staging file.
