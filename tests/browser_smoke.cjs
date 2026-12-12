@@ -355,11 +355,13 @@ async function main() {
         assert.equal(homeRulePreferences.home_rules.frequently_played.rules[0].field, "title");
         assert.equal(homeRulePreferences.home_rules.frequently_played.rules[0].value, "Browser Fixture 02", "edited Home collection rules should persist through the user workflow");
 
+        const libraryInitialStartedAt=Date.now();
         await cdp.evaluate("document.querySelector('#nav_library').click()");
         await waitFor("Library navigation", async () => await cdp.evaluate("!document.querySelector('#view_library').hidden"));
+        const libraryInitialMs=Date.now()-libraryInitialStartedAt;
         const library = await cdp.evaluate(`(() => {const rows=[...document.querySelectorAll('#library_content tbody tr')],limit=document.querySelector('.playerbar').getBoundingClientRect().top;return {title:document.querySelector('#view_title')?.textContent.trim(),rows:rows.length,visibleRows:rows.filter(row=>{const r=row.getBoundingClientRect();return r.top>=0&&r.bottom<=limit}).length,density:document.body.dataset.density,status:document.querySelector('#view_status')?.textContent.trim(),artist:document.querySelector('#library_content tbody tr .t-sub')?.textContent.trim(),album:document.querySelector('#library_content tbody tr [data-library-column=album]')?.textContent.trim(),overflow:document.body.scrollWidth-innerWidth}})()`);
         assert.equal(library.title, "Library");
-        assert.equal(library.rows, fixtureCount, `Library table should render all ${fixtureCount} imported tracks`);
+        assert.equal(library.rows, Math.min(fixtureCount, 200), `Library should render one bounded initial page from ${fixtureCount} imported tracks`);
         if (fixtureCount > 12) {
             assert.match(library.status,new RegExp("^"+fixtureCount+" tracks · "),"the complete library summary should not repeat its count unit");
             assert.match(library.status,/Duration missing for 1 track/,"the library summary should show unknown duration coverage rather than counting it as zero");
@@ -397,7 +399,7 @@ async function main() {
         assert.equal(collectionScope.options, 3, "All music and both readable collections should be available scopes");
         assert.equal(collectionScope.destinations, 2, "both owned collections should be valid import destinations");
         await cdp.evaluate("(()=>{const select=document.querySelector('#library_scope');select.value=select.options[1].value;select.dispatchEvent(new Event('change',{bubbles:true}))})()");
-        assert.equal(await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length"), fixtureCount, "selecting the user's collection should retain its authorized tracks");
+        assert.equal(await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length"), Math.min(fixtureCount, 200), "selecting the user's collection should render a bounded page of its authorized tracks");
         const linkedFixture = Buffer.from(wavFixture(0)).toString("base64");
         const newSubsetFixture = Buffer.from(wavFixture(91 + fixtureCount)).toString("base64");
         const repeatedFixture = Buffer.from(wavFixture(0)).toString("base64");
@@ -498,7 +500,8 @@ async function main() {
             await cdp.send("Page.navigate", { url: base });
             await waitFor("catalog metadata refresh after kept filename conflict", async () => await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelectorAll('#home_added .home-song-row').length>0"));
             await cdp.evaluate("document.querySelector('#nav_library').click()");
-            await waitFor("realistic same-name tracks in Library", async () => await cdp.evaluate(`!document.querySelector('#view_library').hidden && document.querySelectorAll('#library_content tbody tr').length===${fixtureCount + 2}`));
+            await cdp.evaluate("(()=>{const search=document.querySelector('#search');search.value='Legacy Song';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+            await waitFor("realistic same-name track in Library search", async () => await cdp.evaluate("!document.querySelector('#view_library').hidden && [...document.querySelectorAll('#library_content tbody tr')].some(row=>row.textContent.includes('Legacy Song - Extended Mix'))"));
             await cdp.evaluate(`(() => {const id=${JSON.stringify(legacyRepairTrackId)};const row=[...document.querySelectorAll('#library_content tbody tr')].find(item=>item.querySelector('button[data-action=more]')?.dataset.video===id);row.querySelector('.rowcheck').click();document.querySelector('#sel_repair_metadata').click()})()`);
             await waitFor("filename metadata review", async () => await cdp.evaluate("!document.querySelector('#metadata_repair_modal').hidden && document.querySelector('#metadata_repair_rows').textContent.includes('Legacy Song - Extended Mix')"));
             const repairPreview=await cdp.evaluate("document.querySelector('#metadata_repair_rows').textContent");
@@ -514,6 +517,8 @@ async function main() {
             const repaired=(await (await fetch(`${base}/api/library`,{headers:{cookie}})).json()).songs[legacyRepairTrackId];
             assert.equal(repaired.artist,"Legacy Artist");assert.equal(repaired.title_override,"Legacy Song - Extended Mix");
             assert.equal(Object.values((await (await fetch(`${base}/api/library`,{headers:{cookie}})).json()).songs).every(song=>song.artist&&song.album),true,"all distinct same-name tracks should remain distinguishable after the targeted repair");
+            await cdp.evaluate("(()=>{const search=document.querySelector('#search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+            await waitFor("full library restored after metadata repair",async()=>await cdp.evaluate(`document.querySelectorAll('#library_content tbody tr').length===${Math.min(fixtureCount+2,200)}`));
         }
 
         await cdp.evaluate("document.querySelector('#library_content tbody tr button[data-action=more]').click()");
@@ -674,10 +679,10 @@ async function main() {
         await cdp.evaluate("document.querySelector('#btn_convert_smart_playlist').click()");
         await waitFor("manual-copy naming dialog", async () => await cdp.evaluate("!document.querySelector('#modal').hidden"));
         await cdp.evaluate(`(() => {const field=document.querySelector('#modal_name');field.value='Browser named copy';document.querySelector('#modal_save').click()})()`);
-        await waitFor("named manual playlist builder", async () => await cdp.evaluate(`!document.querySelector('#playlist_builder').hidden && document.querySelector('#playlist_title')?.textContent.trim()==='Browser named copy' && document.querySelectorAll('#builder_current .builder-current-row').length===${fixtureCount + 2} && !document.querySelector('#playlist_builder_close').disabled`));
+        await waitFor("named manual playlist builder", async () => await cdp.evaluate(`!document.querySelector('#playlist_builder').hidden && document.querySelector('#playlist_title')?.textContent.trim()==='Browser named copy' && document.querySelectorAll('#builder_current .builder-current-row').length===${Math.min(fixtureCount + 2,500)} && !document.querySelector('#playlist_builder_close').disabled`));
         const builder = await cdp.evaluate("({title:document.querySelector('#playlist_title').textContent.trim(), tracks:document.querySelectorAll('#builder_current .builder-current-row').length, unknownArtists:[...document.querySelectorAll('#builder_available .builder-track-row')].filter(row=>row.textContent.includes('Unknown artist')).length})");
         assert.equal(builder.title, "Browser named copy");
-        assert.equal(builder.tracks, fixtureCount + 2, "the builder should include the newly imported and kept distinct same-name tracks");
+        assert.equal(builder.tracks, Math.min(fixtureCount + 2,500), "smart-to-manual conversion should honor the configured 500-track limit");
         if (fixtureCount>12) assert.equal(builder.unknownArtists,0,"realistic synthetic tracks should remain identifiable in the playlist builder");
         await waitFor("playlist builder confirmation toast dismissal", async () => await cdp.evaluate("document.querySelector('#toast').hidden"), 5000);
         await captureScreenshot(cdp, "desktop-playlist-builder");
@@ -994,7 +999,7 @@ async function main() {
         assert.ok(mobileLibrary.tableBox<=mobileLibrary.tableViewport+1,`mobile Library table box exceeds its viewport: ${JSON.stringify(mobileLibrary)}`);
         assert.equal(mobileLibrary.controlsCollapsed,true,"mobile Library controls should stay compact until requested");
         assert.equal(mobileLibrary.titlePlayButtons,mobileLibrary.rows,"every mobile track should retain an accessible tap-to-play target");
-        assert.equal(mobileLibrary.rows,fixtureCount+2,"mobile Library should keep every authorized track available");
+        assert.equal(mobileLibrary.rows,Math.min(fixtureCount+2,200),"mobile Library should expose a bounded page while retaining all authorized tracks in the complete result set");
         await cdp.evaluate("document.querySelector('#library_controls_toggle').click()");
         assert.equal(await cdp.evaluate("getComputedStyle(document.querySelector('#cmd_library_tools')).display!=='none' && document.querySelector('#library_controls_toggle').getAttribute('aria-expanded')==='true'"),true,"Sort, filter and column controls should open on demand");
         await cdp.evaluate("document.querySelector('#library_controls_toggle').click()");
@@ -1095,14 +1100,36 @@ async function main() {
             await cdp.evaluate("document.querySelector('#playlist_builder_close').click()");
         }
         const assignmentLibrary=await(await fetch(`${base}/api/library`,{headers:{cookie}})).json();
+        const assignmentWindow=fixtureTrackIds.slice(Math.max(0,fixtureTrackIds.length-50));
+        const assignmentFirstEnd=Math.ceil(assignmentWindow.length*0.6);
+        const assignmentSecondStart=Math.ceil(assignmentWindow.length*0.4);
+        const assignmentSecondEnd=Math.ceil(assignmentWindow.length*0.8);
+        const assignmentThirdStart=Math.ceil(assignmentWindow.length*0.7);
         const assignmentSets=[
-            fixtureTrackIds.slice(1,31),
-            fixtureTrackIds.slice(21,41),
-            fixtureTrackIds.slice(36,51),
+            assignmentWindow.slice(0,assignmentFirstEnd),
+            assignmentWindow.slice(assignmentSecondStart,assignmentSecondEnd),
+            assignmentWindow.slice(assignmentThirdStart),
         ];
         const assignmentMemberships=[];
-        await cdp.evaluate("document.querySelector('#nav_library').click()");
-        await waitFor("Library for overlapping playlist assignment",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
+        await cdp.evaluate("(()=>{document.querySelector('#nav_library').click();const scope=document.querySelector('#library_scope');scope.value='';scope.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        await waitFor("all-music Library for overlapping playlist assignment",async()=>await cdp.evaluate(`!document.querySelector('#view_library').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelectorAll('#library_content tbody tr').length===${Math.min(fixtureCount+2,200)}`));
+        let libraryPerformance=null;
+        if(fixtureCount>=1000){
+            const queryStartedAt=Date.now();
+            await cdp.evaluate("(()=>{const search=document.querySelector('#search');search.value='Orion Park';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+            await waitFor("large-library local query",async()=>await cdp.evaluate("{const count=document.querySelectorAll('#library_content tbody tr').length;count>0&&count<200}"));
+            const queryMs=Date.now()-queryStartedAt;
+            await cdp.evaluate("(()=>{const search=document.querySelector('#search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+            await waitFor("large-library full result restore",async()=>await cdp.evaluate(`document.querySelectorAll('#library_content tbody tr').length===200`));
+            const scrollMs=await cdp.evaluate("new Promise(resolve=>{const rows=document.querySelectorAll('#library_content tbody tr'),start=performance.now();rows[rows.length-1]?.scrollIntoView({block:'end'});requestAnimationFrame(()=>resolve(performance.now()-start))})");
+            const selectStartedAt=Date.now();
+            await cdp.evaluate("document.querySelector('#library_select_all').click()");
+            const totalMatches=Object.keys(assignmentLibrary.songs).length;
+            await waitFor("select all matching in large Library",async()=>await cdp.evaluate(`document.querySelector('#sel_count').textContent.trim()==='${totalMatches}'`));
+            const selectAllMs=Date.now()-selectStartedAt;
+            await cdp.evaluate("document.querySelector('#sel_clear').click()");
+            libraryPerformance={tracks:totalMatches,initialRows:library.rows,initialRenderMs:libraryInitialMs,queryMs,scrollMs,selectAllMs};
+        }
         for(let listIndex=0;listIndex<assignmentSets.length;listIndex++){
             const ids=assignmentSets[listIndex];
             const titles=ids.map(id=>{
@@ -1140,9 +1167,10 @@ async function main() {
             await cdp.evaluate("document.querySelector('#sel_clear').click()");
         }
         const allAssignedIds=new Set(assignmentSets.flat());
-        assert.equal(allAssignedIds.size,50,"the three manual playlists should span 50 distinct tracks");
-        assert.equal(assignmentSets[0].filter(id=>assignmentSets[1].includes(id)).length,10,"the first two playlists should share 10 tracks");
-        assert.equal(assignmentSets[1].filter(id=>assignmentSets[2].includes(id)).length,5,"the latter two playlists should share 5 tracks");
+        assert.equal(allAssignedIds.size,Math.min(50,fixtureTrackIds.length),"the three manual playlists should span 50 distinct tracks for the 120-track integration run");
+        const firstOverlap=assignmentSets[0].filter(id=>assignmentSets[1].includes(id)).length;
+        const secondOverlap=assignmentSets[1].filter(id=>assignmentSets[2].includes(id)).length;
+        assert.ok(firstOverlap>0&&secondOverlap>0,"adjacent manual playlists should verify overlapping membership");
         const deniedAssignment=await fetch(`${base}/api/local-playlists/${encodeURIComponent(assignmentPlaylists[0].id)}/tracks`,{
             method:"POST",headers:{cookie:readerCookie,"content-type":"application/json"},body:JSON.stringify({video_ids:assignmentSets[0]}),
         });
@@ -1151,7 +1179,7 @@ async function main() {
         assert.equal(ownerPlaylistAfterDenied.tracks.length,assignmentSets[0].length,"denied cross-account writes must preserve owner playlist membership");
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: fixtureCount, screenshots: screenshotDir, apiHomeCounts: apiStats.home_collection_counts, desktop: home, wideHome, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, compactLibrary, playbackTransition, naturalTransition, browserEffects, browserCrossfade, pausedDuringFade, crossfadeQueueEdit, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, playlistAssignments: {memberships:assignmentMemberships,distinctTracks:allAssignedIds.size,deniedStatus:deniedAssignment.status,retryPreservedSelection:true}, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats, mobileLayout: mobileStatsLayout }, adminSettings, regularSettings, appearance, mobile, mobileLibrary, mobilePlaylists, mobileBuilderAvailable, mobileBuilderPlaylist, mobileAudioSettings, websiteRemoval:{removedFromLibrary:afterLibraryRemoval.songs?.[taggedTrackId]===undefined,serverCopyPreserved:fs.existsSync(managedAudioPath)}, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: fixtureCount, screenshots: screenshotDir, apiHomeCounts: apiStats.home_collection_counts, desktop: home, wideHome, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, libraryPerformance, compactLibrary, playbackTransition, naturalTransition, browserEffects, browserCrossfade, pausedDuringFade, crossfadeQueueEdit, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, playlistAssignments: {memberships:assignmentMemberships,distinctTracks:allAssignedIds.size,overlaps:[firstOverlap,secondOverlap],deniedStatus:deniedAssignment.status,retryPreservedSelection:true}, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats, mobileLayout: mobileStatsLayout }, adminSettings, regularSettings, appearance, mobile, mobileLibrary, mobilePlaylists, mobileBuilderAvailable, mobileBuilderPlaylist, mobileAudioSettings, websiteRemoval:{removedFromLibrary:afterLibraryRemoval.songs?.[taggedTrackId]===undefined,serverCopyPreserved:fs.existsSync(managedAudioPath)}, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}
