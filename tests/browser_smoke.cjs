@@ -885,6 +885,21 @@ async function main() {
 
         await cdp.evaluate("document.querySelector('#btn_new_smart_playlist').click()");
         await waitFor("smart playlist rule editor", async () => await cdp.evaluate("!document.querySelector('#smart_modal').hidden && document.querySelector('#smart_rules .smart-rule-group')"));
+        const smartEditorFieldContract=await cdp.evaluate("(()=>{const row=document.querySelector('#smart_rules .smart-rule-condition');const field=row.querySelector('.smart-rule-field');const operator=row.querySelector('.smart-rule-operator');return [...field.options].map(option=>{field.value=option.value;field.dispatchEvent(new Event('change',{bubbles:true}));return [field.value,[...operator.options].map(item=>item.value)]})})()");
+        assert.deepEqual(smartEditorFieldContract,[
+            ["title",["contains","not_contains","eq","neq","gt","gte","lt","lte","in","not_in"]],
+            ["artist",["contains","not_contains","eq","neq","gt","gte","lt","lte","in","not_in"]],
+            ["album",["contains","not_contains","eq","neq","gt","gte","lt","lte","in","not_in"]],
+            ["genre",["contains","not_contains","eq","neq","gt","gte","lt","lte","in","not_in"]],
+            ["custom_tags",["contains","not_contains","eq","neq"]],
+            ["duration_seconds",["eq","neq","gt","gte","lt","lte"]],
+            ["added_at",["eq","neq","gt","gte","lt","lte","older_than_days","contains","not_contains","in","not_in"]],
+            ["play_count",["eq","neq","gt","gte","lt","lte"]],
+            ["skip_count",["eq","neq","gt","gte","lt","lte"]],
+            ["last_played_at",["eq","neq","gt","gte","lt","lte","older_than_days","contains","not_contains","in","not_in"]],
+            ["favorite",["eq","neq"]],
+            ["playlist_ids",["contains","not_contains","eq","neq"]],
+        ],"the rendered editor must retain all supported fields and field-specific comparisons");
         await cdp.evaluate("(()=>{document.querySelector('#smart_name').value='Chrome nested';const root=document.querySelector('#smart_rules .smart-rule-group');root.querySelector('.smart-rule-condition button').click();[...root.querySelectorAll('.smart-rule-group-controls button')].find(button=>button.textContent.trim()==='Add group').click();const groups=document.querySelectorAll('#smart_rules .smart-rule-group');const nested=groups[1];nested.querySelector('.smart-rule-logic').value='or';nested.querySelector('.smart-rule-logic').dispatchEvent(new Event('change',{bubbles:true}));const add=[...nested.querySelectorAll('.smart-rule-group-controls button')].find(button=>button.textContent.trim()==='Add condition');add.click();add.click();const rows=nested.querySelectorAll('.smart-rule-condition');rows[0].querySelector('.smart-rule-field').value='title';rows[0].querySelector('.smart-rule-field').dispatchEvent(new Event('change',{bubbles:true}));rows[0].querySelector('.smart-rule-value').value='Browser Fixture 02';rows[1].querySelector('.smart-rule-field').value='album';rows[1].querySelector('.smart-rule-field').dispatchEvent(new Event('change',{bubbles:true}));rows[1].querySelector('.smart-rule-value').value='never-match-smoke'})()");
         await captureScreenshot(cdp,"desktop-smart-rule-editor");
         await cdp.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(150);
@@ -1482,6 +1497,7 @@ async function main() {
             const rows=await(await fetch(`${base}/api/playlists`,{headers:{cookie:readerCookie}})).json();
             return rows.find(row=>row.id===ownerPlaylistId)?.pinned===true;
         });
+        await waitFor("listener pin control refreshed",async()=>await cdp.evaluate(`(()=>{const button=document.querySelector('#playlist_list [data-playlist-id="${ownerPlaylistId}"] .pin-btn');return !!button&&!button.disabled&&button.classList.contains('active')})()`));
         const ownerPlaylistRows=await(await fetch(`${base}/api/playlists`,{headers:{cookie}})).json();
         const ownerPinAfterListenerPin=ownerPlaylistRows.find(row=>row.id===ownerPlaylistId);
         assert.equal(ownerPinAfterListenerPin.pinned,false,"pinning from the listener account must not change the owner's playlist preference");
@@ -1490,6 +1506,7 @@ async function main() {
             const rows=await(await fetch(`${base}/api/playlists`,{headers:{cookie:readerCookie}})).json();
             return rows.find(row=>row.id===ownerPlaylistId)?.pinned===false;
         });
+        await waitFor("listener unpin control refreshed",async()=>await cdp.evaluate(`(()=>{const button=document.querySelector('#playlist_list [data-playlist-id="${ownerPlaylistId}"] .pin-btn');return !!button&&!button.disabled&&!button.classList.contains('active')})()`));
         await cdp.evaluate(`(()=>document.querySelector('#playlist_list [data-playlist-id="${ownerPlaylistId}"] .list-item')?.click())()`);
         await waitFor("read-only shared playlist detail",async()=>await cdp.evaluate(`document.querySelector('#playlist_title')?.textContent.trim()==='V2 assignment A' && document.querySelector('#playlist_detail_summary')?.textContent.includes('Shared by browser-test') && document.querySelector('#btn_build_playlist').hidden && document.querySelector('#btn_delete_playlist').hidden && document.querySelector('#btn_toggle_playlist_visibility').hidden`));
         await captureScreenshot(cdp,"desktop-playlist-shared-listener");

@@ -618,6 +618,30 @@ test("builder composes nested rules with search, retaining top-level sort and li
     assert.equal(query.logic,"and");assert.equal(query.rules.length,3);assert.equal(query.rules[2].logic,"or");
     assert.deepEqual(query.sort,advanced.sort);assert.equal(query.limit,20);
 });
+test("smart rule editor exposes all supported fields with typed comparison values",()=>{
+    const supported={
+        title:["contains","not_contains","eq","neq","gt","gte","lt","lte","in","not_in"],
+        artist:["contains","not_contains","eq","neq","gt","gte","lt","lte","in","not_in"],
+        album:["contains","not_contains","eq","neq","gt","gte","lt","lte","in","not_in"],
+        genre:["contains","not_contains","eq","neq","gt","gte","lt","lte","in","not_in"],
+        custom_tags:["contains","not_contains","eq","neq"],
+        duration_seconds:["eq","neq","gt","gte","lt","lte"],
+        added_at:["eq","neq","gt","gte","lt","lte","older_than_days","contains","not_contains","in","not_in"],
+        play_count:["eq","neq","gt","gte","lt","lte"],
+        skip_count:["eq","neq","gt","gte","lt","lte"],
+        last_played_at:["eq","neq","gt","gte","lt","lte","older_than_days","contains","not_contains","in","not_in"],
+        favorite:["eq","neq"],
+        playlist_ids:["contains","not_contains","eq","neq"],
+    };
+    for(const [field,expected] of Object.entries(supported))assert.deepEqual(ui.ruleOperators(field).map(([operator])=>operator),expected,field);
+    for(const field of ["duration_seconds","play_count","skip_count"])assert.equal(ui.parseRuleValue(field,"gte","12"),12);
+    for(const field of ["added_at","last_played_at"])assert.deepEqual(ui.parseRuleValue(field,"in",'["2026-01-01",""]'),["2026-01-01",""]);
+    assert.equal(ui.parseRuleValue("favorite","eq","FALSE"),false);
+    assert.deepEqual(ui.parseRuleValue("custom_tags","eq",'["Jazz","Live"]'),["Jazz","Live"]);
+    assert.deepEqual(ui.parseRuleValue("playlist_ids","neq",'["mix-a"]'),["mix-a"]);
+    assert.equal(ui.parseRuleValue("title","eq",""),"");
+    for(const [field,operator,value] of [["duration_seconds","gte","nope"],["favorite","eq","yes"],["added_at","older_than_days","0"],["artist","invalid","x"]])assert.throws(()=>ui.parseRuleValue(field,operator,value),field+" "+operator);
+});
 test("builder mutations follow visible order, confirm membership, and block filtered reorder",async()=>{
     const a=createHarness(html,ui);await settle();a.app.setView("playlists");
     await a.app.selectPlaylist("local","pl1");await a.app.openPlaylistBuilder();
