@@ -55,7 +55,9 @@
                     </details>
                 </div>
                 <div class="cmd-heading"><h1 class="cmd-title" id="view_title">Home</h1><div class="cmd-status" id="view_status">Loading…</div></div>
-                <div class="cmd-actions" id="cmd_library_tools" hidden>
+                <div class="library-controls" id="library_controls" hidden>
+                    <button class="btn btn-secondary btn-sm library-controls-toggle" id="library_controls_toggle" type="button" aria-expanded="false" aria-controls="cmd_library_tools">Sort, filters and import</button>
+                    <div class="cmd-actions" id="cmd_library_tools">
                     <select class="select select-sm" id="song_sort" title="Sort">
                         <option value="recent">Recently added</option>
                         <option value="plays">Most played</option>
@@ -79,6 +81,7 @@
                     <input id="import_music_folder" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" webkitdirectory directory multiple hidden>
                     <select class="select select-sm" id="import_server_root" aria-label="Configured server music folder" hidden></select>
                     <button class="btn btn-secondary btn-sm" id="btn_scan_server_folder" type="button" hidden>Scan server folder</button>
+                    </div>
                 </div>
             </header>
             <div id="library_state_panel" role="status" aria-live="polite">Loading your music library…</div>
@@ -87,8 +90,10 @@
             <section class="view" id="view_home" hidden>
                 <div class="panel home-welcome">
                     <div><div class="panel-title" id="home_greeting">Your music, ready to play</div><div class="home-subtitle">Pick up where you left off or rediscover your collection.</div></div>
-                    <div class="home-actions"><button class="btn btn-secondary" id="home_open_library" type="button">Open library</button><button class="btn btn-secondary" id="home_configure" type="button">Configure Home</button></div>
                 </div>
+                <div class="home-empty-onboarding" id="home_empty_onboarding" hidden><div><strong>Your library is ready when you are.</strong><span>Import your music from this website, then create playlists to shape your collection.</span></div><div class="home-actions"><button class="btn btn-primary btn-sm" id="home_import_music" type="button">Import music</button><button class="btn btn-secondary btn-sm" id="home_open_playlists" type="button">Create a playlist</button></div></div>
+                <div class="home-quick-grid" id="home_quick_access" aria-label="Quick access"></div>
+                <section class="home-rediscover" id="home_rediscover" hidden><div class="home-rediscover-copy"><span class="home-eyebrow">A little farther back in your library</span><strong id="home_rediscover_title">Rediscover</strong><span id="home_rediscover_summary"></span></div><div class="home-rediscover-actions"><button class="btn btn-primary btn-sm" type="button" id="home_rediscover_play">Play</button><button class="btn btn-secondary btn-sm" type="button" id="home_rediscover_browse">Browse</button></div></section>
                 <div class="home-columns">
                     <section class="panel home-section" data-home-section="recently_played"><div class="panel-header"><div><div class="panel-title">Recently played</div><div class="home-section-count" data-home-count="recently_played"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="recently_played">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="recently_played">View all</button></div></div><div id="home_recent" class="home-track-list"></div></section>
                     <section class="panel home-section" data-home-section="favorites"><div class="panel-header"><div><div class="panel-title">Favorites</div><div class="home-section-count" data-home-count="favorites"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="favorites">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="favorites">View all</button></div></div><div id="home_favorites" class="home-track-list"></div></section>
@@ -139,7 +144,17 @@
                             </div>
                         </div>
                         <input id="playlist_overview_search" type="search" placeholder="Find a playlist" aria-label="Find a playlist">
-                        <div class="playlist-overview-filters"><select class="select select-sm" id="playlist_type_filter" aria-label="Playlist type"><option value="all">All</option><option value="local">Manual</option><option value="smart">Smart</option><option value="imported">Imported</option></select><select class="select select-sm" id="playlist_overview_sort" aria-label="Playlist order"><option value="pinned">Pinned first</option><option value="updated">Recently updated</option><option value="name">Name A–Z</option><option value="count">Most tracks</option></select></div>
+                        <div class="playlist-overview-filters">
+                            <div class="playlist-type-chips" id="playlist_type_chips" role="group" aria-label="Filter playlists by type">
+                                <button class="filter-chip" type="button" data-playlist-filter="all" aria-pressed="true">All</button>
+                                <button class="filter-chip" type="button" data-playlist-filter="local" aria-pressed="false">Manual</button>
+                                <button class="filter-chip" type="button" data-playlist-filter="smart" aria-pressed="false">Smart</button>
+                                <button class="filter-chip" type="button" data-playlist-filter="imported" aria-pressed="false">Imported</button>
+                            </div>
+                            <select class="select select-sm" id="playlist_type_filter" aria-label="Playlist type" hidden><option value="all">All</option><option value="local">Manual</option><option value="smart">Smart</option><option value="imported">Imported</option></select>
+                            <button class="btn btn-secondary btn-sm" type="button" id="playlist_view_toggle" aria-pressed="false">Grid view</button>
+                            <select class="select select-sm" id="playlist_overview_sort" aria-label="Playlist order"><option value="pinned">Pinned first</option><option value="updated">Recently updated</option><option value="name">Name A–Z</option><option value="count">Most tracks</option></select>
+                        </div>
                         <div class="list" id="playlist_list"></div>
                     </div>
 
@@ -203,6 +218,7 @@
                     <nav class="settings-nav" aria-label="Settings sections" role="tablist">
                         <button class="settings-tab active" id="settings_tab_playback" type="button" role="tab" aria-controls="settings_panel_playback" aria-selected="true" data-settings-tab="playback">Playback</button>
                         <button class="settings-tab" id="settings_tab_appearance" type="button" role="tab" aria-controls="settings_panel_appearance" aria-selected="false" data-settings-tab="appearance">Appearance</button>
+                        <button class="settings-tab" id="settings_tab_home" type="button" role="tab" aria-controls="settings_panel_home" aria-selected="false" data-settings-tab="home">Home</button>
                         <button class="settings-tab" id="settings_tab_account" type="button" role="tab" aria-controls="settings_panel_account" aria-selected="false" data-settings-tab="account">Account</button>
                         <button class="settings-tab" id="settings_tab_devices" type="button" role="tab" aria-controls="settings_panel_devices" aria-selected="false" data-settings-tab="devices">Devices</button>
                         <button class="settings-tab" id="settings_tab_library" type="button" role="tab" aria-controls="settings_panel_library" aria-selected="false" data-settings-tab="library">Library &amp; sharing</button>
@@ -234,6 +250,11 @@
                             <p class="stat-sub">Layout choices are saved in this browser on this device.</p>
                             <label class="field">Library density<select class="select" id="settings_density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label>
                             <div class="settings-actions"><button class="btn btn-secondary btn-sm" id="settings_toggle_navigation" type="button">Toggle navigation width</button><button class="btn btn-secondary btn-sm" id="settings_toggle_queue" type="button">Show or hide queue</button></div>
+                        </section>
+                        <section class="panel settings-panel" id="settings_panel_home" role="tabpanel" aria-labelledby="settings_tab_home" hidden>
+                            <div class="panel-header"><div class="panel-title">Home layout</div></div>
+                            <p class="stat-sub">Choose Home shortcuts, section visibility, order and discovery rules for this account.</p>
+                            <button class="btn btn-primary btn-sm" id="home_configure" type="button">Customize Home</button>
                         </section>
                         <section class="panel settings-panel" id="settings_panel_account" role="tabpanel" aria-labelledby="settings_tab_account" hidden>
                             <div class="panel-header"><div class="panel-title">Signed-in account</div></div>
@@ -348,7 +369,7 @@
     <div class="modal-backdrop" id="home_preferences_backdrop" hidden></div>
     <div class="modal" id="home_preferences_modal" hidden role="dialog" aria-modal="true" aria-labelledby="home_preferences_title">
         <div class="modal-header"><div class="modal-title" id="home_preferences_title">Configure Home</div><button class="icon-btn" id="home_preferences_close" type="button" title="Close">x</button></div>
-        <div class="modal-body"><div class="confirm-text">Choose and order Home sections. Edit collection rules here; changes are saved together when you select Save Home.</div><div id="home_section_options" class="home-section-options"></div></div>
+        <div class="modal-body"><div class="confirm-text">Choose up to six quick shortcuts, then choose and order Home sections. Changes are saved to this account.</div><h3>Quick access</h3><div id="home_shortcut_options" class="home-section-options"></div><h3>Home sections</h3><div id="home_section_options" class="home-section-options"></div></div>
         <div class="modal-footer"><button class="btn btn-secondary" id="home_preferences_reset" type="button">Restore defaults</button><button class="btn btn-secondary" id="home_preferences_cancel" type="button">Cancel</button><button class="btn btn-primary" id="home_preferences_save" type="button">Save Home</button></div>
     </div>
 
@@ -584,6 +605,9 @@
             playlists: [],
             smartPlaylists: [],
             homeSections: HOME_SECTIONS.map(([id]) => id),
+            homeShortcuts: ["section:favorites", "section:recently_added"],
+            homeDefaultShortcuts: ["section:favorites", "section:recently_added"],
+            homeShortcutDraft: null,
             homeRules: {},
             homeDefaults: {},
             homeDefaultSections: HOME_SECTIONS.map(([id]) => id),
@@ -1492,7 +1516,7 @@
             $("#view_playlists").hidden = view !== "playlists";
             $("#view_stats").hidden = view !== "stats";
             $("#view_account").hidden = view !== "account";
-            $("#cmd_library_tools").hidden = view !== "library";
+            $("#library_controls").hidden = view !== "library";
             for (const button of $$(".rail-nav .rail-item")) {
                 if (button.classList.contains("active")) button.setAttribute("aria-current", "page");
                 else button.removeAttribute("aria-current");
@@ -1612,6 +1636,8 @@
             state.playlists = playlists;
             state.smartPlaylists = smartPlaylists;
             state.homeSections = preferences.home_sections || HOME_SECTIONS.map(([id]) => id);
+            state.homeShortcuts = Array.isArray(preferences.home_shortcuts) ? preferences.home_shortcuts : ["section:favorites", "section:recently_added"];
+            state.homeDefaultShortcuts = Array.isArray(preferences.home_default_shortcuts) ? preferences.home_default_shortcuts : ["section:favorites", "section:recently_added"];
             state.homeRules = preferences.home_rules || {};
             state.homeDefaults = preferences.home_default_rules || {};
             state.homeDefaultSections = preferences.home_default_sections || HOME_SECTIONS.map(([id]) => id);
@@ -1773,6 +1799,27 @@
         }
 
         function homeLabel(id) { return HOME_SECTIONS.find(([key]) => key === id)?.[1] || "Collection"; }
+        function homeShortcutOptions() {
+            const sections = HOME_SECTIONS.filter(([id]) => id !== "manual_playlists" && id !== "smart_playlists").map(([id,label]) => ({id:"section:"+id,label}));
+            const playlists = state.playlists.map(row => ({id:"manual:"+row.id,label:"Playlist · "+row.name}));
+            const smart = state.smartPlaylists.map(row => ({id:"smart:"+row.id,label:"Smart · "+row.name}));
+            return sections.concat(playlists,smart);
+        }
+        function renderHomeShortcuts() {
+            const host = $("#home_quick_access"), available = new Map(homeShortcutOptions().map(row=>[row.id,row]));
+            const selected = (state.homeShortcuts||[]).filter(id=>available.has(id)).slice(0,6);
+            host.replaceChildren();
+            for (const id of selected) {
+                const item=available.get(id), playlist=id.startsWith("manual:")||id.startsWith("smart:");
+                let count=0;
+                if(playlist){const list=id.startsWith("smart:")?state.smartPlaylists:state.playlists;count=Number(list.find(row=>id.endsWith(":"+row.id))?.count)||0;}
+                else count=Number(state.stats?.home_collection_counts?.[id.slice(8)])||0;
+                const card=document.createElement("div");card.className="home-quick-card";
+                card.innerHTML='<button class="home-quick-open" type="button" data-home-shortcut="'+escapeHtml(id)+'"><span>'+escapeHtml(item.label)+'</span><small>'+MusicShell.countLabel(count,playlist?"track":"track")+'</small></button><button class="icon-btn icon-btn-xs" type="button" data-home-shortcut-play="'+escapeHtml(id)+'" aria-label="Play '+escapeHtml(item.label)+'" '+(count?"":"disabled")+'>'+MusicShell.icon("play")+'</button>';
+                host.appendChild(card);
+            }
+            host.hidden=!selected.length;
+        }
         function renderHome() {
             if (!state.catalogReady) return;
             const context = state.library?.context || {};
@@ -1781,14 +1828,15 @@
             const counts = state.stats?.home_collection_counts || {};
             for (const section of $$("[data-home-section]")) {
                 const id = section.dataset.homeSection;
-                section.hidden = !state.homeSections.includes(id);
+                section.hidden = !state.songs.length || !state.homeSections.includes(id);
                 section.style.order = String(state.homeSections.indexOf(id));
                 const count = id === "manual_playlists" ? state.playlists.length : id === "smart_playlists" ? state.smartPlaylists.length : counts[id] ?? (collections[id] || []).length;
                 setText(section.querySelector("[data-home-count]"), MusicShell.countLabel(count,id.endsWith("playlists")?"collection":"track"));
                 const play = section.querySelector("[data-home-play-all]");
                 if (play) play.disabled = count === 0;
+                if (count === 0) section.hidden = true;
             }
-            const renderRows = (id, emptyText) => (collections[id] || []).slice(0,8).filter(row => state.library.songs[row.video_id]).map(row => {
+            const renderRows = (id, emptyText) => (collections[id] || []).slice(0,5).filter(row => state.library.songs[row.video_id]).map(row => {
                 const vid = row.video_id, song = state.library.songs[vid];
                 const title = song.title_override || song.title || vid;
                 const fav = !!song.favorite;
@@ -1803,13 +1851,25 @@
                 ["rarely_played","home_rare","No tracks match the rarely played rules."],
                 ["unplayed_tracks","home_unplayed","No tracks match the unplayed rules."]
             ]) $("#"+target).innerHTML = renderRows(section,empty);
-            const playlistRows = (rows,smart) => rows.slice(0,8).map(pl => {
+            const playlistRows = (rows,smart) => rows.slice(0,5).map(pl => {
                 const type = smart ? "smart" : pl.type;
                 const attrs = ' data-home-playlist="'+escapeHtml(pl.id)+'" data-home-playlist-type="'+escapeHtml(type)+'"';
                 return '<div class="home-song-row home-collection-row"><button class="home-song-main" type="button"'+attrs+'>'+MusicShell.icon("list")+'<span><strong>'+escapeHtml(pl.name)+'</strong><small>'+escapeHtml(smart?"Smart playlist":type==="local"?"Manual playlist":"Imported playlist")+' · '+MusicShell.countLabel(Number(pl.count)||0,"track")+'</small></span></button><button type="button" class="icon-btn icon-btn-xs" data-home-play-playlist="'+escapeHtml(pl.id)+'" data-home-playlist-type="'+escapeHtml(type)+'" aria-label="Play '+escapeHtml(pl.name)+'">'+MusicShell.icon("play")+'</button></div>';
             }).join("") || '<div class="empty">No collections yet.</div>';
             $("#home_playlists").innerHTML = playlistRows(state.playlists,false);
             $("#home_smart").innerHTML = playlistRows(state.smartPlaylists,true);
+            const empty=!state.songs.length;
+            $("#home_empty_onboarding").hidden=!empty;
+            renderHomeShortcuts();
+            const featured=["forgotten_favorites","rarely_played","unplayed_tracks","frequently_played","recently_added"].find(id=>Number(counts[id]??collections[id]?.length)>0);
+            const card=$("#home_rediscover");card.hidden=empty||!featured;
+            if(featured){card.dataset.collection=featured;setText($("#home_rediscover_title"),homeLabel(featured));setText($("#home_rediscover_summary"),MusicShell.countLabel(Number(counts[featured]??collections[featured]?.length)||0,"track")+" to revisit");}
+        }
+
+        function renderHomeShortcutOptions() {
+            const host=$("#home_shortcut_options"), options=homeShortcutOptions(), selected=new Set(state.homeShortcutDraft||[]);
+            host.innerHTML=options.map(item=>'<div class="home-section-option"><label><input type="checkbox" data-home-shortcut-option="'+escapeHtml(item.id)+'" '+(selected.has(item.id)?"checked":"")+'><span>'+escapeHtml(item.label)+'</span></label></div>').join("")||'<div class="empty">Create a playlist to pin it here.</div>';
+            for(const input of host.querySelectorAll("input"))input.disabled=!input.checked&&selected.size>=6;
         }
 
         function renderHomePreferencesDraft() {
@@ -1818,9 +1878,11 @@
             $("#home_section_options").innerHTML = draft.order.map((id,index) =>
                 '<div class="home-section-option"><label><input type="checkbox" data-home-enabled="'+id+'" '+(draft.enabled.includes(id)?"checked":"")+'><span>'+escapeHtml(homeLabel(id))+'</span></label><div class="home-order-actions"><button class="icon-btn icon-btn-xs" type="button" data-home-move="'+id+'" data-direction="-1" aria-label="Move '+escapeHtml(homeLabel(id))+' up" '+(index===0?"disabled":"")+'>'+MusicShell.icon("up")+'</button><button class="icon-btn icon-btn-xs" type="button" data-home-move="'+id+'" data-direction="1" aria-label="Move '+escapeHtml(homeLabel(id))+' down" '+(index===draft.order.length-1?"disabled":"")+'>'+MusicShell.icon("down")+'</button>'+(draft.rules[id]?'<button class="btn btn-secondary btn-sm" type="button" data-home-rule="'+id+'">Edit rules</button>':'')+'</div></div>'
             ).join("");
+            renderHomeShortcutOptions();
         }
         function openHomePreferences() {
             state.homeDraft = MusicShell.homeDraft(state.homeSections,HOME_SECTIONS.map(([id])=>id),state.homeRules);
+            state.homeShortcutDraft = state.homeShortcuts.slice();
             renderHomePreferencesDraft();
             $("#home_preferences_backdrop").hidden = false;
             $("#home_preferences_modal").hidden = false;
@@ -1829,6 +1891,7 @@
             $("#home_preferences_backdrop").hidden = true;
             $("#home_preferences_modal").hidden = true;
             state.homeDraft = null;
+            state.homeShortcutDraft = null;
         }
         async function saveHomePreferences() {
             if (!state.homeDraft) return;
@@ -1836,8 +1899,9 @@
             if (button.disabled) return;
             button.disabled = true;
             try {
-                const result = await apiSend("/api/preferences", "PUT", MusicShell.homeDraftPayload(state.homeDraft));
+                const result = await apiSend("/api/preferences", "PUT", {...MusicShell.homeDraftPayload(state.homeDraft),home_shortcuts:state.homeShortcutDraft||[]});
                 state.homeSections = result.home_sections;
+                state.homeShortcuts = result.home_shortcuts || [];
                 state.homeRules = result.home_rules || state.homeRules;
                 closeHomePreferences();
                 await refresh();
@@ -1879,7 +1943,7 @@
         }
 
         function switchSettingsTab(name) {
-            const sections = ["playback", "appearance", "account", "devices", "library", "server"];
+            const sections = ["playback", "appearance", "home", "account", "devices", "library", "server"];
             if (!sections.includes(name) || (name === "server" && state.library?.context?.role !== "admin")) return;
             for (const section of sections) {
                 const button = $("#settings_tab_" + section);
@@ -2137,8 +2201,22 @@
         function renderPlaylistsList() {
             const list=$("#playlist_list");
             list.replaceChildren();
-            const overview=MusicShell.playlistOverview(state.playlists,state.smartPlaylists,$("#playlist_overview_search").value,$("#playlist_type_filter").value||"all",$("#playlist_overview_sort").value||"pinned");
-            if(!overview.length)list.innerHTML='<div class="empty">No playlists match this view.</div>';
+            list.closest?.(".split")?.classList.toggle("playlist-overview-mode",!state.selectedPlaylist);
+            const typeFilter=$("#playlist_type_filter").value||"all";
+            for(const chip of $$("#playlist_type_chips [data-playlist-filter]"))chip.setAttribute("aria-pressed",String(chip.dataset.playlistFilter===typeFilter));
+            const account=state.library?.context?.user_id||"anonymous";
+            let viewMode="list";
+            try { viewMode=localStorage.getItem(`sp_playlist_view:${account}`)==="grid"?"grid":"list"; } catch (_) {}
+            list.dataset.view=viewMode;
+            const viewToggle=$("#playlist_view_toggle");
+            viewToggle.textContent=viewMode==="grid"?"List view":"Grid view";
+            viewToggle.setAttribute("aria-pressed",String(viewMode==="grid"));
+            viewToggle.setAttribute("aria-label",viewMode==="grid"?"Switch to list view":"Switch to grid view");
+            const overview=MusicShell.playlistOverview(state.playlists,state.smartPlaylists,$("#playlist_overview_search").value,typeFilter,$("#playlist_overview_sort").value||"pinned");
+            if(!overview.length){
+                if(!state.playlists.length&&!state.smartPlaylists.length&&typeFilter==="all"&&!$("#playlist_overview_search").value.trim())list.innerHTML='<div class="empty playlist-empty"><strong>No playlists yet</strong><span>Make a manual playlist or describe rules for a smart collection.</span><div><button class="btn btn-primary btn-sm" type="button" data-empty-create-manual>Create playlist</button><button class="btn btn-secondary btn-sm" type="button" data-empty-create-smart>Create smart playlist</button></div></div>';
+                else list.innerHTML='<div class="empty">No playlists match this view.</div>';
+            }
             for(const pl of overview){
                 const row=document.createElement("div");row.className="list-row";row.dataset.playlistId=pl.id;
                 const active=state.selectedPlaylist?.type===pl.type&&state.selectedPlaylist.id===pl.id;
@@ -2231,7 +2309,7 @@
                     <thead>
                         <tr>
                             <th style="width: 54px;">Fav</th>
-                            <th style="width: 56px;">Play</th>
+                            <th class="library-play-column" style="width: 56px;">Play</th>
                             <th>Title</th>
                             <th style="width: 76px; text-align:right;">Dur</th>
                             <th style="width: 64px;">Actions</th>
@@ -2798,7 +2876,7 @@
                         <tr>
                             <th style="width: 40px;"><input class="rowcheck" id="select_visible" type="checkbox" title="Select visible"></th>
                             <th style="width: 54px;">Fav</th>
-                            <th style="width: 56px;">Play</th>
+                            <th class="library-play-column" style="width: 56px;">Play</th>
                             <th>Title / Artist</th>
                             <th class="library-album-column" data-library-column="album">Album</th><th class="library-plays-column" data-library-column="plays">Plays</th>
                             <th class="library-duration-column" data-library-column="duration" style="width: 76px; text-align:right;">Dur</th>
@@ -2814,10 +2892,12 @@
                             <tr data-index="${idx}"${state.queue[state.queueIndex]===t.video_id?' class="library-current"':""}>
                                 <td><input class="rowcheck" data-index="${idx}" type="checkbox" ${state.selectedSongs.has(t.video_id) ? "checked" : ""}></td>
                                 <td><button class="icon-btn ${fav ? "active" : ""}" data-action="fav" data-video="${escapeHtml(t.video_id)}" title="${fav ? "Unfavorite" : "Favorite"}">${MusicShell.icon(fav ? "heartFilled" : "heart")}</button></td>
-                                <td><button class="icon-btn" data-action="play" data-index="${idx}" title="${t.health_status==="ok"?"Play":"Track unavailable"}" aria-label="Play" ${t.health_status==="ok"?"":"disabled"}>${MusicShell.icon("play")}</button></td>
+                                <td class="library-play-column"><button class="icon-btn" data-action="play" data-index="${idx}" title="${t.health_status==="ok"?"Play":"Track unavailable"}" aria-label="Play" ${t.health_status==="ok"?"":"disabled"}>${MusicShell.icon("play")}</button></td>
                                 <td>
-                                    <div class="t-title">${escapeHtml(title)}</div>
-                                    <div class="t-sub">${escapeHtml(t.artist || "")}${t.tags?.length ? " · " + escapeHtml(t.tags.join(", ")) : ""} ${songHealthBadge(t.video_id)}</div>
+                                    <button class="library-title-play" data-action="play" data-index="${idx}" title="${t.health_status==="ok"?"Play":"Track unavailable"}" ${t.health_status==="ok"?"":"disabled"}>
+                                        <span class="t-title">${escapeHtml(title)}</span>
+                                        <span class="t-sub">${escapeHtml(t.artist || "")}${t.tags?.length ? " · " + escapeHtml(t.tags.join(", ")) : ""} ${songHealthBadge(t.video_id)}</span>
+                                    </button>
                                 </td>
                                 <td class="library-album-column" data-library-column="album">${escapeHtml(t.album||"—")}</td><td class="library-plays-column" data-library-column="plays">${t.play_count||0}</td>
                                 <td class="dur library-duration-column" data-library-column="duration">${escapeHtml(dur)}</td>
@@ -3236,16 +3316,30 @@
             if(d.statBucket)setText($("#stat_chart_detail"),d.statBucket);
         });
         $("#nav_account").addEventListener("click", () => { setView("account"); switchSettingsTab("account"); });
-        $("#home_open_library").addEventListener("click", () => { state.homeCollection=null;state.statsFocus=null; setView("library"); });
         $("#clear_home_collection").addEventListener("click",()=>{state.homeCollection=null;setView("library");});
         $("#home_configure").addEventListener("click", openHomePreferences);
+        $("#home_import_music").addEventListener("click",()=>{setView("library");$("#import_music_files").click();});
+        $("#home_open_playlists").addEventListener("click",()=>{setView("playlists");$("#btn_new_playlist").click();});
+        $$("#home_rediscover_play,#home_rediscover_browse").forEach(button=>button.addEventListener("click",()=>openHomeCollection($("#home_rediscover").dataset.collection,button.id.endsWith("play")?"play":"view").catch(err=>toast(err.message||err))));
+        $("#library_controls_toggle").addEventListener("click", () => {
+            const wrapper=$("#library_controls");
+            const expanded=wrapper.classList.toggle("expanded");
+            $("#library_controls_toggle").setAttribute("aria-expanded",String(expanded));
+        });
         $("#home_preferences_close").addEventListener("click", closeHomePreferences);
         $("#home_preferences_cancel").addEventListener("click", closeHomePreferences);
         $("#home_preferences_backdrop").addEventListener("click", closeHomePreferences);
         $("#home_preferences_reset").addEventListener("click",()=>{
             if (!state.homeDraft || !Object.keys(state.homeDefaults).length) return toast("Refresh to load default rules.");
             state.homeDraft = MusicShell.resetHomeDraft(state.homeDraft,state.homeDefaultSections,state.homeDefaults);
+            state.homeShortcutDraft=state.homeDefaultShortcuts.slice();
             renderHomePreferencesDraft();
+        });
+        $("#home_shortcut_options").addEventListener("change",event=>{
+            const id=event.target.dataset.homeShortcutOption;if(!id||!state.homeShortcutDraft)return;
+            state.homeShortcutDraft=state.homeShortcutDraft.filter(item=>item!==id);
+            if(event.target.checked){if(state.homeShortcutDraft.length>=6){event.target.checked=false;return toast("Choose up to six shortcuts.");}state.homeShortcutDraft.push(id);}
+            renderHomeShortcutOptions();
         });
         $("#home_section_options").addEventListener("change",event=>{
             const id=event.target.dataset.homeEnabled, draft=state.homeDraft;
@@ -3255,11 +3349,12 @@
         });
         $("#home_preferences_save").addEventListener("click", () => saveHomePreferences().catch(err => toast(err.message || err)));
         $("#home_new_smart_playlist").addEventListener("click", () => openSmartPlaylistEditor(null));
-        $(".home-columns").addEventListener("click", event => {
+        $("#view_home").addEventListener("click", event => {
             const button = event.target.closest("button");
             if (!button) return;
             const d = button.dataset;
             const fail = err=>toast(err.message || err);
+            if(d.homeShortcut||d.homeShortcutPlay){const key=d.homeShortcut||d.homeShortcutPlay;const [type,id]=key.split(":",2);if(type==="section")return openHomeCollection(id,d.homeShortcutPlay?"play":"view").catch(fail);if(d.homeShortcutPlay)return playHomePlaylist(type,id).catch(fail);setView("playlists");return selectPlaylist(type,id).catch(fail);}
             if (d.homePlayAll) return openHomeCollection(d.homePlayAll,"play").catch(fail);
             if (d.homeView) return openHomeCollection(d.homeView,"view").catch(fail);
             if (d.homeTrack) return openHomeCollection(d.section,"play",d.homeTrack).catch(fail);
@@ -3339,7 +3434,7 @@
                 if (String(err.message || err).includes("authentication_required")) window.location.href = "/auth/login";
             }
         });
-        for (const section of ["playback", "appearance", "account", "devices", "library", "server"]) {
+        for (const section of ["playback", "appearance", "home", "account", "devices", "library", "server"]) {
             $("#settings_tab_" + section).addEventListener("click", () => switchSettingsTab(section));
         }
         $("#settings_toggle_navigation").addEventListener("click", () => shellLayout.toggleRail());
@@ -3366,9 +3461,26 @@
 
 
         for(const id of ["playlist_overview_search","playlist_type_filter","playlist_overview_sort"])$("#"+id).addEventListener(id==="playlist_overview_search"?"input":"change",renderPlaylistsList);
+        $("#playlist_type_chips").addEventListener("click",event=>{
+            const chip=event.target.closest?.("[data-playlist-filter]")||event.target;
+            const type=chip.dataset?.playlistFilter;if(!type)return;
+            $("#playlist_type_filter").value=type;
+            renderPlaylistsList();
+        });
+        $("#playlist_view_toggle").addEventListener("click",()=>{
+            const account=state.library?.context?.user_id||"anonymous";
+            let current="list";
+            try { current=localStorage.getItem(`sp_playlist_view:${account}`)==="grid"?"grid":"list"; } catch (_) {}
+            try { localStorage.setItem(`sp_playlist_view:${account}`,current==="grid"?"list":"grid"); } catch (_) {}
+            renderPlaylistsList();
+        });
         $("#playlist_play_all").addEventListener("click",()=>{const data=state.currentPlaylistData;if(data)playPlaylistRows(data,data.tracks||[]);});
         $("#playlist_shuffle").addEventListener("click",()=>{const data=state.currentPlaylistData;if(data)playPlaylistRows(data,data.tracks||[],null,true);});
         $("#btn_new_playlist").addEventListener("click", () => openModal("new_playlist", null, ""));
+        $("#playlist_list").addEventListener("click",event=>{
+            if(event.target.closest("[data-empty-create-manual]"))openModal("new_playlist",null,"");
+            if(event.target.closest("[data-empty-create-smart]"))openSmartPlaylistEditor(null);
+        });
         $("#btn_new_smart_playlist").addEventListener("click", () => openSmartPlaylistEditor(null));
         $("#btn_edit_smart_playlist").addEventListener("click", () => {
             const playlist = (state.smartPlaylists || []).find(item => item.id === state.selectedPlaylist?.id);

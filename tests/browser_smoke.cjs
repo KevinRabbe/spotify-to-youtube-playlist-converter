@@ -140,7 +140,7 @@ class DevTools {
 
     async evaluate(expression) {
         const result = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-        if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
+        if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
         return result.result?.value;
     }
 
@@ -299,7 +299,18 @@ async function main() {
         assert.equal(home.title, "Home");
         assert.ok(home.addedTracks > 0, "Home should render imported synthetic tracks");
         assert.ok(home.width <= home.viewport + 1, `desktop page overflows horizontally: ${JSON.stringify(home)}`);
+        const homeFeatures=await cdp.evaluate("(()=>({shortcuts:document.querySelectorAll('#home_quick_access .home-quick-card').length,rediscover:document.querySelector('#home_rediscover').dataset.collection,featuredHidden:document.querySelector('#home_rediscover').hidden}))()");
+        assert.ok(homeFeatures.shortcuts>0,"Home should show configured account shortcuts");
+        assert.ok(homeFeatures.rediscover&&!homeFeatures.featuredHidden,"Home should feature a non-empty Rediscover collection");
         await captureScreenshot(cdp, "desktop-home");
+        const rediscoverCount=Number(apiStats.home_collection_counts[homeFeatures.rediscover]||0);
+        await cdp.evaluate("document.querySelector('#home_rediscover_play').click()");
+        await waitFor("full Rediscover collection queue",async()=>await cdp.evaluate(`document.querySelectorAll('#queue_list .queue-item').length===${rediscoverCount}`));
+        const rediscoverQueue=await cdp.evaluate("document.querySelectorAll('#queue_list .queue-item').length");
+        assert.equal(rediscoverQueue,rediscoverCount,"Rediscover Play should queue the full matching collection");
+        await cdp.evaluate("document.querySelector('#home_rediscover_browse').click()");
+        await waitFor("Rediscover browse opens the matching Library collection",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden && document.querySelector('#view_title').textContent.trim()==='Forgotten favorites'"));
+        await cdp.evaluate("document.querySelector('#nav_home').click()");
         await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
         await sleep(250);
         const wideHome = await cdp.evaluate("(()=>{const sections=[...document.querySelectorAll('[data-home-section]')].map(section=>({id:section.dataset.homeSection,hidden:section.hidden,rows:section.querySelectorAll('.home-song-row,.home-collection-row').length,height:section.getBoundingClientRect().height}));return {width:document.body.scrollWidth,viewport:innerWidth,height:innerHeight,sections,emptySections:sections.filter(section=>!section.hidden&&section.rows===0)}})()");
@@ -309,14 +320,18 @@ async function main() {
         await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
         await sleep(250);
 
-        await cdp.evaluate("document.querySelector('#home_configure').click()");
+        await cdp.evaluate("(()=>{document.querySelector('#nav_account').click();document.querySelector('#settings_tab_home').click();document.querySelector('#home_configure').click()})()");
         await waitFor("Home customization dialog", async () => await cdp.evaluate("!document.querySelector('#home_preferences_modal').hidden && document.querySelectorAll('#home_section_options [data-home-enabled]').length===9"));
-        await cdp.evaluate("(()=>{document.querySelector('#home_section_options [data-home-move=favorites]')?.click();const section=document.querySelector('#home_section_options [data-home-enabled=recently_added]');section.checked=false;section.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#home_preferences_save').click()})()");
-        await waitFor("saved Home layout", async () => await cdp.evaluate("document.querySelector('#home_preferences_modal').hidden && document.querySelector('[data-home-section=recently_added]').hidden && document.querySelector('[data-home-section=favorites]').style.order==='0' && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
+        await cdp.evaluate("(()=>{document.querySelector('#home_section_options [data-home-move=favorites]')?.click();const section=document.querySelector('#home_section_options [data-home-enabled=recently_added]');section.checked=false;section.dispatchEvent(new Event('change',{bubbles:true}));const shortcut=document.querySelector('#home_shortcut_options [data-home-shortcut-option=\\\"section:recently_played\\\"]');shortcut.checked=true;shortcut.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#home_preferences_save').click()})()");
+        const homeSaveState=await waitFor("saved Home layout or actionable save error", async () => await cdp.evaluate("document.querySelector('#home_preferences_modal').hidden ? 'saved' : (document.querySelector('#toast')?.textContent.trim() || false)"));
+        assert.equal(homeSaveState,"saved",`Home preferences save failed: ${homeSaveState}`);
+        await cdp.evaluate("document.querySelector('#nav_home').click()");
+        await waitFor("Home layout refresh", async () => await cdp.evaluate("document.querySelector('[data-home-section=recently_added]').hidden && document.querySelector('[data-home-section=favorites]').style.order==='0' && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
         const savedHomePreferences = await (await fetch(`${base}/api/preferences`, { headers: { cookie } })).json();
         assert.ok(!savedHomePreferences.home_sections.includes("recently_added"), "disabled Home sections should persist to the server");
         assert.equal(savedHomePreferences.home_sections[0], "favorites", "Home section ordering should persist to the server");
-        await cdp.evaluate("document.querySelector('#home_configure').click()");
+        assert.ok(savedHomePreferences.home_shortcuts.includes("section:recently_played"), "Home quick access should persist supported shortcuts to the account");
+        await cdp.evaluate("(()=>{document.querySelector('#nav_home').click();document.querySelector('#nav_account').click();document.querySelector('#settings_tab_home').click();document.querySelector('#home_configure').click()})()");
         await waitFor("Home collection rule customization", async () => await cdp.evaluate("!document.querySelector('#home_preferences_modal').hidden && !!document.querySelector('#home_section_options [data-home-rule=frequently_played]')"));
         await cdp.evaluate("document.querySelector('#home_section_options [data-home-rule=frequently_played]').click()");
         await waitFor("Home rule editor", async () => await cdp.evaluate("!document.querySelector('#smart_modal').hidden && document.querySelector('#smart_modal_title').textContent.includes('Frequently played')"));
@@ -420,8 +435,21 @@ async function main() {
 
         await cdp.evaluate("document.querySelector('#nav_playlists').click()");
         await waitFor("playlist overview", async () => await cdp.evaluate("!document.querySelector('#view_playlists').hidden && document.querySelectorAll('#playlist_list .list-row').length >= 2"));
+        const playlistOverviewLayout=await cdp.evaluate("(()=>({mode:document.querySelector('#view_playlists .split').classList.contains('playlist-overview-mode'),rightDisplay:getComputedStyle(document.querySelector('#view_playlists .split-right')).display,width:document.querySelector('#playlist_list').getBoundingClientRect().width,viewport:innerWidth}))()");
+        assert.equal(playlistOverviewLayout.mode,true,"playlist overview should occupy the full central workspace until a playlist is selected");
+        assert.equal(playlistOverviewLayout.rightDisplay,"none","overview should not leave a blank playlist-detail pane");
         const playlistRows = await cdp.evaluate(`Array.from(document.querySelectorAll('#playlist_list .list-row')).map(row=>row.dataset.playlistId)`);
         assert.ok(playlistRows.length >= 2, "manual and smart playlists should both render");
+        await cdp.evaluate("document.querySelector('#playlist_type_chips [data-playlist-filter=smart]').click()");
+        await waitFor("smart-only playlist filter", async () => await cdp.evaluate("document.querySelector('#playlist_type_chips [data-playlist-filter=smart]').getAttribute('aria-pressed')==='true' && [...document.querySelectorAll('#playlist_list .li-sub')].every(item=>item.textContent.startsWith('Smart'))"));
+        assert.ok(await cdp.evaluate("document.querySelectorAll('#playlist_list .list-row').length>0"),"smart filter should keep matching playlists");
+        await cdp.evaluate("document.querySelector('#playlist_type_chips [data-playlist-filter=all]').click()");
+        await cdp.evaluate("document.querySelector('#playlist_view_toggle').click()");
+        assert.equal(await cdp.evaluate("document.querySelector('#playlist_list').dataset.view==='grid' && document.querySelector('#playlist_view_toggle').getAttribute('aria-pressed')==='true'"),true,"grid view should toggle accessibly");
+        const playlistViewKey = `sp_playlist_view:${apiLibrary.context.user_id}`;
+        assert.equal(await cdp.evaluate(`localStorage.getItem(${JSON.stringify(playlistViewKey)})`),"grid","playlist view preference should persist per account");
+        await captureScreenshot(cdp,"desktop-playlists-grid");
+        await cdp.evaluate("document.querySelector('#playlist_view_toggle').click()");
         await waitFor("playlist overview confirmation toast dismissal", async () => await cdp.evaluate("document.querySelector('#toast').hidden"), 5000);
         await captureScreenshot(cdp, "desktop-playlists");
 
@@ -669,6 +697,8 @@ async function main() {
         assert.ok(readerCookie, "regular login should create a separate authenticated session");
         const readerTags = await (await fetch(`${base}/api/tags`, { headers: { cookie: readerCookie } })).json();
         assert.deepEqual(readerTags, [], "personal tags must not appear in another user's library");
+        const readerHomePreferences=await(await fetch(`${base}/api/preferences`,{headers:{cookie:readerCookie}})).json();
+        assert.deepEqual(readerHomePreferences.home_shortcuts,["section:favorites","section:recently_added"],"Home shortcuts must be account scoped and use safe defaults for another user");
         await cdp.send("Network.setCookie", { name: "session", value: readerCookie.slice("session=".length), url: base, httpOnly: true, sameSite: "Lax" });
         await cdp.send("Page.navigate", { url: base });
         await waitFor("regular account session", async () => await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelector('#nav_account')"));
@@ -679,6 +709,23 @@ async function main() {
         assert.equal(regularSettings.adminPanelHidden, true, "regular users must not see account administration");
         assert.equal(regularSettings.ownStorageVisible,true,"regular users should see their own storage allowance");
         assert.equal(regularSettings.adminStorageRows,0,"regular sessions must not retain other accounts' quota details");
+        await cdp.evaluate("document.querySelector('#nav_home').click()");
+        await waitFor("empty-account Home onboarding",async()=>await cdp.evaluate("!document.querySelector('#view_home').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
+        const emptyHome=await cdp.evaluate("(()=>({onboardingHidden:document.querySelector('#home_empty_onboarding').hidden,sections:[...document.querySelectorAll('[data-home-section]')].filter(row=>!row.hidden).length,shortcuts:document.querySelectorAll('#home_quick_access .home-quick-card').length,plays:document.querySelectorAll('#view_home [data-home-play-all]:not(:disabled)').length}))()");
+        assert.equal(emptyHome.onboardingHidden,false,"empty accounts should get import and playlist onboarding");
+        assert.equal(emptyHome.sections,0,"empty accounts should not see empty normal Home sections");
+        assert.equal(emptyHome.plays,0,"empty sections must not expose Play all");
+        await captureScreenshot(cdp,"desktop-home-empty");
+        await cdp.evaluate("document.querySelector('#nav_playlists').click()");
+        await waitFor("empty playlist overview choices",async()=>await cdp.evaluate("!!document.querySelector('#playlist_list [data-empty-create-manual]') && !!document.querySelector('#playlist_list [data-empty-create-smart]')"));
+        assert.equal(await cdp.evaluate("document.querySelector('#view_playlists .split').classList.contains('playlist-overview-mode') && getComputedStyle(document.querySelector('#view_playlists .split-right')).display==='none'"),true,"empty playlist overview should use the workspace without an empty detail editor");
+        await captureScreenshot(cdp,"desktop-playlists-empty");
+        await cdp.evaluate("document.querySelector('#playlist_list [data-empty-create-manual]').click()");
+        await waitFor("empty-state manual playlist creation",async()=>await cdp.evaluate("!document.querySelector('#modal').hidden"));
+        await cdp.evaluate("document.querySelector('#modal_cancel').click();document.querySelector('#playlist_list [data-empty-create-smart]').click()");
+        await waitFor("empty-state smart playlist creation",async()=>await cdp.evaluate("!document.querySelector('#smart_modal').hidden"));
+        await cdp.evaluate("document.querySelector('#smart_modal_cancel').click()");
+        await cdp.evaluate("document.querySelector('#nav_stats').click()");
         await cdp.evaluate("document.querySelector('#nav_stats').click()");
         await waitFor("account-isolated empty listening history", async () => await cdp.evaluate("!document.querySelector('#view_stats').hidden && document.querySelector('#stat_activity_status')?.textContent.includes('No recorded listening events')"));
         const emptyReaderStats = await cdp.evaluate(`(() => ({plays:document.querySelector('#stat_total_plays').textContent.trim(),tracks:document.querySelectorAll('#stat_top_songs .stat-row').length,recent:document.querySelector('#stat_recent').textContent.trim()}))()`);
@@ -695,15 +742,28 @@ async function main() {
         await captureScreenshot(cdp,"mobile-home");
         await cdp.evaluate("document.querySelector('#nav_library').click()");
         await waitFor("mobile Library layout", async () => await cdp.evaluate("!document.querySelector('#view_library').hidden && document.querySelectorAll('#library_content tbody tr').length>0"));
-        const mobileLibrary = await cdp.evaluate("(()=>({width:document.body.scrollWidth,viewport:innerWidth,tableWidth:document.querySelector('#library_content table')?.scrollWidth,tableViewport:document.querySelector('#library_content').clientWidth,rows:document.querySelectorAll('#library_content tbody tr').length,header:document.querySelector('#view_status').textContent.trim()}))()");
+        const mobileLibrary = await cdp.evaluate("(()=>{const table=document.querySelector('#library_content table'),row=table?.tBodies[0]?.rows[0];return {width:document.body.scrollWidth,viewport:innerWidth,tableWidth:table?.scrollWidth,tableBox:table?.getBoundingClientRect().width,tableViewport:document.querySelector('#library_content').clientWidth,columns:[...(row?.cells||[])].map(cell=>({width:cell.getBoundingClientRect().width,scrollWidth:cell.scrollWidth,clientWidth:cell.clientWidth})),controlsCollapsed:getComputedStyle(document.querySelector('#cmd_library_tools')).display==='none',titlePlayButtons:document.querySelectorAll('#library_content .library-title-play').length,rows:document.querySelectorAll('#library_content tbody tr').length,header:document.querySelector('#view_status').textContent.trim()}})()");
         assert.ok(mobileLibrary.width<=mobileLibrary.viewport+1,`mobile Library overflows horizontally: ${JSON.stringify(mobileLibrary)}`);
+        assert.ok(mobileLibrary.tableBox<=mobileLibrary.tableViewport+1,`mobile Library table box exceeds its viewport: ${JSON.stringify(mobileLibrary)}`);
+        assert.equal(mobileLibrary.controlsCollapsed,true,"mobile Library controls should stay compact until requested");
+        assert.equal(mobileLibrary.titlePlayButtons,mobileLibrary.rows,"every mobile track should retain an accessible tap-to-play target");
         assert.equal(mobileLibrary.rows,fixtureCount+1,"mobile Library should keep every authorized track available");
+        await cdp.evaluate("document.querySelector('#library_controls_toggle').click()");
+        assert.equal(await cdp.evaluate("getComputedStyle(document.querySelector('#cmd_library_tools')).display!=='none' && document.querySelector('#library_controls_toggle').getAttribute('aria-expanded')==='true'"),true,"Sort, filter and import controls should open on demand");
+        await cdp.evaluate("document.querySelector('#library_controls_toggle').click()");
         await captureScreenshot(cdp,"mobile-library");
         await cdp.evaluate("document.querySelector('#nav_playlists').click()");
         await waitFor("mobile playlist overview", async () => await cdp.evaluate("!document.querySelector('#view_playlists').hidden && document.querySelectorAll('#playlist_list .list-row').length>0"));
         const mobilePlaylists = await cdp.evaluate("({width:document.body.scrollWidth,viewport:innerWidth,rows:document.querySelectorAll('#playlist_list .list-row').length})");
         assert.ok(mobilePlaylists.width<=mobilePlaylists.viewport+1,`mobile playlist overview overflows horizontally: ${JSON.stringify(mobilePlaylists)}`);
         await captureScreenshot(cdp,"mobile-playlists");
+        await cdp.evaluate("document.querySelector('#playlist_view_toggle').click()");
+        const mobilePlaylistGrid = await cdp.evaluate("({width:document.body.scrollWidth,viewport:innerWidth,view:document.querySelector('#playlist_list').dataset.view,columns:getComputedStyle(document.querySelector('#playlist_list')).gridTemplateColumns,rows:document.querySelectorAll('#playlist_list .list-row').length})");
+        assert.equal(mobilePlaylistGrid.view,"grid");
+        assert.equal(mobilePlaylistGrid.columns.split(" ").length,2,"narrow playlist grid should show two cards across");
+        assert.ok(mobilePlaylistGrid.width<=mobilePlaylistGrid.viewport+1,`mobile playlist grid overflows horizontally: ${JSON.stringify(mobilePlaylistGrid)}`);
+        await captureScreenshot(cdp,"mobile-playlists-grid");
+        await cdp.evaluate("document.querySelector('#playlist_view_toggle').click()");
         await cdp.evaluate("(()=>{const row=[...document.querySelectorAll('#playlist_list .list-row')].find(item=>item.innerText.includes('Evening rotation'));row?.querySelector('.list-item')?.click()})()");
         await waitFor("mobile playlist detail", async () => await cdp.evaluate("document.querySelector('#playlist_title')?.textContent.trim()==='Evening rotation' && !!document.querySelector('#btn_build_playlist')"));
         await captureScreenshot(cdp,"mobile-playlist-detail");

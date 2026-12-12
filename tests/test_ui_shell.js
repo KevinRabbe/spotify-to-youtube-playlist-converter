@@ -231,13 +231,13 @@ test("real bootstrap and responsive panel interactions with 120 synthetic tracks
     assert.equal(a.app.state.catalogReady,true);
     assert.equal(a.app.state.songs.length,120);
     assert.equal(a.get("view_title").textContent,"Home");
-    assert.equal(a.get("cmd_library_tools").hidden,true);
+    assert.equal(a.get("library_controls").hidden,true);
     assert.equal(a.get("library_state_panel").hidden,true);
     assert.equal(a.get("pinned_shortcuts").options.length,1);
     assert.ok(a.get("nav_home").classList.contains("active"));
     a.get("nav_library").emit("click");
     assert.equal(a.get("view_title").textContent,"Library");
-    assert.equal(a.get("cmd_library_tools").hidden,false);
+    assert.equal(a.get("library_controls").hidden,false);
     assert.equal(a.app.state.visibleSongIds.length,120);
     a.get("nav_favorites").emit("click");
     assert.equal(a.app.state.visibleSongIds.length,30);
@@ -513,6 +513,22 @@ test("playlist overview renders manual and smart collections in the same sorted 
     a.get("playlist_overview_sort").value="count";
     a.app.renderPlaylistsList();
     assert.deepEqual(a.get("playlist_list").options.map(el=>el.dataset.playlistId),["sp1","pl1"]);
+});
+test("playlist type chips filter and remembered grid mode stay account scoped",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.app.state.smartPlaylists=[{id:"sp1",name:"Smart test",count:3}];
+    a.app.renderPlaylistsList();
+    assert.equal(a.get("playlist_list").dataset.view,"list");
+    a.get("playlist_type_chips").emit("click",{target:{dataset:{playlistFilter:"smart"}}});
+    assert.equal(a.get("playlist_type_filter").value,"smart");
+    assert.deepEqual(a.get("playlist_list").options.map(el=>el.dataset.playlistId),["sp1"]);
+    a.get("playlist_view_toggle").emit("click");
+    assert.equal(a.get("playlist_list").dataset.view,"grid");
+    assert.equal(a.storage.get("sp_playlist_view:test-user"),"grid");
+    a.app.state.library.context.user_id="second-user";
+    a.app.renderPlaylistsList();
+    assert.equal(a.get("playlist_list").dataset.view,"list");
+    assert.deepEqual(a.get("playlist_list").options.map(el=>el.dataset.playlistId),["sp1"]);
 });
 
 test("queue occurrence arithmetic and boundaries",()=>{
