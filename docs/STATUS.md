@@ -1,5 +1,11 @@
 # Project status
 
+## V2 website server administration workspace — checkpoint `6e0d60b` (2026-12-12)
+
+- Server-wide Overview, Storage, Users, Sharing, Backups and Diagnostics now have a separate administrator-only workspace. Personal account/session controls and personal storage remain in Settings; regular accounts cannot enter the admin workspace. Diagnostics run real authenticated read-only requests and show the result without exposing credentials or filesystem paths.
+- Verification: browser UI 49/49; the isolated 120-track FastAPI/Chrome workflow passed admin navigation, storage-limit save, synthetic account creation, granting collection access and confirming the member under the intended collection, diagnostics and regular-user isolation. The 390×844 admin overview and Refresh bounds were checked; desktop admin views were captured and sharing was visually inspected. No Android source changed.
+- W10 remains partial pending broader V2 administration/accessibility review. The verified source checkpoint is pushed to `origin/ui/website-shell`; the working tree is clean. Physical Pixel remains untouched.
+
 ## V2 website Connection settings — checkpoint `58e5dc7` (2026-12-12)
 
 - Added a categorized Connection tab to website Settings and changed the header connection shortcut to open it. The tab reports the current site origin, actual HTTP/HTTPS transport, live connection state, last successful refresh and a retry action without exposing credentials.
