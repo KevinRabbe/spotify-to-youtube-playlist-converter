@@ -186,6 +186,105 @@ class AndroidLibrarySwipeIntegrationTest {
         fixture = api.loadLibrary().tracks.single()
         assertEquals("The favorite toggle should be reversible", false, fixture.favorite)
 
+        val pickerExistingId = api.createManualPlaylist("AVD picker existing")
+        api.addTrackToPlaylist(pickerExistingId, fixture.id)
+        val pickerEmptyId = api.createManualPlaylist("AVD picker empty")
+        val pickerLibrary = api.loadLibrary()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            MainActivity::class.java.getDeclaredField("playlists").apply { isAccessible = true }.set(activity, pickerLibrary.playlists)
+            MainActivity::class.java.getDeclaredMethod("renderDestination", String::class.java).apply { isAccessible = true }
+                .invoke(activity, "library")
+        }
+        onElement { contentDescription == "More actions for AVD FastAPI fixture" }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Add to playlist")), 5_000L)) {
+            "The track context sheet did not expose playlist assignment."
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.desc("Search writable playlists")), 5_000L)) {
+            "Playlist assignment did not open its searchable picker."
+        }
+        assertTrue("Could not capture QA multi-playlist assignment picker", device.takeScreenshot(File(context.cacheDir, "qa-playlist-multiselect-picker.png")))
+        checkNotNull(device.findObject(By.desc("AVD picker existing, All selected tracks already present"))) {
+            "The picker did not disclose existing membership."
+        }.click()
+        checkNotNull(device.findObject(By.desc("AVD picker empty, No tracks already present"))) {
+            "The picker did not show an empty manual playlist as an assignment target."
+        }.click()
+        checkNotNull(device.findObject(By.text("Create playlist"))) {
+            "The picker did not allow creating a manual playlist in place."
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Create manual playlist")), 5_000L)) {
+            "The in-place playlist editor did not open."
+        }
+        var playlistNameEntered = false
+        repeat(5) {
+            if (!playlistNameEntered) {
+                device.waitForIdle()
+                val nameField = device.findObjects(By.clazz(EditText::class.java)).lastOrNull()
+                if (nameField != null) {
+                    try {
+                        nameField.text = "AVD picker created"
+                        playlistNameEntered = true
+                    } catch (_: androidx.test.uiautomator.StaleObjectException) {
+                        Thread.sleep(250L)
+                    }
+                }
+            }
+        }
+        assertTrue("The in-place playlist editor did not accept a name", playlistNameEntered)
+        checkNotNull(device.findObjects(By.clazz(Button::class.java)).firstOrNull {
+            it.text?.equals("Create", ignoreCase = true) == true
+        }) {
+            "The playlist name dialog did not expose Create. Visible buttons: " +
+                device.findObjects(By.clazz(Button::class.java)).mapNotNull { it.text?.toString() }.joinToString(" | ")
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.descContains("AVD picker created, No tracks already present")), 10_000L)) {
+            "The created playlist was not returned to the open multi-select picker."
+        }
+        checkNotNull(device.findObject(By.textContains("3 playlists selected"))) {
+            "The picker did not retain both existing selections and the newly created target."
+        }
+        checkNotNull(device.findObject(By.text("Add to 3 playlists"))) {
+            "The picker did not expose a single multi-target apply action."
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.textContains("Added 2 tracks to 2 playlists")), 10_000L)) {
+            "Multi-playlist assignment did not report added memberships and the existing-membership skip."
+        }
+        val assignedPlaylists = api.loadLibrary().playlists.associateBy { it.id }
+        assertEquals("Existing membership should remain a single reference", 1, assignedPlaylists[pickerExistingId]?.trackIds?.count { it == fixture.id })
+        assertTrue("The selected empty playlist should receive the track", fixture.id in assignedPlaylists[pickerEmptyId]?.trackIds.orEmpty())
+        val createdPickerId = assignedPlaylists.values.single { it.name == "AVD picker created" }.id
+        assertTrue("The in-place created playlist should receive the track", fixture.id in assignedPlaylists[createdPickerId]?.trackIds.orEmpty())
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            @Suppress("UNCHECKED_CAST")
+            val current = MainActivity::class.java.getDeclaredField("playlists").apply { isAccessible = true }.get(activity) as List<MusicPlaylist>
+            MainActivity::class.java.getDeclaredField("playlists").apply { isAccessible = true }
+                .set(activity, current + MusicPlaylist("deleted-picker-target", "AVD stale playlist", emptyList(), "manual"))
+            MainActivity::class.java.getDeclaredMethod("renderDestination", String::class.java).apply { isAccessible = true }
+                .invoke(activity, "library")
+        }
+        onElement { contentDescription == "More actions for AVD FastAPI fixture" }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Add to playlist")), 5_000L)).click()
+        checkNotNull(device.wait(Until.findObject(By.desc("AVD stale playlist, No tracks already present")), 5_000L)) {
+            "The stale writable target regression fixture was not available."
+        }.click()
+        checkNotNull(device.findObject(By.text("Add to 1 playlist"))).click()
+        checkNotNull(device.wait(Until.findObject(By.text("Some playlists were not updated")), 10_000L)) {
+            "A deleted playlist target did not produce an honest per-target failure."
+        }
+        checkNotNull(device.findObjects(By.clazz(Button::class.java)).firstOrNull { it.text?.toString()?.equals("Retry failed", ignoreCase = true) == true }) {
+            "A failed playlist target did not offer a focused retry. Visible buttons: " +
+                device.findObjects(By.clazz(Button::class.java)).mapNotNull { it.text?.toString() }.joinToString(" | ")
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.textContains("1 playlist selected")), 5_000L)) {
+            "Retry failed did not preselect only the failed playlist target."
+        }
+        checkNotNull(device.findObject(By.text("Cancel"))).click()
+
         val bulkPlaylistId = api.createManualPlaylist("AVD bulk download fixture")
         api.addTrackToPlaylist(bulkPlaylistId, fixture.id)
         val playlistSnapshot = api.loadLibrary()

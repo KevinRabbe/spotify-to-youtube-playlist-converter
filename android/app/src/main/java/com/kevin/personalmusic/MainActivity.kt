@@ -2563,25 +2563,198 @@ class MainActivity : ComponentActivity() {
         showPlaylistPicker(listOf(track))
     }
 
-    private fun showPlaylistPicker(selectedTracks: List<Track>) {
-        val manual = playlists.filter { it.kind == "manual" }
-        if (manual.isEmpty()) {
-            status.text = "There are no manual playlists yet. Create one in the browser playlist builder."
+    private fun showPlaylistPicker(selectedTracks: List<Track>, initiallySelectedPlaylistIds: Set<String> = emptySet()) {
+        if (offlineMode) {
+            status.text = "Connect to the server to organize tracks into playlists."
             return
         }
-        AlertDialog.Builder(this).setTitle("Add to playlist").setItems(manual.map { it.name }.toTypedArray()) { _, index ->
-            val playlist = manual[index]
-            lifecycleScope.launch {
-                try {
-                    withContext(Dispatchers.IO) { api.addTracksToPlaylist(playlist.id, selectedTracks.map { it.id }) }
-                    playlists = playlists.map { current ->
-                        if (current.id == playlist.id) current.copy(trackIds = (current.trackIds + selectedTracks.map { it.id }).distinct()) else current
-                    }
-                    status.text = "Added ${selectedTracks.size} track(s) to ${playlist.name}."
-                    if (activeDestination == "playlists" || activeDestination == "home") renderDestination(activeDestination)
-                } catch (error: Exception) { status.text = error.message ?: "Could not update the playlist." }
+        val targetTracks = selectedTracks.distinctBy { it.id }
+        if (targetTracks.isEmpty()) return
+        val owner = accountId
+        val server = api.serverUrl()
+        val selectedPlaylistIds = initiallySelectedPlaylistIds.toMutableSet()
+        val dialog = android.app.Dialog(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16.dp, 16.dp, 16.dp, 12.dp)
+            background = AndroidUi.rounded(AndroidUi.NAV_PANEL, 20.dp.toFloat())
+        }
+        content.addView(AndroidUi.label(this, "Add ${CountLabels.of(targetTracks.size, "track")} to playlists", 19f, bold = true))
+        content.addView(AndroidUi.label(this, "Choose one or more manual playlists. Existing memberships are kept.", 13f, AndroidUi.SECONDARY_TEXT).apply {
+            setPadding(0, 4.dp, 0, 8.dp)
+        })
+        val search = EditText(this).apply {
+            hint = "Search playlists"
+            setSingleLine()
+            setTextColor(AndroidUi.PRIMARY_TEXT)
+            setHintTextColor(AndroidUi.SECONDARY_TEXT)
+            setPadding(12.dp, 8.dp, 12.dp, 8.dp)
+            background = AndroidUi.rounded(AndroidUi.CONTENT, 10.dp.toFloat())
+            contentDescription = "Search writable playlists"
+        }
+        content.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = 8.dp
+        })
+        val selectionSummary = AndroidUi.label(this, "No playlists selected", 13f, AndroidUi.ACCENT, bold = true)
+        content.addView(selectionSummary.apply { setPadding(2.dp, 2.dp, 2.dp, 8.dp) })
+        val playlistRows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val rowsScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+            addView(playlistRows, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val listHeight = minOf(320.dp, (resources.displayMetrics.heightPixels * 0.42f).toInt())
+        content.addView(rowsScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, listHeight))
+        lateinit var renderPlaylistRows: () -> Unit
+        lateinit var refreshPickerSummary: () -> Unit
+        lateinit var applyPlaylistAssignments: () -> Unit
+        val create = AndroidUi.action(this, "Create playlist") {
+            val nameInput = EditText(this).apply {
+                hint = "Playlist name"
+                setSingleLine()
+                setTextColor(AndroidUi.PRIMARY_TEXT)
+                setHintTextColor(AndroidUi.SECONDARY_TEXT)
             }
-        }.setNegativeButton("Cancel", null).show()
+            AlertDialog.Builder(this)
+                .setTitle("Create manual playlist")
+                .setView(nameInput)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Create") { _, _ ->
+                    val name = nameInput.text.toString().trim()
+                    if (name.isBlank()) {
+                        status.text = "Enter a playlist name."
+                        return@setPositiveButton
+                    }
+                    lifecycleScope.launch {
+                        try {
+                            val id = withContext(Dispatchers.IO) { api.createManualPlaylist(name) }
+                            if (owner != accountId || server != api.serverUrl()) return@launch
+                            val created = MusicPlaylist(id, name, emptyList(), "manual")
+                            playlists = (playlists.filterNot { it.id == id } + created).sortedBy { it.name.lowercase(Locale.ROOT) }
+                            selectedPlaylistIds += id
+                            status.text = "Created $name."
+                            renderPlaylistRows()
+                        } catch (error: Exception) {
+                            status.text = error.message ?: "Could not create playlist."
+                        }
+                    }
+                }
+                .show()
+        }
+        content.addView(create, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = 8.dp
+        })
+        lateinit var apply: TextView
+        apply = AndroidUi.action(this, "Add to selected playlists", primary = true) { dialog.dismiss(); applyPlaylistAssignments() }
+        content.addView(apply, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = 6.dp
+        })
+        content.addView(AndroidUi.action(this, "Cancel") { dialog.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = 6.dp
+        })
+
+        renderPlaylistRows = {
+            val manual = playlists.filter { it.kind == "manual" }.sortedBy { it.name.lowercase(Locale.ROOT) }
+            val query = search.text?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val matches = manual.filter { query.isBlank() || it.name.lowercase(Locale.ROOT).contains(query) }
+            playlistRows.removeAllViews()
+            if (matches.isEmpty()) {
+                playlistRows.addView(emptyState(if (manual.isEmpty()) "No manual playlists yet" else "No matching playlists", "Create a playlist here, then select it to organize these tracks."))
+            }
+            matches.forEach { playlist ->
+                val alreadyPresent = targetTracks.count { track -> track.id in playlist.trackIds }
+                val membership = when (alreadyPresent) {
+                    0 -> "No tracks already present"
+                    targetTracks.size -> "All selected tracks already present"
+                    else -> "$alreadyPresent of ${targetTracks.size} already present"
+                }
+                playlistRows.addView(CheckBox(this).apply {
+                    text = "${playlist.name}\n${CountLabels.of(playlist.trackIds.size, "track")} · $membership"
+                    setTextColor(AndroidUi.PRIMARY_TEXT)
+                    textSize = 14f
+                    minHeight = 56.dp
+                    isChecked = playlist.id in selectedPlaylistIds
+                    contentDescription = "${playlist.name}, $membership"
+                    buttonTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
+                    setPadding(4.dp, 4.dp, 4.dp, 4.dp)
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) selectedPlaylistIds += playlist.id else selectedPlaylistIds -= playlist.id
+                        refreshPickerSummary()
+                    }
+                })
+            }
+            refreshPickerSummary()
+        }
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderPlaylistRows()
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
+        refreshPickerSummary = {
+            val selectedCount = selectedPlaylistIds.size
+            val existingMemberships = playlists.filter { it.id in selectedPlaylistIds }.sumOf { playlist -> targetTracks.count { it.id in playlist.trackIds } }
+            selectionSummary.text = "${CountLabels.of(selectedCount, "playlist")} selected · ${CountLabels.of(targetTracks.size, "track")} · $existingMemberships existing memberships"
+            apply.text = if (selectedCount == 0) "Select playlists to continue" else "Add to ${CountLabels.of(selectedCount, "playlist")}"
+            apply.isEnabled = selectedCount > 0
+        }
+        applyPlaylistAssignments = assignment@{
+            if (owner != accountId || server != api.serverUrl()) return@assignment
+            val targets = playlists.filter { it.kind == "manual" && it.id in selectedPlaylistIds }
+            if (targets.isEmpty()) return@assignment
+            lifecycleScope.launch {
+                var addedTrackCount = 0
+                var updatedPlaylistCount = 0
+                var existingMembershipCount = 0
+                val failed = mutableListOf<MusicPlaylist>()
+                for (playlist in targets) {
+                    if (owner != accountId || server != api.serverUrl()) return@launch
+                    val existingIds = playlist.trackIds.toSet()
+                    val toAdd = targetTracks.map { it.id }.filterNot { it in existingIds }
+                    existingMembershipCount += targetTracks.size - toAdd.size
+                    if (toAdd.isEmpty()) continue
+                    try {
+                        withContext(Dispatchers.IO) { api.addTracksToPlaylist(playlist.id, toAdd) }
+                        addedTrackCount += toAdd.size
+                        updatedPlaylistCount += 1
+                        playlists = playlists.map { current ->
+                            if (current.id == playlist.id) current.copy(trackIds = (current.trackIds + toAdd).distinct()) else current
+                        }
+                    } catch (_: Exception) {
+                        failed += playlist
+                    }
+                }
+                status.text = buildString {
+                    if (addedTrackCount == 0 && failed.isEmpty()) append("Everything is already in the selected playlists")
+                    else append("Added ${CountLabels.of(addedTrackCount, "track")} to ${CountLabels.of(updatedPlaylistCount, "playlist")}")
+                    if (existingMembershipCount > 0) append(" · skipped $existingMembershipCount existing memberships")
+                    if (failed.isNotEmpty()) append(" · failed: ${failed.joinToString { it.name }}")
+                    append(".")
+                }
+                if (activeDestination == "playlists" || activeDestination == "home") renderDestination(activeDestination)
+                if (failed.isNotEmpty()) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Some playlists were not updated")
+                        .setMessage("${failed.joinToString { it.name }} could not be updated. Successful playlists are saved; retry only the failed destinations.")
+                        .setNegativeButton("Close", null)
+                        .setPositiveButton("Retry failed") { _, _ -> showPlaylistPicker(targetTracks, failed.mapTo(linkedSetOf()) { it.id }) }
+                        .show()
+                }
+            }
+        }
+        dialog.setContentView(content)
+        dialog.setCancelable(true)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            attributes = attributes.apply { gravity = Gravity.BOTTOM; dimAmount = 0.46f }
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        renderPlaylistRows()
+        dialog.show()
+        dialog.window?.apply {
+            setGravity(Gravity.BOTTOM)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
     }
 
     private fun editTrackTags(track: Track) {
