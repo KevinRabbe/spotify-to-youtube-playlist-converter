@@ -593,6 +593,16 @@ async function main() {
         await cdp.evaluate("document.querySelector('#nav_library').click()");
         await waitFor("Library restores saved sort",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden&&document.querySelector('#song_sort').value==='az'"));
         await cdp.evaluate("(()=>{const sort=document.querySelector('#song_sort');sort.value='recent';sort.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        await cdp.evaluate("(()=>{const search=document.querySelector('#search');search.value='Northbound';search.dispatchEvent(new Event('input',{bubbles:true}));const filter=document.querySelector('#song_filter');filter.value='all';filter.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#library_content tbody tr .library-title-select')?.click();const view=document.querySelector('#view_library');view.scrollTop=Math.min(240,view.scrollHeight-view.clientHeight)})()");
+        await waitFor("Library selection saved before search",async()=>await cdp.evaluate("document.querySelector('#library_content tbody tr[aria-selected=true]')"));
+        const libraryBeforeSearch=await cdp.evaluate("(()=>({query:document.querySelector('#search').value,sort:document.querySelector('#song_sort').value,filter:document.querySelector('#song_filter').value,selection:document.querySelector('#library_content tbody tr[aria-selected=true]')?.dataset.video,scrollTop:document.querySelector('#view_library').scrollTop}))()");
+        await cdp.evaluate("document.querySelector('#btn_global_search').click()");
+        await waitFor("Global Search opened from filtered Library",async()=>await cdp.evaluate("!document.querySelector('#view_search').hidden&&document.querySelector('#global_search_input')"));
+        await cdp.evaluate("(()=>{const input=document.querySelector('#global_search_input');input.value='Amber Coast';input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#global_search_back').click()})()");
+        await waitFor("Library context restored from Global Search",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden&&document.querySelector('#search').value==='Northbound'"));
+        const libraryAfterSearch=await cdp.evaluate("(()=>({query:document.querySelector('#search').value,sort:document.querySelector('#song_sort').value,filter:document.querySelector('#song_filter').value,selection:document.querySelector('#library_content tbody tr[aria-selected=true]')?.dataset.video,scrollTop:document.querySelector('#view_library').scrollTop}))()");
+        assert.deepEqual(libraryAfterSearch,libraryBeforeSearch,"Back from Global Search should restore the Library query, sort, filter, selection and scroll position");
+        await cdp.evaluate("(()=>{document.querySelector('#search').value='';document.querySelector('#search').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#song_filter').value='all';document.querySelector('#song_filter').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#view_library').scrollTop=0;document.querySelector('#sel_clear').click()})()");
         if (fixtureCount > 12) {
             assert.match(library.status,new RegExp("^"+fixtureCount+" tracks · "),"the complete library summary should not repeat its count unit");
             assert.match(library.status,/Duration missing for 1 track/,"the library summary should show unknown duration coverage rather than counting it as zero");
@@ -665,6 +675,16 @@ async function main() {
         await cdp.evaluate("document.querySelector('#btn_next').click()");
         await waitFor("online Next playback transition", async () => await cdp.evaluate(`!document.querySelector('#audio').paused && document.querySelector('#np_title').textContent.trim()!==${JSON.stringify(firstPlayingTitle)} && document.querySelector('#audio').readyState>=2`));
         const playbackTransition = await cdp.evaluate("({title:document.querySelector('#np_title').textContent.trim(),paused:document.querySelector('#audio').paused,readyState:document.querySelector('#audio').readyState})");
+        const playbackBeforeNavigation=await cdp.evaluate("(()=>({title:document.querySelector('#np_title').textContent.trim(),paused:document.querySelector('#audio').paused,position:document.querySelector('#audio').currentTime,queue:[...document.querySelectorAll('#queue_list .queue-item')].map(row=>row.dataset.trackId||row.dataset.vid)}))()");
+        await cdp.evaluate("document.querySelector('#nav_home').click()");
+        await waitFor("Home while playback continues",async()=>await cdp.evaluate("!document.querySelector('#view_home').hidden&&document.querySelector('#np_title').textContent.trim()"));
+        await cdp.evaluate("document.querySelector('#nav_library').click()");
+        await waitFor("Library return while playback continues",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden&&document.querySelector('#np_title').textContent.trim()"));
+        const playbackAfterNavigation=await cdp.evaluate("(()=>({title:document.querySelector('#np_title').textContent.trim(),paused:document.querySelector('#audio').paused,position:document.querySelector('#audio').currentTime,queue:[...document.querySelectorAll('#queue_list .queue-item')].map(row=>row.dataset.trackId||row.dataset.vid)}))()");
+        assert.equal(playbackAfterNavigation.title,playbackBeforeNavigation.title,"page navigation must preserve the current track");
+        assert.equal(playbackAfterNavigation.paused,playbackBeforeNavigation.paused,"page navigation must preserve active play state");
+        assert.deepEqual(playbackAfterNavigation.queue,playbackBeforeNavigation.queue,"page navigation must not rewrite the queue");
+        assert.ok(playbackAfterNavigation.position>=playbackBeforeNavigation.position,"page navigation must not rewind the active source");
         await cdp.evaluate("document.querySelector('#inspector_tab_now').click();document.querySelector('#np_add_to_playlists').click()");
         await waitFor("Now Playing playlist picker",async()=>await cdp.evaluate("!document.querySelector('#modal3').hidden && document.querySelectorAll('#modal3_targets [data-playlist-target]').length>0"));
         const nowPlayingPicker=await cdp.evaluate("({track:document.querySelector('#modal3_track').textContent.trim(),title:document.querySelector('#np_title').textContent.trim(),paused:document.querySelector('#audio').paused,addDisabled:document.querySelector('#np_add_to_playlists').disabled})");
