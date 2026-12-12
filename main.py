@@ -216,8 +216,11 @@ def _canonical_to_legacy_view(canonical: dict, user_id: str = DEFAULT_USER_ID) -
             songs[source_id] = song
         elif user_id != DEFAULT_USER_ID:
             song = dict(song)
-            song.update({"favorite": False, "title_override": None, "play_count": 0, "last_played_at": ""})
+            song.update({"favorite": False, "title_override": None, "album_override": None, "play_count": 0, "last_played_at": ""})
             songs[source_id] = song
+        song = dict(songs[source_id])
+        song["album"] = str(song.get("album_override") or song.get("album") or "")
+        songs[source_id] = song
     view = {
         "songs": songs,
         "playlists": user.get("playlists") or {},
@@ -268,10 +271,13 @@ def _legacy_view_to_canonical(lib_view: dict, user_id: str = DEFAULT_USER_ID) ->
     )
     for source_id, raw_song in (lib_view.get("songs") or {}).items():
         song = dict(raw_song) if isinstance(raw_song, dict) else {}
-        user_state[str(source_id)] = {key: song.get(key) for key in ("favorite", "title_override", "play_count", "last_played_at", "original_filename")}
-        # Keep shared catalog metadata separate from per-user title overrides and stats.
+        user_state[str(source_id)] = {key: song.get(key) for key in ("favorite", "title_override", "album_override", "play_count", "last_played_at", "original_filename")}
+        # Keep shared catalog metadata separate from per-user title/album overrides and stats.
         prior = dict(catalog_songs.get(str(source_id)) or {})
-        prior.update({key: value for key, value in song.items() if key not in {"favorite", "title_override", "play_count", "last_played_at", "original_filename"}})
+        metadata = {key: value for key, value in song.items() if key not in {"favorite", "title_override", "album_override", "play_count", "last_played_at", "original_filename"}}
+        if song.get("album_override"):
+            metadata["album"] = prior.get("album") or ""
+        prior.update(metadata)
         catalog_songs[str(source_id)] = prior
     states[user_id] = user_state
     libraries[user_id] = sorted(visible)
@@ -1066,11 +1072,13 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
         membership = set(str(value) for value in libraries.get(user_id, []))
         user_states = state.setdefault("user_track_states", {}).setdefault(user_id, {})
         imported = []
+        already_present = []
         imported_count = 0
         skipped_duplicates = 0
         skipped_filename_conflicts = 0
         added_to_collection = 0
         imported_hashes: set[str] = set()
+        imported_track_ids_by_hash: dict[str, str] = {}
         original_names = database.user_track_original_filenames(_database_path(), user_id)
         all_collection_memberships = state.get("user_collection_memberships")
         if not isinstance(all_collection_memberships, dict):
@@ -1137,6 +1145,11 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
                         "used_bytes": exc.used_bytes, "requested_bytes": exc.requested_bytes, "limit_bytes": exc.limit_bytes}) from exc
             existing_media = database.get_media_by_sha256(_database_path(), digest_hex)
             if digest_hex in imported_hashes:
+                existing_track_id = imported_track_ids_by_hash.get(digest_hex)
+                if existing_track_id:
+                    existing_song = catalog.get(existing_track_id) if isinstance(catalog.get(existing_track_id), dict) else {}
+                    already_present.append({"track_id": existing_track_id, "title": str(existing_song.get("title") or ""),
+                                            "artist": str(existing_song.get("artist") or ""), "sha256": digest_hex, "bytes": size})
                 os.remove(temp_path)
                 temp_paths.remove(temp_path)
                 skipped_duplicates += 1
@@ -1144,6 +1157,11 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
             existing_user_source = database.owned_media_source(_database_path(), user_id, digest_hex)
             if existing_user_source:
                 if existing_user_source in target_source_ids:
+                    existing_song = catalog.get(existing_user_source) if isinstance(catalog.get(existing_user_source), dict) else {}
+                    already_present.append({"track_id": existing_user_source, "title": str(existing_song.get("title") or ""),
+                                            "artist": str(existing_song.get("artist") or ""), "sha256": digest_hex, "bytes": size})
+                    imported_hashes.add(digest_hex)
+                    imported_track_ids_by_hash[digest_hex] = existing_user_source
                     os.remove(temp_path)
                     temp_paths.remove(temp_path)
                     skipped_duplicates += 1
@@ -1166,6 +1184,7 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
                 target_source_ids.add(existing_user_source)
                 imported.append({"track_id": existing_user_source, "added_existing_media": True})
                 imported_hashes.add(digest_hex)
+                imported_track_ids_by_hash[digest_hex] = existing_user_source
                 imported_filename_keys.add(filename_key)
                 added_to_collection += 1
                 os.remove(temp_path)
@@ -1246,6 +1265,7 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
             target_source_ids.add(track_id)
             imported.append({"track_id": track_id, "title": title, "artist": artist, "filename": filename, "sha256": digest_hex, "bytes": size})
             imported_hashes.add(digest_hex)
+            imported_track_ids_by_hash[digest_hex] = track_id
             imported_filename_keys.add(filename_key)
             imported_count += 1
         libraries[user_id] = sorted(membership)
@@ -1270,7 +1290,8 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
             await upload.close()
     return JSONResponse({"ok": True, "imported_count": imported_count, "skipped_duplicates": skipped_duplicates,
                          "added_to_collection_count": added_to_collection,
-                         "skipped_filename_conflicts": skipped_filename_conflicts, "imported": imported})
+                         "skipped_filename_conflicts": skipped_filename_conflicts, "imported": imported,
+                         "already_present": already_present})
 
 
 @app.get("/api/library/import-roots")
@@ -2072,9 +2093,15 @@ def api_song_patch(request: Request, video_id: str, payload: dict = Body(...)):
     if not VIDEO_ID_RE.match(video_id):
         _raise_bad_request(request, "invalid_video_id", "Invalid video id", {"video_id": video_id})
 
-    override = (payload or {}).get("title_override")
-    if override is not None and not isinstance(override, str):
+    values = payload if isinstance(payload, dict) else {}
+    override = values.get("title_override")
+    album_override = values.get("album_override")
+    if "title_override" in values and override is not None and not isinstance(override, str):
         _raise_bad_request(request, "invalid_title_override", "title_override must be string or null")
+    if "album_override" in values and album_override is not None and not isinstance(album_override, str):
+        _raise_bad_request(request, "invalid_album_override", "album_override must be string or null")
+    if isinstance(album_override, str) and len(album_override.strip()) > 200:
+        _raise_bad_request(request, "invalid_album_override", "album_override must be 200 characters or fewer")
 
     user_id = _effective_user_id(request)
     lib = CatalogService.load_user_library(user_id)
@@ -2082,14 +2109,21 @@ def api_song_patch(request: Request, video_id: str, payload: dict = Body(...)):
     if not isinstance(songs, dict) or video_id not in songs or not isinstance(songs[video_id], dict):
         _raise_not_found(request, "song_not_found", "Song not found", {"video_id": video_id})
 
-    if override is None or override.strip() == "":
-        songs[video_id]["title_override"] = None
-    else:
-        songs[video_id]["title_override"] = override.strip()
-        songs[video_id].setdefault("original_title", songs[video_id].get("title") or video_id)
+    if "title_override" in values:
+        if override is None or override.strip() == "":
+            songs[video_id]["title_override"] = None
+        else:
+            songs[video_id]["title_override"] = override.strip()
+            songs[video_id].setdefault("original_title", songs[video_id].get("title") or video_id)
+    if "album_override" in values:
+        songs[video_id]["album_override"] = album_override.strip() if isinstance(album_override, str) and album_override.strip() else None
+        if not songs[video_id]["album_override"]:
+            canonical = lib.get("_canonical") if isinstance(lib.get("_canonical"), dict) else {}
+            base_song = ((canonical.get("catalog") or {}).get("songs") or {}).get(video_id)
+            songs[video_id]["album"] = str((base_song or {}).get("album") or "")
 
     CatalogService.save_user_library(lib, user_id)
-    return JSONResponse({"ok": True})
+    return JSONResponse({"ok": True, "album_override": songs[video_id].get("album_override")})
 
 
 @app.patch('/api/songs/{video_id}/favorite')

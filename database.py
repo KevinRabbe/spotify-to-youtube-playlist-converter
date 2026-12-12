@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 
 MIGRATIONS = {
@@ -215,6 +215,9 @@ MIGRATIONS = {
         "CREATE TABLE IF NOT EXISTS storage_import_reservations (sha256 TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, byte_size INTEGER NOT NULL CHECK(byte_size > 0), created_at TEXT NOT NULL, owner_pid INTEGER NOT NULL DEFAULT 0);",
         "CREATE INDEX IF NOT EXISTS idx_storage_reservations_user ON storage_import_reservations(user_id);",
         "CREATE TABLE IF NOT EXISTS storage_import_locks (lock_name TEXT PRIMARY KEY, token TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT NOT NULL, owner_pid INTEGER NOT NULL DEFAULT 0);",
+    ),
+    10: (
+        "ALTER TABLE user_track_state ADD COLUMN album_override TEXT;",
     ),
 }
 
@@ -567,6 +570,7 @@ def save_state(
             str(source_id): {
                 "favorite": bool((song or {}).get("favorite")),
                 "title_override": (song or {}).get("title_override"),
+                "album_override": (song or {}).get("album_override"),
                 "play_count": int((song or {}).get("play_count") or 0),
                 "last_played_at": str((song or {}).get("last_played_at") or ""),
                 "original_filename": str((song or {}).get("original_filename") or ""),
@@ -709,9 +713,9 @@ def save_state(
                             )
                 if source_id in (user_states.get(uid) or {}):
                     conn.execute(
-                        "INSERT INTO user_track_state(user_id, track_id, favorite, title_override, play_count, last_played_at, original_filename) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (uid, track_id, int(bool(prefs.get("favorite"))), prefs.get("title_override"), int(prefs.get("play_count") or 0), str(prefs.get("last_played_at") or ""), str(prefs.get("original_filename") or "")),
+                        "INSERT INTO user_track_state(user_id, track_id, favorite, title_override, album_override, play_count, last_played_at, original_filename) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (uid, track_id, int(bool(prefs.get("favorite"))), prefs.get("title_override"), prefs.get("album_override"), int(prefs.get("play_count") or 0), str(prefs.get("last_played_at") or ""), str(prefs.get("original_filename") or "")),
                     )
 
             playlist_groups = (

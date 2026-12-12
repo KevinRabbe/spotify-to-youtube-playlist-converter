@@ -37,13 +37,14 @@ class DatabaseMigrationTests(unittest.TestCase):
             conn.execute("INSERT INTO smart_playlists(user_id, id, name, rules_json) VALUES ('u1', 'sp1', 'Saved', ?)", (rules,))
             conn.commit()
 
-        self.assertEqual(database.initialize(self.db_path), 9)
-        self.assertEqual(database.initialize(self.db_path), 9)
+        self.assertEqual(database.initialize(self.db_path), database.SCHEMA_VERSION)
+        self.assertEqual(database.initialize(self.db_path), database.SCHEMA_VERSION)
         with closing(sqlite3.connect(self.db_path)) as conn:
             row = conn.execute("SELECT name, rules_json, pinned FROM smart_playlists WHERE user_id='u1' AND id='sp1'").fetchone()
             self.assertEqual(row, ("Saved", rules, 0))
             columns = {row[1] for row in conn.execute("PRAGMA table_info(user_track_state)")}
             self.assertIn("original_filename", columns)
+            self.assertIn("album_override", columns)
 
     def test_v7_original_filename_migration_preserves_existing_track_state(self):
         with closing(sqlite3.connect(self.db_path)) as conn:
@@ -59,9 +60,10 @@ class DatabaseMigrationTests(unittest.TestCase):
             conn.execute("INSERT INTO user_track_state(user_id, track_id, favorite, play_count) VALUES ('u1', 't1', 1, 4)")
             conn.commit()
 
-        self.assertEqual(database.initialize(self.db_path), 9)
+        self.assertEqual(database.initialize(self.db_path), database.SCHEMA_VERSION)
         with closing(sqlite3.connect(self.db_path)) as conn:
             self.assertEqual(conn.execute("SELECT favorite, play_count, original_filename FROM user_track_state WHERE user_id='u1' AND track_id='t1'").fetchone(), (1, 4, ""))
+            self.assertIsNone(conn.execute("SELECT album_override FROM user_track_state WHERE user_id='u1' AND track_id='t1'").fetchone()[0])
 
     def test_v8_storage_migration_preserves_existing_media_without_inventing_attribution(self):
         with closing(sqlite3.connect(self.db_path)) as conn:
@@ -75,8 +77,8 @@ class DatabaseMigrationTests(unittest.TestCase):
             conn.execute("INSERT INTO media_files(id,sha256,byte_size,storage_key,created_at) VALUES ('m1',? ,123,'legacy.mp3','test')", ("a" * 64,))
             conn.commit()
 
-        self.assertEqual(database.initialize(self.db_path), 9)
-        self.assertEqual(database.initialize(self.db_path), 9)
+        self.assertEqual(database.initialize(self.db_path), database.SCHEMA_VERSION)
+        self.assertEqual(database.initialize(self.db_path), database.SCHEMA_VERSION)
         with closing(sqlite3.connect(self.db_path)) as conn:
             row = conn.execute("SELECT sha256,byte_size,storage_key,contributed_by_user_id FROM media_files WHERE id='m1'").fetchone()
             self.assertEqual(row, ("a" * 64, 123, "legacy.mp3", None))

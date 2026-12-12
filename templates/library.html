@@ -133,7 +133,22 @@
                     <input id="import_music_files" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" multiple hidden>
                     <input id="import_music_folder" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" webkitdirectory directory multiple hidden>
                     <div class="import-staged-empty" id="import_staged_empty"><strong>No files selected yet</strong><span>Supported audio files are checked and deduplicated by content on the server.</span></div>
-                    <div class="import-staged-review" id="import_staged_review" hidden><div class="import-review-summary" id="import_review_summary"></div><div class="import-file-list" id="import_file_rows"></div><div class="import-review-actions"><button class="btn btn-secondary btn-sm" id="import_clear_selection" type="button">Clear selection</button><button class="btn btn-primary" id="import_start" type="button">Import selected music</button></div></div>
+                    <div class="import-staged-review" id="import_staged_review" hidden>
+                        <div class="import-review-summary" id="import_review_summary"></div>
+                        <details class="import-organization" id="import_organization">
+                            <summary>Organize selected files (optional)</summary>
+                            <p>Select the rows to organize. Applying fields adds personal tags and playlist memberships without changing audio files.</p>
+                            <div class="import-organization-tools">
+                                <div class="import-organization-selection"><button class="btn btn-secondary btn-sm" id="import_select_all" type="button">Select all files</button><button class="btn btn-secondary btn-sm" id="import_select_none" type="button">Select none</button></div>
+                                <label class="field">Album override<input class="input" id="import_organization_album" type="text" maxlength="200" placeholder="Leave blank to keep embedded album"></label>
+                                <label class="field">Personal tags<input class="input" id="import_organization_tags" type="text" maxlength="800" placeholder="Separate tags with commas"></label>
+                                <label class="field">Add to manual playlists<select class="select" id="import_organization_playlists" multiple size="4" aria-label="Manual playlists to assign"></select></label>
+                                <div class="import-organization-actions"><button class="btn btn-secondary btn-sm" id="import_create_playlist" type="button">Create & assign playlist</button><button class="btn btn-primary btn-sm" id="import_apply_organization" type="button">Apply to selected</button></div>
+                            </div>
+                        </details>
+                        <div class="import-file-list" id="import_file_rows"></div>
+                        <div class="import-review-actions"><button class="btn btn-secondary btn-sm" id="import_clear_selection" type="button">Clear staged files</button><button class="btn btn-primary" id="import_start" type="button">Import staged files</button></div>
+                    </div>
                 </section>
                 <div id="import_result" class="import-result panel" role="status" aria-live="polite" hidden><div class="import-result-copy"><strong id="import_result_heading">Import status</strong><span id="import_result_text"></span></div><progress id="import_progress" class="import-progress" max="100" value="0" aria-label="Music upload progress" hidden></progress><div class="import-result-actions"><button class="btn btn-secondary btn-sm" id="import_cancel" type="button" hidden>Cancel upload</button><button class="btn btn-secondary btn-sm" id="import_view_tracks" type="button" hidden>View imported tracks</button><button class="btn btn-secondary btn-sm" id="import_dismiss" type="button">Dismiss</button></div></div>
                 <section class="panel import-result-tracks" id="import_result_tracks_panel" hidden><div class="panel-header"><div><div class="panel-title">Import results</div><div class="home-section-count" id="import_result_track_count"></div></div></div><div id="import_result_tracks"></div></section>
@@ -978,16 +993,31 @@
             if(!files.length){rows.replaceChildren();$("#import_review_summary").textContent="";$("#import_start").disabled=state.importBusy||state.importStagedRunning;return;}
             const collections=state.importCollections||[];
             const options=collections.map(collection=>'<option value="'+escapeHtml(collection.id)+'">'+escapeHtml(collection.name)+'</option>').join("");
+            const manualPlaylists=Object.entries(state.library?.local_playlists||{}).map(([id,playlist])=>({id,name:playlist?.name||id}));
+            const playlistSelect=$("#import_organization_playlists");
+            const priorPlaylistSelection=new Set(Array.from(playlistSelect.selectedOptions||[]).map(option=>String(option.value)));
+            playlistSelect.innerHTML=manualPlaylists.map(playlist=>'<option value="'+escapeHtml(playlist.id)+'">'+escapeHtml(playlist.name)+'</option>').join("");
+            for(const option of playlistSelect.options)option.selected=priorPlaylistSelection.has(String(option.value));
             const bytes=files.reduce((sum,item)=>sum+(Number(item.file?.size)||0),0);
-            setText($("#import_review_summary"),MusicShell.countLabel(files.length,"file")+" selected · "+fmtBytes(bytes)+" · originals will remain unchanged");
-            rows.innerHTML=files.map(item=>'<div class="import-file-row" data-import-file-row="'+escapeHtml(item.id)+'"><div class="import-file-meta"><strong>'+escapeHtml(item.file.name)+'</strong><span>'+fmtBytes(item.file.size)+" · "+escapeHtml(item.file.type||"audio format will be checked on the server")+'</span></div><label class="import-file-destination"><span>Add to</span><select class="select select-sm" data-import-destination="'+escapeHtml(item.id)+'">'+options+'</select></label><button class="icon-btn icon-btn-xs" type="button" data-import-remove="'+escapeHtml(item.id)+'" aria-label="Remove '+escapeHtml(item.file.name)+' from import selection">'+MusicShell.icon("close")+'</button></div>').join("");
+            const organizationSelected=files.filter(item=>item.organizeSelected!==false).length;
+            setText($("#import_review_summary"),MusicShell.countLabel(files.length,"file")+" staged · "+MusicShell.countLabel(organizationSelected,"file")+" selected for organization · "+fmtBytes(bytes)+" · originals remain unchanged");
+            rows.innerHTML=files.map(item=>{
+                const organization=[];
+                if(item.albumOverride)organization.push("Album: "+item.albumOverride);
+                if(item.personalTags?.length)organization.push("Tags: "+item.personalTags.join(", "));
+                if(item.playlistIds?.length)organization.push("Playlists: "+item.playlistIds.map(id=>manualPlaylists.find(playlist=>String(playlist.id)===String(id))?.name||id).join(", "));
+                if(item.organizationError)organization.push("Needs attention: "+item.organizationError);
+                if(item.resultTrackId&&!item.organizationError)organization.push("Audio uploaded; organization can be retried without uploading again");
+                return '<div class="import-file-row" data-import-file-row="'+escapeHtml(item.id)+'"><label class="import-file-check" aria-label="Select '+escapeHtml(item.file.name)+' for organization"><input type="checkbox" data-import-select="'+escapeHtml(item.id)+'" '+(item.organizeSelected!==false?"checked":"")+'></label><div class="import-file-meta"><strong>'+escapeHtml(item.file.name)+'</strong><span>'+fmtBytes(item.file.size)+" · "+escapeHtml(item.file.type||"audio format will be checked on the server")+'</span>'+(organization.length?'<span class="import-file-organization">'+escapeHtml(organization.join(" · "))+'</span>':'')+'</div><label class="import-file-destination"><span>Add to collection</span><select class="select select-sm" data-import-destination="'+escapeHtml(item.id)+'">'+options+'</select></label><button class="icon-btn icon-btn-xs" type="button" data-import-remove="'+escapeHtml(item.id)+'" aria-label="Remove '+escapeHtml(item.file.name)+' from import selection">'+MusicShell.icon("close")+'</button></div>';
+            }).join("");
             for(const select of rows.querySelectorAll("[data-import-destination]"))select.value=files.find(item=>item.id===select.dataset.importDestination)?.destinationId||state.importDestinationId;
             $("#import_start").disabled=state.importBusy||state.importStagedRunning||!collections.length||files.some(item=>!collections.some(collection=>String(collection.id)===String(item.destinationId||state.importDestinationId)));
+            for(const id of ["import_select_all","import_select_none","import_organization_album","import_organization_tags","import_organization_playlists","import_create_playlist","import_apply_organization"])$("#"+id).disabled=state.importBusy||state.importStagedRunning;
         }
         function stageMusicFiles(fileList) {
             if(!fileList?.length)return;
             const stamp=Date.now();
-            for(const [index,file] of Array.from(fileList).entries())state.stagedImportFiles.push({id:"stage-"+stamp+"-"+index+"-"+Math.random().toString(36).slice(2,7),file,destinationId:state.importDestinationId});
+            for(const [index,file] of Array.from(fileList).entries())state.stagedImportFiles.push({id:"stage-"+stamp+"-"+index+"-"+Math.random().toString(36).slice(2,7),file,destinationId:state.importDestinationId,organizeSelected:true,albumOverride:"",personalTags:[],playlistIds:[],resultTrackId:null,organizationError:""});
             renderImportStage();
             setView("import");
         }
@@ -999,25 +1029,109 @@
                 const track=state.library?.songs?.[result.track_id]||{};
                 const title=result.title||track.title_override||track.title||result.track_id;
                 const artist=result.artist||track.artist||"Unknown artist";
-                const digest=result.sha256?"SHA-256 "+result.sha256.slice(0,16)+"…":result.added_existing_media?"Existing content hash reused":"Server verified content";
+                const digest=result.already_present?"Already present in destination":result.sha256?"SHA-256 "+result.sha256.slice(0,16)+"…":result.added_existing_media?"Existing content hash reused":"Server verified content";
                 return '<div class="import-result-track"><div><strong>'+escapeHtml(title)+'</strong><span>'+escapeHtml(artist)+" · "+escapeHtml(state.importCollections.find(collection=>String(collection.id)===String(result.collection_id))?.name||"Collection")+'</span></div><small>'+escapeHtml(digest)+(result.bytes?" · "+fmtBytes(result.bytes):"")+'</small></div>';
             }).join("");
         }
+        function applyImportOrganizationToSelection() {
+            const selected=state.stagedImportFiles.filter(item=>item.organizeSelected!==false);
+            if(!selected.length)return toast("Select the files to organize first.");
+            const album=$("#import_organization_album").value.trim();
+            const rawTags=$("#import_organization_tags").value;
+            const tags=[...new Set(rawTags.split(",").map(tag=>tag.replace(/\s+/g," ").trim()).filter(Boolean).map(tag=>tag.normalize("NFC")))];
+            if(album.length>200)return toast("Album names must be 200 characters or fewer.");
+            if(tags.length>50||tags.some(tag=>tag.length>40))return toast("Use up to 50 personal tags, each 40 characters or fewer.");
+            const playlistIds=Array.from($("#import_organization_playlists").selectedOptions).map(option=>String(option.value));
+            if(!album&&!tags.length&&!playlistIds.length)return toast("Enter an album or tags, or choose one or more manual playlists.");
+            for(const item of selected){
+                if(album)item.albumOverride=album;
+                item.personalTags=[...new Set([...(item.personalTags||[]),...tags])];
+                item.playlistIds=[...new Set([...(item.playlistIds||[]),...playlistIds])];
+                item.organizationError="";
+            }
+            renderImportStage();
+            toast("Organization applied to "+selected.length+" selected "+(selected.length===1?"file":"files"));
+        }
+        async function createImportPlaylistForSelection() {
+            const selected=state.stagedImportFiles.filter(item=>item.organizeSelected!==false);
+            if(!selected.length)return toast("Select the files for the new playlist first.");
+            const name=window.prompt("Name this manual playlist:");
+            if(name===null)return;
+            if(!name.trim())return toast("Enter a playlist name.");
+            try{
+                const result=await apiSend("/api/local-playlists","POST",{name:name.trim()});
+                await refresh();
+                for(const item of selected){item.playlistIds=[...new Set([...(item.playlistIds||[]),String(result.id)])];item.organizationError="";}
+                renderImportStage();
+                const option=Array.from($("#import_organization_playlists").options).find(item=>String(item.value)===String(result.id));
+                if(option)option.selected=true;
+                toast("Manual playlist created and assigned to "+selected.length+" selected "+(selected.length===1?"file":"files"));
+            }catch(error){toast(error.message||"Could not create the manual playlist.");}
+        }
+        async function applyImportOrganization(item,trackId) {
+            const errors=[];
+            if(item.albumOverride){
+                try{await apiSend("/api/songs/"+encodeURIComponent(trackId),"PATCH",{album_override:item.albumOverride});}
+                catch(error){errors.push("album: "+(error.message||error));}
+            }
+            if(item.personalTags?.length){
+                try{
+                    const current=state.library?.track_tags?.[trackId]||[];
+                    const tags=[...new Set([...current,...item.personalTags].map(tag=>String(tag).trim()).filter(Boolean))];
+                    await apiSend("/api/songs/"+encodeURIComponent(trackId)+"/tags","PUT",{tags});
+                }catch(error){errors.push("tags: "+(error.message||error));}
+            }
+            for(const playlistId of item.playlistIds||[]){
+                try{await apiSend("/api/local-playlists/"+encodeURIComponent(playlistId)+"/tracks","POST",{video_ids:[trackId]});}
+                catch(error){errors.push("playlist "+playlistId+": "+(error.message||error));}
+            }
+            if(errors.length)throw Error(errors.join("; "));
+        }
         async function startStagedMusicImport() {
             if(state.importBusy||state.importStagedRunning||!state.stagedImportFiles.length)return;
-            const grouped=new Map();
-            for(const item of state.stagedImportFiles){const destination=item.destinationId||state.importDestinationId;if(!destination)return toast("Choose a destination collection for each file.");if(!grouped.has(destination))grouped.set(destination,[]);grouped.get(destination).push(item);}
+            const totals=new Map();
+            for(const item of state.stagedImportFiles){const destination=item.destinationId||state.importDestinationId;if(!destination)return toast("Choose a destination collection for each file.");totals.set(destination,(totals.get(destination)||0)+(Number(item.file?.size)||0));}
+            const overLimit=[...totals.values()].some(bytes=>bytes>1024*1024*1024);
+            if(overLimit)return showImportStatus("A collection batch is over the server’s 1 GB import limit. Split those files into smaller imports before continuing.","error");
+            const filenameKey=value=>String(value||"").split(/[\\/]/).pop().normalize("NFC").toLowerCase();
+            const knownByCollection=new Map();
+            for(const song of state.songs)for(const collectionId of song.collection_ids||[]){if(!knownByCollection.has(collectionId))knownByCollection.set(collectionId,new Set());knownByCollection.get(collectionId).add(filenameKey(song.original_filename||song.filename));}
+            const stagedNames=new Map();let conflictCount=0;
+            for(const item of state.stagedImportFiles){const destination=item.destinationId||state.importDestinationId,key=filenameKey(item.file.name);const names=stagedNames.get(destination)||new Set();if(knownByCollection.get(destination)?.has(key)||names.has(key))conflictCount++;names.add(key);stagedNames.set(destination,names);}
+            const skipFilenameConflicts=conflictCount>0&&!window.confirm(`${conflictCount} selected file${conflictCount===1?" has":"s have"} the same filename as music already in its destination or another selected file. Choose OK to keep every distinct recording, or Cancel to skip the conflicting filenames.`);
             state.importStagedRunning=true;state.importedTrackIds=[];state.importResultRows=[];$("#import_start").disabled=true;
             const failed=[];
+            const batch={imported_count:0,added_to_collection_count:0,skipped_duplicates:0,skipped_filename_conflicts:0};
             try{
-                for(const [destination,items] of grouped){
-                    const result=await uploadMusicFiles(items.map(item=>item.file),destination);
-                    if(!result)failed.push(...items);
+                for(const item of state.stagedImportFiles){
+                    const destination=item.destinationId||state.importDestinationId;
+                    let trackId=item.resultTrackId;
+                    if(!trackId){
+                        const result=await uploadMusicFiles([item.file],destination,skipFilenameConflicts,false);
+                        if(!result){item.organizationError=$("#import_result_text").textContent||"The upload failed; retry this file.";failed.push(item);continue;}
+                        for(const key of Object.keys(batch))batch[key]+=Number(result[key])||0;
+                        const rows=[...(result.imported||[]),...(result.already_present||[]).map(row=>({...row,already_present:true}))];
+                        const matched=rows.find(row=>row.track_id);
+                        if(!matched){
+                            if(result.skipped_filename_conflicts||result.skipped_duplicates)continue;
+                            item.organizationError="The server did not return an accessible track result.";failed.push(item);continue;
+                        }
+                        trackId=item.resultTrackId=String(matched.track_id);
+                    }
+                    try{
+                        await applyImportOrganization(item,trackId);
+                        item.organizationError="";
+                    }catch(error){item.organizationError=error.message||String(error);failed.push(item);}
                 }
                 state.stagedImportFiles=failed;
+                let refreshFailed=false;
+                try{await refresh();}catch(error){refreshFailed=true;}
                 renderImportStage();
                 renderImportResultTracks();
-                if(failed.length)showImportStatus("Some selections need attention. Correct or remove the remaining files, then retry; completed files are already saved.","error");
+                const summary=MusicShell.countLabel(batch.imported_count,"track")+" imported · "+MusicShell.countLabel(batch.added_to_collection_count,"existing track")+" added to destination · "+MusicShell.countLabel(batch.skipped_duplicates,"duplicate")+" already in destination · "+MusicShell.countLabel(batch.skipped_filename_conflicts,"same-name conflict")+" skipped.";
+                if(failed.length)showImportStatus(summary+" Some files need attention. Organization retries reuse completed uploads; completed files are already saved.","error");
+                else if(refreshFailed)showImportStatus(summary+" Library refresh failed; retry the connection to review the saved changes.","done");
+                else showImportStatus(summary,"done");
             }finally{state.importStagedRunning=false;renderImportStage();}
         }
         function sendMusicImportRequest(url,options,onUploadProgress) {
@@ -1036,7 +1150,7 @@
                 xhr.send(options.body);
             });
         }
-        async function runMusicImport(url,options,label,destinationId) {
+        async function runMusicImport(url,options,label,destinationId,refreshAfter=true) {
             if(state.importBusy)return toast("An import is already running.");
             state.importBusy=true;state.importCancel=null;state.importCancelRequested=false;
             for(const id of ["btn_import_music","btn_import_folder","btn_scan_server_folder","btn_new_collection","import_start"])$("#"+id).disabled=true;
@@ -1048,11 +1162,13 @@
                 });
                 let payload={};try{payload=await response.json();}catch(_){}
                 if(!response.ok||payload.ok!==true)throw Error(payload.message||payload.detail?.message||"Import was not confirmed by the server.");
-                state.importedTrackIds=[...new Set([...state.importedTrackIds,...(payload.imported||[]).map(row=>row.track_id).filter(Boolean)])];
-                state.importResultRows.push(...(payload.imported||[]).map(row=>({...row,collection_id:destinationId})));
+                const resultRows=[...(payload.imported||[]),...(payload.already_present||[]).map(row=>({...row,already_present:true}))];
+                state.importedTrackIds=[...new Set([...state.importedTrackIds,...resultRows.map(row=>row.track_id).filter(Boolean)])];
+                state.importResultRows.push(...resultRows.filter(row=>!state.importResultRows.some(existing=>String(existing.track_id)===String(row.track_id)&&String(existing.collection_id)===String(destinationId))).map(row=>({...row,collection_id:destinationId})));
                 const summary=MusicShell.countLabel(payload.imported_count,"track")+" imported · "+MusicShell.countLabel(payload.added_to_collection_count,"existing track")+" added to destination · "+MusicShell.countLabel(payload.skipped_duplicates,"duplicate")+" already in destination · "+MusicShell.countLabel(payload.skipped_filename_conflicts,"same-name conflict")+" skipped.";
-                try{await refresh();showImportStatus(summary,"done");renderImportResultTracks();}
-                catch(_){showImportStatus(summary+" Library refresh failed; retry the connection to see imported tracks.","done");}
+                if(refreshAfter){try{await refresh();showImportStatus(summary,"done");renderImportResultTracks();}
+                catch(_){showImportStatus(summary+" Library refresh failed; retry the connection to see imported tracks.","done");}}
+                else showImportStatus(label+" complete · "+summary,"done");
                 return payload;
             }catch(error){
                 showImportStatus(state.importCancelRequested?"Upload canceled or interrupted. The server may have completed processing if transfer had nearly finished; refresh before retrying.":"Import could not be confirmed: "+(error.message||error)+". Refresh before retrying.","error");
@@ -1073,7 +1189,7 @@
             cancel();
             return true;
         }
-        async function uploadMusicFiles(fileList,destinationId=state.importDestinationId) {
+        async function uploadMusicFiles(fileList,destinationId=state.importDestinationId,skipConflictChoice=null,refreshAfter=true) {
             if(!fileList||!fileList.length)return;
             if(!destinationId)return toast("Create or choose a collection for this import.");
             const files=Array.from(fileList);
@@ -1086,12 +1202,12 @@
                 if(knownNames.has(key)||seenNames.has(key))conflictCount++;
                 seenNames.add(key);
             }
-            const skipFilenameConflicts=conflictCount>0&&!window.confirm(
+            const skipFilenameConflicts=skipConflictChoice===null&&conflictCount>0&&!window.confirm(
                 `${conflictCount} selected file${conflictCount===1?" has":"s have"} the same filename as music already in your library or another selected file. Choose OK to keep every distinct recording, or Cancel to skip the conflicting filenames.`
-            );
+            )||!!skipConflictChoice;
             const form=new FormData();
             for(const file of files)form.append("files",file,file.name);
-            return await runMusicImport("/api/library/import?skip_filename_conflicts="+skipFilenameConflicts+"&collection_id="+encodeURIComponent(destinationId),{method:"POST",body:form,headers:{"Accept":"application/json"}},"Importing "+files.length+" files",destinationId);
+            return await runMusicImport("/api/library/import?skip_filename_conflicts="+skipFilenameConflicts+"&collection_id="+encodeURIComponent(destinationId),{method:"POST",body:form,headers:{"Accept":"application/json"}},"Importing "+files.length+" files",destinationId,refreshAfter);
         }
 
         async function createLibraryCollection() {
@@ -3542,10 +3658,19 @@
             if(!allowed.has(String(select.value)))return;
             item.destinationId=String(select.value);renderImportStage();
         });
+        $("#import_file_rows").addEventListener("change",event=>{
+            const checkbox=event.target.closest("[data-import-select]");if(!checkbox)return;
+            const item=state.stagedImportFiles.find(file=>file.id===checkbox.dataset.importSelect);if(!item)return;
+            item.organizeSelected=checkbox.checked;renderImportStage();
+        });
         $("#import_file_rows").addEventListener("click",event=>{
             const button=event.target.closest("[data-import-remove]");if(!button||state.importBusy)return;
             state.stagedImportFiles=state.stagedImportFiles.filter(item=>item.id!==button.dataset.importRemove);renderImportStage();
         });
+        $("#import_select_all").addEventListener("click",()=>{for(const item of state.stagedImportFiles)item.organizeSelected=true;renderImportStage();});
+        $("#import_select_none").addEventListener("click",()=>{for(const item of state.stagedImportFiles)item.organizeSelected=false;renderImportStage();});
+        $("#import_apply_organization").addEventListener("click",applyImportOrganizationToSelection);
+        $("#import_create_playlist").addEventListener("click",()=>createImportPlaylistForSelection());
         $("#btn_scan_server_folder").addEventListener("click", () => scanConfiguredImportRoot().catch(err => toast(err.message || err)));
 
 
