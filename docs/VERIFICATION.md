@@ -958,3 +958,15 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Android JVM/build regression | Pass | From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:testQaUnitTest :app:compileQaAndroidTestKotlin :app:assembleDebug --offline --console=plain` — 86 QA JVM tests, 0 failures; instrumentation Kotlin compiled; debug APK assembled. SHA-256: `0F9E64456408471483CF257EC0D97B23813E3A12E4D4A8FD6C56F47F5A2F9D18`. |
 | Download all on Downloads screen | Pass | `AndroidLibrarySwipeIntegrationTest.downloadsScreenDownloadsAllAndLibraryRemovalKeepsServerAudio` passed 1/1 via `android/scripts/verify_fastapi_android_integration.ps1 -SkipCoreIntegration` on `emulator-5554`. It located the **Download all songs** action, confirmed the preflight, completed a verified download, and checked safe library removal against the isolated HTTPS fixture. |
 | Device scope | Pass | The QA package was installed and exercised only on `emulator-5554`; no physical phone was contacted or modified. |
+
+## 2026-12-12 — V2 integrated regression (`8ec0382`)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Python backend | Pass | `$env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 99 passed, 1 environment-related Windows skip, 0 failures. `MODE=local` isolates HTTP `TestClient` fixtures from the owner’s remote-mode `.env`. |
+| Browser unit suite | Pass | `node --test tests/test_ui_shell.js` — 50/50; `node --check tests/browser_smoke.cjs` and `git diff --check` passed. |
+| Real Chrome/API workflow | Pass | `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — 120 synthetic tracks; 0 JS exceptions; no horizontal overflow. Verified streaming/transition, effects, crossfade queue edits, imports, tags, playlist workflows, statistics, role isolation and safe library-only removal. |
+| Android JVM/build | Pass | From `android/`, `:app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --offline --console=plain` with `JAVA_HOME=F:\android_studio\jbr` and `ANDROID_SERIAL=emulator-5554` — 86 JVM tests passed; debug APK assembled, SHA-256 `0F9E64456408471483CF257EC0D97B23813E3A12E4D4A8FD6C56F47F5A2F9D18`. |
+| Android emulator instrumentation | Pass with expected harness skips | `Pixel_9_Pro_XL` Android 17: 40 total cases, 35 passed, 5 skipped by explicit assumptions for dedicated HTTPS/server or separate-process harnesses, 0 failures. The separate isolated Download all HTTPS/UI journey passed 1/1. The 10k-track Android UI/performance case passed 1/1. |
+| Android large-library timing | Pass | Tagged `V2_G04` log on `emulator-5554`: 1k initial render 77 ms, query+select 60 ms; 10k initial 344 ms, query+scroll 119 ms, full select 3,770 ms. Website still has only 10k DOM-harness coverage; actual Chrome/API performance remains open. |
+| Physical device | Pending | All ADB installs and instrumentation were pinned to `emulator-5554`; the physical Pixel was not accessed or updated. |
