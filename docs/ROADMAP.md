@@ -1,5 +1,7 @@
 # PERSONAL MUSIC PLATFORM — MASTER DEVELOPMENT ROADMAP
 
+> **Active goal (2026-12-12): V2 UX & QoL.** See [approved V2 specification](MUSIC_LIBRARY_V2_UX_QOL_SPEC.md) and [mandatory implementation/acceptance contract](V2_ACCEPTANCE.md). These supersede conflicting V1 UX layouts and old stopping criteria. The roadmap below remains the architectural/history reference; prior M4–M9 implementation completion does not close V2. Continue through V2 hard gates before consolidated physical acceptance.
+
 ## 1. Project context
 
 **Existing workspace:**

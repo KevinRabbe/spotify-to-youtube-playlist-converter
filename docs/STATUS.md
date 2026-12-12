@@ -1,5 +1,11 @@
 # Project status
 
+## Active V2 UX & QoL goal — documentation checkpoint (2026-12-12)
+
+- Owner-approved V2 design is now checked into `docs/MUSIC_LIBRARY_V2_UX_QOL_SPEC.md`; `docs/V2_ACCEPTANCE.md` adds requirement IDs, explicit screen structures, negative acceptance criteria, data/workflow contracts and mandatory gates. AGENTS.md directs the implementation agent to both.
+- Existing baseline `95a4ab330faffabeb23bfdefad40b2d593ce99f7` is retained. The previous status entries describe earlier work, not V2 completion. Current screenshots show V1-like Home, Library, Playlists and Account and unresolved metadata/duration presentation; runtime revision and current implementation must be established before diagnosis. No new application implementation or tests were performed in this documentation commit.
+- Next: populate V2_PROGRESS.md against actual source/runtime, reuse reported verified fixes, execute all remaining requirements autonomously. Physical acceptance remains pending; do not close V2 on old test totals.
+
 Updated: 2026-12-11
 
 ## Website UX rendered-library review — checkpoint
