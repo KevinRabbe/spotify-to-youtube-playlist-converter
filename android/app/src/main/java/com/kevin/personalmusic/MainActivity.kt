@@ -1640,7 +1640,7 @@ class MainActivity : ComponentActivity() {
         if (!offlineMode && accountId.isNotBlank() && tracks.isNotEmpty()) {
             body.addView(AndroidUi.action(
                 this,
-                if (bulkDownloadRunning) "Stop after current track" else "Download all library tracks · ${tracks.size}",
+                if (bulkDownloadRunning) "Stop after current track" else "Download all songs · ${tracks.size}",
                 primary = true,
             ) {
                 if (bulkDownloadRunning) {

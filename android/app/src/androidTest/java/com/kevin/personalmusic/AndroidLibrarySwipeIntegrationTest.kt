@@ -183,8 +183,8 @@ class AndroidLibrarySwipeIntegrationTest {
         checkNotNull(device.wait(Until.findObject(By.text(accountStorage)), 10_000L)) {
             "The Downloads screen did not show the authenticated account's server usage summary."
         }
-        val downloadAllButton = checkNotNull(device.wait(Until.findObject(By.textContains("Download all library tracks")), 5_000L)) {
-            "The Downloads screen did not show its Download all library tracks button."
+        val downloadAllButton = checkNotNull(device.wait(Until.findObject(By.textContains("Download all songs")), 5_000L)) {
+            "The Downloads screen did not show its Download all songs button."
         }
         assertTrue("Could not capture QA Downloads bulk-action preview", device.takeScreenshot(File(context.cacheDir, "qa-downloads-bulk-action.png")))
         downloadAllButton.click()

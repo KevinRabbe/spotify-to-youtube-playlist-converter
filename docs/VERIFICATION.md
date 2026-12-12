@@ -950,3 +950,11 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Full Android instrument regression | Pass | `C:\Users\kevin\AppData\Local\Android\Sdk\platform-tools\adb.exe -s emulator-5554 shell am instrument -w -r com.kevin.personalmusic.qa.test/androidx.test.runner.AndroidJUnitRunner` — `OK (39 tests)`, 34 passed, 5 expected assumption skips requiring the dedicated HTTPS or separate-process harnesses, 0 failures. The dedicated HTTPS/UI Automator run above passed those Download all/download-selected scenarios. |
 | Environment and device scope | Pass | The integration script asserts `emulator-5554` is an emulator, pins every ADB command/install to that serial, and refuses to proceed if the emulator is absent. The physical Pixel was not installed, contacted or changed. |
 | Remaining scope | Partial | Whole-library, selected-track and manual playlist snapshot flows are verified; smart/Home snapshots and Library view/filter use the same selection logic but still need broader collection-specific automated cases. Physical acceptance and Pixel install remain pending. |
+
+## 2026-12-12 — Android Downloads screen action label
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Android JVM/build regression | Pass | From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:testQaUnitTest :app:compileQaAndroidTestKotlin :app:assembleDebug --offline --console=plain` — 86 QA JVM tests, 0 failures; instrumentation Kotlin compiled; debug APK assembled. SHA-256: `0F9E64456408471483CF257EC0D97B23813E3A12E4D4A8FD6C56F47F5A2F9D18`. |
+| Download all on Downloads screen | Pass | `AndroidLibrarySwipeIntegrationTest.downloadsScreenDownloadsAllAndLibraryRemovalKeepsServerAudio` passed 1/1 via `android/scripts/verify_fastapi_android_integration.ps1 -SkipCoreIntegration` on `emulator-5554`. It located the **Download all songs** action, confirmed the preflight, completed a verified download, and checked safe library removal against the isolated HTTPS fixture. |
+| Device scope | Pass | The QA package was installed and exercised only on `emulator-5554`; no physical phone was contacted or modified. |

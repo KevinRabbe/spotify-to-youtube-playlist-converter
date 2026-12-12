@@ -593,3 +593,9 @@ Updated: 2026-12-11
 - The top-level Search action now opens a dedicated search screen across authorized tracks, artists, albums and manual/imported/smart playlists. Track search includes title, artist, album and personal tags. Artist and album results offer Browse and Play; playlist results offer Open/View and Play. Results are derived from the current authorized account snapshot; smart playlists are displayed only after that account's server data loads successfully. Offline search uses only the local account snapshot.
 - `GlobalSearchModel` has JVM coverage for case-insensitive metadata/tag search, playlist ordering, group matches and empty queries. `:app:assembleDebug :app:testDebugUnitTest --offline --rerun-tasks` passes with 52 JVM tests (0 failures/errors/skips).
 - Visual, touch, keyboard and accessibility review remains pending emulator/physical acceptance. No AVD is installed; the Pixel was not accessed or updated. M5/M8 remain partial.
+
+## Android Download all label — checkpoint pending push (2026-12-12)
+
+- The Downloads screen bulk action is labeled **Download all songs · N** so it is immediately recognizable. It uses the existing confirmation, storage estimate, Wi-Fi policy, sequential hash-verified downloads, progress and stop-after-current-track behavior.
+- Verification: Android QA JVM suite passed 86/86; instrumentation sources compiled; debug APK assembled. The isolated HTTPS/UI Automator workflow `AndroidLibrarySwipeIntegrationTest.downloadsScreenDownloadsAllAndLibraryRemovalKeepsServerAudio` passed 1/1 against a disposable synthetic library on `emulator-5554`.
+- Current debug APK: [app-debug.apk](../android/app/build/outputs/apk/debug/app-debug.apk), SHA-256 `0F9E64456408471483CF257EC0D97B23813E3A12E4D4A8FD6C56F47F5A2F9D18`. Physical phone remains untouched.
