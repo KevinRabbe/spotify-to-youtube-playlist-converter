@@ -92,6 +92,8 @@ class ImportOrganizationTests(unittest.TestCase):
         song = self.client.get("/api/library").json()["songs"][track_id]
         self.assertEqual(song["title_override"], "My title")
         self.assertEqual(song["album"], "My album")
+        self.assertEqual(self.client.patch(f"/api/songs/{track_id}", json={"title_override": "t" * 200}).status_code, 200)
+        self.assertEqual(self.client.patch(f"/api/songs/{track_id}", json={"title_override": "t" * 201}).status_code, 400)
         self.assertEqual(self.client.patch(f"/api/songs/{track_id}", json={"album_override": 42}).status_code, 400)
         self.assertEqual(self.client.patch(f"/api/songs/{track_id}", json={"album_override": "a" * 201}).status_code, 400)
 

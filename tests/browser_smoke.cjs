@@ -506,6 +506,7 @@ async function main() {
         await waitFor("saved personal tags", async () => await cdp.evaluate("document.querySelector('#library_content tbody tr .t-sub')?.textContent.includes('Smoke manual, mellow')"));
         const taggedTrackId = await cdp.evaluate("document.querySelector('#library_content tbody tr button[data-action=more]').dataset.video");
         const taggedLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
+        const taggedOriginal = taggedLibrary.songs[taggedTrackId];
         const savedTags = taggedLibrary.track_tags?.[taggedTrackId] || [];
         assert.deepEqual(savedTags, ["Smoke manual", "mellow"], "tag editor should normalize and deduplicate personal tags");
         await cdp.evaluate("(() => {const search=document.querySelector('#search');search.value='Smoke manual';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
@@ -513,6 +514,30 @@ async function main() {
         const tagSearchRows = await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length");
         assert.equal(tagSearchRows, 1, "search should find a track through its personal tag");
         await cdp.evaluate("(() => {const search=document.querySelector('#search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+
+        await cdp.evaluate(`(() => {const row=[...document.querySelectorAll('#library_content tbody tr')].find(item=>item.querySelector('button[data-action=more]')?.dataset.video===${JSON.stringify(taggedTrackId)});row.querySelector('button[data-action=more]').click()})()`);
+        await waitFor("track metadata action", async () => await cdp.evaluate("!document.querySelector('#row_menu').hidden && document.querySelector('#row_menu [data-act=metadata]')"));
+        await cdp.evaluate("document.querySelector('#row_menu [data-act=metadata]').click()");
+        await waitFor("account metadata editor", async () => await cdp.evaluate("!document.querySelector('#song_metadata_modal').hidden"));
+        await captureScreenshot(cdp,"desktop-track-metadata-editor");
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(120);
+        const metadataMobile=await cdp.evaluate("(()=>{const modal=document.querySelector('#song_metadata_modal').getBoundingClientRect();return {width:document.documentElement.scrollWidth,viewport:innerWidth,left:modal.left,right:modal.right,visible:!document.querySelector('#song_metadata_modal').hidden}})()");
+        assert.equal(metadataMobile.visible,true);assert.ok(metadataMobile.width<=metadataMobile.viewport+1,`track metadata editor overflows mobile: ${JSON.stringify(metadataMobile)}`);assert.ok(metadataMobile.left>=0&&metadataMobile.right<=metadataMobile.viewport+1,`track metadata editor is clipped on mobile: ${JSON.stringify(metadataMobile)}`);
+        await captureScreenshot(cdp,"mobile-track-metadata-editor");
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:1366,height:768,deviceScaleFactor:1,mobile:false});await sleep(120);
+        await cdp.evaluate("(() => {document.querySelector('#song_metadata_title_input').value='Smoke Custom Metadata';document.querySelector('#song_metadata_artist_input').value='Smoke Personal Artist';document.querySelector('#song_metadata_album_input').value='Smoke Personal Album';document.querySelector('#song_metadata_save').click()})()");
+        await waitFor("account metadata saved", async () => await cdp.evaluate("document.querySelector('#song_metadata_modal').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
+        let editedSong=(await (await fetch(`${base}/api/library`,{headers:{cookie}})).json()).songs[taggedTrackId];
+        assert.equal(editedSong.title_override,"Smoke Custom Metadata");assert.equal(editedSong.artist_override,"Smoke Personal Artist");assert.equal(editedSong.album_override,"Smoke Personal Album");
+        await cdp.evaluate(`(() => {const row=[...document.querySelectorAll('#library_content tbody tr')].find(item=>item.querySelector('button[data-action=more]')?.dataset.video===${JSON.stringify(taggedTrackId)});row.querySelector('button[data-action=more]').click();document.querySelector('#row_menu [data-act=metadata]').click()})()`);
+        await waitFor("metadata reset editor", async () => await cdp.evaluate("!document.querySelector('#song_metadata_modal').hidden && document.querySelector('#song_metadata_album_input').value==='Smoke Personal Album'"));
+        await cdp.evaluate("(() => {document.querySelector('#song_metadata_title_input').value='';document.querySelector('#song_metadata_artist_input').value='';document.querySelector('#song_metadata_album_input').value='';document.querySelector('#song_metadata_save').click()})()");
+        await waitFor("album override reset", async () => await cdp.evaluate("document.querySelector('#song_metadata_modal').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
+        editedSong=(await (await fetch(`${base}/api/library`,{headers:{cookie}})).json()).songs[taggedTrackId];
+        assert.equal(editedSong.title_override,null,"a blank title should clear the personal override and restore shared metadata");
+        assert.equal(editedSong.artist_override,null,"a blank artist should clear the personal override and restore shared metadata");
+        assert.equal(editedSong.album_override,null,"a blank album should clear the personal override and restore shared metadata");
+        assert.equal(editedSong.title,taggedOriginal.title,"clearing manual edits should restore the shared track title before later workflows");
 
         await cdp.evaluate("document.querySelector('#nav_playlists').click()");
         await waitFor("playlist overview", async () => await cdp.evaluate("!document.querySelector('#view_playlists').hidden && document.querySelectorAll('#playlist_list .list-row').length >= 2"));

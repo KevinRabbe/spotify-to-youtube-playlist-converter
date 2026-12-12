@@ -593,6 +593,27 @@
         </div>
     </div>
 
+    <!-- Modal: edit account-scoped metadata without changing shared catalog tags -->
+    <div class="modal-backdrop" id="song_metadata_backdrop" hidden></div>
+    <div class="modal" id="song_metadata_modal" hidden role="dialog" aria-modal="true" aria-labelledby="song_metadata_title">
+        <div class="modal-header">
+            <div class="modal-title" id="song_metadata_title">Edit track metadata</div>
+            <button class="icon-btn" id="song_metadata_close" type="button" title="Close">x</button>
+        </div>
+        <div class="modal-body">
+            <div class="confirm-text" id="song_metadata_track"></div>
+            <p class="stat-sub">These edits apply to your account only. Leave a field blank to use the shared library value again.</p>
+            <label class="field" for="song_metadata_title_input">Title<input class="input" id="song_metadata_title_input" maxlength="200" autocomplete="off"></label>
+            <label class="field" for="song_metadata_artist_input">Artist<input class="input" id="song_metadata_artist_input" maxlength="200" autocomplete="off"></label>
+            <label class="field" for="song_metadata_album_input">Album<input class="input" id="song_metadata_album_input" maxlength="200" autocomplete="off"></label>
+            <div class="stat-sub" id="song_metadata_status" role="status"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="song_metadata_cancel" type="button">Cancel</button>
+            <button class="btn btn-primary" id="song_metadata_save" type="button">Save metadata</button>
+        </div>
+    </div>
+
     <!-- Modal: review conservative filename-based metadata suggestions -->
     <div class="modal-backdrop" id="metadata_repair_backdrop" hidden></div>
     <div class="modal" id="metadata_repair_modal" hidden role="dialog" aria-modal="true" aria-labelledby="metadata_repair_title">
@@ -714,6 +735,7 @@
             deleteSongTarget: null,
             pendingTagVideoId: null,
             pendingTagVideoIds: [],
+            pendingMetadataVideoId: null,
             metadataRepairRows: [],
             inspectorHidden: false,
             catalogReady: false,
@@ -1463,7 +1485,7 @@
                 <button class="menu-item" data-act="add_queue">Add to queue</button>
                 <button class="menu-item" data-act="add_playlist">Add to playlist</button>
                 <button class="menu-item" data-act="favorite">${favorite ? "Remove from favorites" : "Add to favorites"}</button>
-                ${homeContext ? "" : `<button class="menu-item" data-act="rename">Rename title</button><button class="menu-item" data-act="clean">Clean title</button><button class="menu-item" data-act="tags">Personal tags</button>`}
+                ${homeContext ? "" : `<button class="menu-item" data-act="metadata">Edit metadata</button><button class="menu-item" data-act="rename">Rename title</button><button class="menu-item" data-act="clean">Clean title</button><button class="menu-item" data-act="tags">Personal tags</button>`}
                 ${canRemoveFromPlaylist ? `<button class="menu-item" data-act="rm_pl">Remove from this playlist</button>` : ``}
                 ${homeContext ? "" : `<button class="menu-item danger" data-act="del_song">Remove from library</button>`}
             `;
@@ -1479,6 +1501,7 @@
                         if (act === "add_playlist") return openAddModal(videoId);
                         if (act === "favorite") return toggleSongFavorite(videoId, !isSongFavorite(videoId));
                         if (act === "tags") return openTagsModal(videoId);
+                        if (act === "metadata") return openTrackMetadataEditor(videoId);
                         if (act === "rename") return openModal("rename_song", { video_id: videoId }, getSongTitle(videoId));
                         if (act === "clean") {
                             await apiSend(`/api/songs/${encodeURIComponent(videoId)}/clean-title`, "POST", { mode: "both" });
@@ -1511,6 +1534,52 @@
             $("#tags_modal_backdrop").hidden = false;
             $("#tags_modal").hidden = false;
             $("#tags_modal_input").focus();
+        }
+
+        function closeTrackMetadataEditor() {
+            $("#song_metadata_backdrop").hidden = true;
+            $("#song_metadata_modal").hidden = true;
+            state.pendingMetadataVideoId = null;
+        }
+
+        function openTrackMetadataEditor(videoId) {
+            const song = state.library?.songs?.[videoId];
+            if (!song) return toast("Track metadata is unavailable.");
+            state.pendingMetadataVideoId = videoId;
+            setText($("#song_metadata_track"), `${song.title || videoId} · ${song.artist || "Unknown artist"}`);
+            $("#song_metadata_title_input").value = song.title_override || song.title || "";
+            $("#song_metadata_artist_input").value = song.artist_override || song.artist || "";
+            $("#song_metadata_album_input").value = song.album_override || song.album || "";
+            setText($("#song_metadata_status"), "");
+            $("#song_metadata_backdrop").hidden = false;
+            $("#song_metadata_modal").hidden = false;
+            $("#song_metadata_title_input").focus();
+            $("#song_metadata_title_input").select();
+        }
+
+        async function saveTrackMetadata() {
+            const videoId = state.pendingMetadataVideoId;
+            if (!videoId || !state.library?.songs?.[videoId]) return closeTrackMetadataEditor();
+            const button = $("#song_metadata_save");
+            const payload = {
+                title_override: $("#song_metadata_title_input").value.trim() || null,
+                artist_override: $("#song_metadata_artist_input").value.trim() || null,
+                album_override: $("#song_metadata_album_input").value.trim() || null,
+            };
+            button.disabled = true;
+            setText($("#song_metadata_status"), "Saving account metadata…");
+            try {
+                await apiSend(`/api/songs/${encodeURIComponent(videoId)}`, "PATCH", payload);
+                closeTrackMetadataEditor();
+                await refresh();
+                if (state.view === "playlists" && state.selectedPlaylist) await selectPlaylist(state.selectedPlaylist.type, state.selectedPlaylist.id);
+                toast("Track metadata saved for your account");
+            } catch (error) {
+                setText($("#song_metadata_status"), error?.message || String(error));
+                throw error;
+            } finally {
+                button.disabled = false;
+            }
         }
 
         function openBulkTagsModal(videoIds) {
@@ -4092,6 +4161,10 @@
         $("#tags_modal_close").addEventListener("click", closeTagsModal);
         $("#tags_modal_cancel").addEventListener("click", closeTagsModal);
         $("#tags_modal_backdrop").addEventListener("click", closeTagsModal);
+        $("#song_metadata_close").addEventListener("click", closeTrackMetadataEditor);
+        $("#song_metadata_cancel").addEventListener("click", closeTrackMetadataEditor);
+        $("#song_metadata_backdrop").addEventListener("click", closeTrackMetadataEditor);
+        $("#song_metadata_save").addEventListener("click", () => saveTrackMetadata().catch(err => toast(err.message || err)));
         $("#smart_modal_close").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_cancel").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_backdrop").addEventListener("click", closeSmartPlaylistEditor);

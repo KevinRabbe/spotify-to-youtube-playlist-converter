@@ -2288,6 +2288,8 @@ def api_song_patch(request: Request, video_id: str, payload: dict = Body(...)):
         _raise_bad_request(request, "invalid_album_override", "album_override must be string or null")
     if "artist_override" in values and artist_override is not None and not isinstance(artist_override, str):
         _raise_bad_request(request, "invalid_artist_override", "artist_override must be string or null")
+    if isinstance(override, str) and len(override.strip()) > 200:
+        _raise_bad_request(request, "invalid_title_override", "title_override must be 200 characters or fewer")
     if isinstance(album_override, str) and len(album_override.strip()) > 200:
         _raise_bad_request(request, "invalid_album_override", "album_override must be 200 characters or fewer")
     if isinstance(artist_override, str) and len(artist_override.strip()) > 200:
