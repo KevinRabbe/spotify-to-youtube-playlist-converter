@@ -116,6 +116,7 @@
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_add_playlist">Add to playlist</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_tags">Edit tags</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_repair_metadata">Review filenames</button>
+                            <button class="btn btn-secondary btn-sm" type="button" id="sel_edit_metadata">Edit metadata</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_clean">Clean titles</button>
                             <button class="btn btn-danger btn-sm" type="button" id="sel_delete">Remove from library</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_clear">Clear</button>
@@ -602,10 +603,11 @@
         </div>
         <div class="modal-body">
             <div class="confirm-text" id="song_metadata_track"></div>
-            <p class="stat-sub">These edits apply to your account only. Leave a field blank to use the shared library value again.</p>
-            <label class="field" for="song_metadata_title_input">Title<input class="input" id="song_metadata_title_input" maxlength="200" autocomplete="off"></label>
-            <label class="field" for="song_metadata_artist_input">Artist<input class="input" id="song_metadata_artist_input" maxlength="200" autocomplete="off"></label>
-            <label class="field" for="song_metadata_album_input">Album<input class="input" id="song_metadata_album_input" maxlength="200" autocomplete="off"></label>
+            <p class="stat-sub" id="song_metadata_single_help">These edits apply to your account only. Leave a field blank to use the shared library value again.</p>
+            <p class="stat-sub" id="song_metadata_bulk_help" hidden>Choose only the fields to change for every selected track. A checked field left blank clears that personal override and restores the shared value.</p>
+            <div class="field song-metadata-field"><div class="song-metadata-field-head"><label for="song_metadata_title_input">Title</label><label class="song-metadata-bulk-toggle" hidden><input id="song_metadata_title_apply" type="checkbox"> Apply</label></div><input class="input" id="song_metadata_title_input" maxlength="200" autocomplete="off"></div>
+            <div class="field song-metadata-field"><div class="song-metadata-field-head"><label for="song_metadata_artist_input">Artist</label><label class="song-metadata-bulk-toggle" hidden><input id="song_metadata_artist_apply" type="checkbox"> Apply</label></div><input class="input" id="song_metadata_artist_input" maxlength="200" autocomplete="off"></div>
+            <div class="field song-metadata-field"><div class="song-metadata-field-head"><label for="song_metadata_album_input">Album</label><label class="song-metadata-bulk-toggle" hidden><input id="song_metadata_album_apply" type="checkbox"> Apply</label></div><input class="input" id="song_metadata_album_input" maxlength="200" autocomplete="off"></div>
             <div class="stat-sub" id="song_metadata_status" role="status"></div>
         </div>
         <div class="modal-footer">
@@ -736,6 +738,8 @@
             pendingTagVideoId: null,
             pendingTagVideoIds: [],
             pendingMetadataVideoId: null,
+            pendingMetadataVideoIds: [],
+            metadataEditorMode: "single",
             metadataRepairRows: [],
             inspectorHidden: false,
             catalogReady: false,
@@ -1588,12 +1592,31 @@
             $("#song_metadata_backdrop").hidden = true;
             $("#song_metadata_modal").hidden = true;
             state.pendingMetadataVideoId = null;
+            state.pendingMetadataVideoIds = [];
+            state.metadataEditorMode = "single";
+        }
+
+        function setMetadataEditorMode(mode) {
+            state.metadataEditorMode = mode;
+            const bulk = mode === "bulk";
+            $("#song_metadata_title").textContent = bulk ? "Edit metadata on selected tracks" : "Edit track metadata";
+            $("#song_metadata_single_help").hidden = bulk;
+            $("#song_metadata_bulk_help").hidden = !bulk;
+            for(const toggle of $$("#song_metadata_modal .song-metadata-bulk-toggle"))toggle.hidden=!bulk;
+            for(const field of ["title","artist","album"]){
+                const input=$("#song_metadata_"+field+"_input"),checkbox=$("#song_metadata_"+field+"_apply");
+                checkbox.checked=false;
+                input.disabled=bulk;
+                if(bulk)input.value="";
+            }
         }
 
         function openTrackMetadataEditor(videoId) {
             const song = state.library?.songs?.[videoId];
             if (!song) return toast("Track metadata is unavailable.");
             state.pendingMetadataVideoId = videoId;
+            state.pendingMetadataVideoIds = [videoId];
+            setMetadataEditorMode("single");
             setText($("#song_metadata_track"), `${song.title || videoId} · ${song.artist || "Unknown artist"}`);
             $("#song_metadata_title_input").value = song.title_override || song.title || "";
             $("#song_metadata_artist_input").value = song.artist_override || song.artist || "";
@@ -1605,23 +1628,38 @@
             $("#song_metadata_title_input").select();
         }
 
+        function openBulkTrackMetadataEditor(videoIds) {
+            const ids=[...new Set(videoIds||[])].filter(videoId=>state.library?.songs?.[videoId]).slice(0,500);
+            if(!ids.length)return toast("Select tracks to edit first.");
+            state.pendingMetadataVideoId=null;
+            state.pendingMetadataVideoIds=ids;
+            setMetadataEditorMode("bulk");
+            setText($("#song_metadata_track"),`${MusicShell.countLabel(ids.length,"track")} selected · account-only edits`);
+            setText($("#song_metadata_status"),"");
+            $("#song_metadata_backdrop").hidden=false;
+            $("#song_metadata_modal").hidden=false;
+            $("#song_metadata_title_apply").focus();
+        }
+
         async function saveTrackMetadata() {
-            const videoId = state.pendingMetadataVideoId;
-            if (!videoId || !state.library?.songs?.[videoId]) return closeTrackMetadataEditor();
             const button = $("#song_metadata_save");
-            const payload = {
-                title_override: $("#song_metadata_title_input").value.trim() || null,
-                artist_override: $("#song_metadata_artist_input").value.trim() || null,
-                album_override: $("#song_metadata_album_input").value.trim() || null,
-            };
+            const bulk=state.metadataEditorMode==="bulk";
+            const videoId=state.pendingMetadataVideoId;
+            if(bulk&&!state.pendingMetadataVideoIds.length||!bulk&&(!videoId||!state.library?.songs?.[videoId]))return closeTrackMetadataEditor();
+            const fields={};
+            for(const field of ["title","artist","album"]){
+                if(!bulk||$("#song_metadata_"+field+"_apply").checked)fields[field+"_override"]=$("#song_metadata_"+field+"_input").value.trim()||null;
+            }
+            if(bulk&&!Object.keys(fields).length)return setText($("#song_metadata_status"),"Select at least one field to apply.");
             button.disabled = true;
             setText($("#song_metadata_status"), "Saving account metadata…");
             try {
-                await apiSend(`/api/songs/${encodeURIComponent(videoId)}`, "PATCH", payload);
+                if(bulk)await apiSend("/api/songs/metadata/bulk","POST",{video_ids:state.pendingMetadataVideoIds.slice(),fields});
+                else await apiSend(`/api/songs/${encodeURIComponent(videoId)}`, "PATCH", fields);
                 closeTrackMetadataEditor();
                 await refresh();
                 if (state.view === "playlists" && state.selectedPlaylist) await selectPlaylist(state.selectedPlaylist.type, state.selectedPlaylist.id);
-                toast("Track metadata saved for your account");
+                toast(bulk?"Metadata updated on selected tracks":"Track metadata saved for your account");
             } catch (error) {
                 setText($("#song_metadata_status"), error?.message || String(error));
                 throw error;
@@ -4006,6 +4044,7 @@
         });
         $("#sel_tags").addEventListener("click", () => openBulkTagsModal(MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs)));
         $("#sel_repair_metadata").addEventListener("click",()=>openFilenameMetadataReview(MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs)));
+        $("#sel_edit_metadata").addEventListener("click",()=>openBulkTrackMetadataEditor(MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs)));
         $("#metadata_repair_cancel").addEventListener("click",closeFilenameMetadataReview);
         $("#metadata_repair_close").addEventListener("click",closeFilenameMetadataReview);
         $("#metadata_repair_backdrop").addEventListener("click",closeFilenameMetadataReview);
@@ -4213,6 +4252,12 @@
         $("#song_metadata_cancel").addEventListener("click", closeTrackMetadataEditor);
         $("#song_metadata_backdrop").addEventListener("click", closeTrackMetadataEditor);
         $("#song_metadata_save").addEventListener("click", () => saveTrackMetadata().catch(err => toast(err.message || err)));
+        for(const field of ["title","artist","album"]){
+            $("#song_metadata_"+field+"_apply").addEventListener("change",event=>{
+                const input=$("#song_metadata_"+field+"_input");input.disabled=!event.target.checked;
+                if(event.target.checked)input.focus();
+            });
+        }
         $("#smart_modal_close").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_cancel").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_backdrop").addEventListener("click", closeSmartPlaylistEditor);

@@ -107,6 +107,34 @@ class ImportOrganizationTests(unittest.TestCase):
         self.assertEqual(self.client.patch(f"/api/songs/{track_id}", json={"album_override": 42}).status_code, 400)
         self.assertEqual(self.client.patch(f"/api/songs/{track_id}", json={"album_override": "a" * 201}).status_code, 400)
 
+    def test_bulk_metadata_changes_only_explicit_fields_on_accessible_tracks(self):
+        first = self.import_track("First Bulk.wav", seed=11)
+        second = self.import_track("Second Bulk.wav", seed=12)
+        response = self.client.post("/api/songs/metadata/bulk", json={
+            "video_ids": [first, second, first],
+            "fields": {"title_override": "Reviewed title"},
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json(), {"ok": True, "updated_count": 2, "fields": ["title_override"]})
+        songs = self.client.get("/api/library").json()["songs"]
+        for track_id in (first, second):
+            self.assertEqual(songs[track_id]["title_override"], "Reviewed title")
+            self.assertIsNone(songs[track_id]["artist_override"])
+            self.assertIsNone(songs[track_id]["album_override"])
+        before = {track_id: dict(songs[track_id]) for track_id in (first, second)}
+        denied = self.client.post("/api/songs/metadata/bulk", json={
+            "video_ids": [first, "0" * 32],
+            "fields": {"album_override": "Must not partially apply"},
+        })
+        self.assertEqual(denied.status_code, 404)
+        after = self.client.get("/api/library").json()["songs"]
+        self.assertEqual(after[first]["album_override"], before[first]["album_override"])
+        self.assertEqual(after[second]["title_override"], before[second]["title_override"])
+        invalid = self.client.post("/api/songs/metadata/bulk", json={
+            "video_ids": [first], "fields": {"genre_override": "Unknown field"},
+        })
+        self.assertEqual(invalid.status_code, 400)
+
     def test_filename_metadata_preview_is_review_only_and_account_scoped(self):
         track_id = self.import_track("Artist Name - Song - Extended Mix.wav", seed=7)
         library = main.CatalogService.load_user_library(main.DEFAULT_USER_ID)

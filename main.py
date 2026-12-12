@@ -2324,6 +2324,48 @@ def api_song_patch(request: Request, video_id: str, payload: dict = Body(...)):
     return JSONResponse({"ok": True, "album_override": songs[video_id].get("album_override"), "artist_override": songs[video_id].get("artist_override")})
 
 
+@app.post("/api/songs/metadata/bulk")
+def api_songs_metadata_bulk(request: Request, payload: dict = Body(...)):
+    values = payload if isinstance(payload, dict) else {}
+    track_ids = values.get("video_ids")
+    fields = values.get("fields")
+    allowed = {"title_override", "artist_override", "album_override"}
+    if not isinstance(track_ids, list) or not track_ids or len(track_ids) > 500 or any(not isinstance(track_id, str) or not VIDEO_ID_RE.fullmatch(track_id) for track_id in track_ids):
+        _raise_bad_request(request, "invalid_metadata_tracks", "video_ids must contain 1 to 500 valid track IDs.")
+    track_ids = list(dict.fromkeys(track_ids))
+    if not isinstance(fields, dict) or not fields or set(fields) - allowed:
+        _raise_bad_request(request, "invalid_metadata_fields", "Choose one or more supported metadata fields.")
+    cleaned = {}
+    for field, value in fields.items():
+        if value is not None and not isinstance(value, str):
+            _raise_bad_request(request, "invalid_metadata_value", f"{field} must be a string or null.")
+        text = value.strip() if isinstance(value, str) else ""
+        if len(text) > 200:
+            _raise_bad_request(request, "invalid_metadata_value", f"{field} must be 200 characters or fewer.")
+        cleaned[field] = text or None
+
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    songs = lib.get("songs") if isinstance(lib.get("songs"), dict) else {}
+    if any(track_id not in songs or not isinstance(songs.get(track_id), dict) for track_id in track_ids):
+        _raise_not_found(request, "song_not_found", "One or more selected tracks are unavailable.")
+    canonical = lib.get("_canonical") if isinstance(lib.get("_canonical"), dict) else {}
+    canonical_data = canonical.get("catalog") if isinstance(canonical.get("catalog"), dict) else {}
+    canonical_catalog = canonical_data.get("songs") if isinstance(canonical_data.get("songs"), dict) else {}
+    for track_id in track_ids:
+        song = songs[track_id]
+        base_song = canonical_catalog.get(track_id)
+        for field, value in cleaned.items():
+            song[field] = value
+            data_field = field.removesuffix("_override")
+            if field == "title_override" and value:
+                song.setdefault("original_title", song.get("title") or track_id)
+            if value is None and data_field in {"artist", "album"}:
+                song[data_field] = str((base_song or {}).get(data_field) or "")
+    CatalogService.save_user_library(lib, user_id)
+    return JSONResponse({"ok": True, "updated_count": len(track_ids), "fields": sorted(cleaned)})
+
+
 @app.patch('/api/songs/{video_id}/favorite')
 def api_song_favorite(request: Request, video_id: str, payload: dict = Body(...)):
     if not VIDEO_ID_RE.match(video_id):

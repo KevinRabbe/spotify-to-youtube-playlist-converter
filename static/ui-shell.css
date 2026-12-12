@@ -282,6 +282,10 @@ body.app-console {
 .app-console .import-file-meta span,.app-console .import-file-destination span{color:var(--text-secondary);font-size:12px}
 .app-console .import-file-destination{display:grid;gap:3px;min-width:0}
 .app-console .import-file-organization{color:var(--text-secondary);font-size:11px}
+.app-console .song-metadata-field-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.app-console .song-metadata-field-head>label:first-child{margin:0}
+.app-console .song-metadata-bulk-toggle{display:flex;align-items:center;gap:5px;color:var(--text-secondary);font-size:11px!important;letter-spacing:0!important}
+.app-console .song-metadata-bulk-toggle input{width:auto;margin:0;accent-color:var(--accent)}
 .app-console .import-review-actions,.app-console .import-result-actions{display:flex;justify-content:flex-end;align-items:center;gap:7px;flex-wrap:wrap}
 .app-console .import-result{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:12px 14px;border:1px solid var(--panel-border);border-radius:8px;background:#263b39;font-size:13px}
 .app-console .import-result-copy{display:grid;gap:4px;min-width:0}

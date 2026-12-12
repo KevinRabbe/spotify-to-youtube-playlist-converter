@@ -550,6 +550,29 @@ async function main() {
         assert.equal(editedSong.album_override,null,"a blank album should clear the personal override and restore shared metadata");
         assert.equal(editedSong.title,taggedOriginal.title,"clearing manual edits should restore the shared track title before later workflows");
 
+        const bulkMetadataIds=await cdp.evaluate("[...document.querySelectorAll('#library_content tbody tr button[data-action=more]')].slice(0,3).map(button=>button.dataset.video)");
+        assert.equal(bulkMetadataIds.length,3,"bulk metadata editor needs a small explicit synthetic selection");
+        const bulkOriginal=(await (await fetch(`${base}/api/library`,{headers:{cookie}})).json()).songs;
+        await cdp.evaluate(`(()=>{const ids=${JSON.stringify(bulkMetadataIds.slice(0,2))};for(const id of ids){const row=[...document.querySelectorAll('#library_content tbody tr')].find(item=>item.querySelector('button[data-action=more]')?.dataset.video===id);row.querySelector('.rowcheck').click()}})()`);
+        await waitFor("two selected tracks for metadata",async()=>await cdp.evaluate("document.querySelector('#selection_bar').hidden===false&&document.querySelector('#sel_count').textContent==='2'"));
+        await cdp.evaluate("document.querySelector('#sel_edit_metadata').click()");
+        await waitFor("bulk metadata editor",async()=>await cdp.evaluate("!document.querySelector('#song_metadata_modal').hidden&&document.querySelector('#song_metadata_bulk_help').hidden===false"));
+        await captureScreenshot(cdp,"desktop-bulk-track-metadata-editor");
+        assert.equal(await cdp.evaluate("['title','artist','album'].every(field=>!document.querySelector('#song_metadata_'+field+'_apply').checked&&document.querySelector('#song_metadata_'+field+'_input').disabled)"),true,"bulk editor should require explicit field selection");
+        await cdp.evaluate("(()=>{const check=document.querySelector('#song_metadata_title_apply');check.checked=true;check.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#song_metadata_title_input').value='Bulk smoke title';document.querySelector('#song_metadata_save').click()})()");
+        await waitFor("bulk metadata save",async()=>await cdp.evaluate("document.querySelector('#song_metadata_modal').hidden&&document.querySelector('#connection_details')?.dataset.phase==='ready'"));
+        let bulkSongs=(await (await fetch(`${base}/api/library`,{headers:{cookie}})).json()).songs;
+        for(const id of bulkMetadataIds.slice(0,2))assert.equal(bulkSongs[id].title_override,"Bulk smoke title");
+        assert.equal(bulkSongs[bulkMetadataIds[0]].artist_override,bulkOriginal[bulkMetadataIds[0]].artist_override,"unselected metadata fields should remain untouched");
+        assert.equal(bulkSongs[bulkMetadataIds[2]].title_override,bulkOriginal[bulkMetadataIds[2]].title_override,"a track outside the explicit selection should remain untouched");
+        await cdp.evaluate("document.querySelector('#sel_edit_metadata').click()");
+        await waitFor("bulk metadata reset editor",async()=>await cdp.evaluate("!document.querySelector('#song_metadata_modal').hidden&&document.querySelector('#song_metadata_title_apply')"));
+        await cdp.evaluate("(()=>{const check=document.querySelector('#song_metadata_title_apply');check.checked=true;check.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#song_metadata_title_input').value='';document.querySelector('#song_metadata_save').click()})()");
+        await waitFor("bulk title override reset",async()=>await cdp.evaluate("document.querySelector('#song_metadata_modal').hidden&&document.querySelector('#connection_details')?.dataset.phase==='ready'"));
+        bulkSongs=(await (await fetch(`${base}/api/library`,{headers:{cookie}})).json()).songs;
+        for(const id of bulkMetadataIds.slice(0,2)){assert.equal(bulkSongs[id].title_override,null);assert.equal(bulkSongs[id].title,bulkOriginal[id].title);}
+        await cdp.evaluate("document.querySelector('#sel_clear').click()");
+
         await cdp.evaluate("document.querySelector('#nav_playlists').click()");
         await waitFor("playlist overview", async () => await cdp.evaluate("!document.querySelector('#view_playlists').hidden && document.querySelectorAll('#playlist_list .list-row').length >= 2"));
         const playlistOverviewLayout=await cdp.evaluate("(()=>({mode:document.querySelector('#view_playlists .split').classList.contains('playlist-overview-mode'),rightDisplay:getComputedStyle(document.querySelector('#view_playlists .split-right')).display,width:document.querySelector('#playlist_list').getBoundingClientRect().width,viewport:innerWidth}))()");
@@ -880,6 +903,14 @@ async function main() {
         assert.equal(await cdp.evaluate("getComputedStyle(document.querySelector('#cmd_library_tools')).display!=='none' && document.querySelector('#library_controls_toggle').getAttribute('aria-expanded')==='true'"),true,"Sort, filter and column controls should open on demand");
         await cdp.evaluate("document.querySelector('#library_controls_toggle').click()");
         await captureScreenshot(cdp,"mobile-library");
+        await cdp.evaluate("(()=>{for(const row of [...document.querySelectorAll('#library_content tbody tr')].slice(0,2))row.querySelector('.rowcheck').click();document.querySelector('#sel_edit_metadata').click()})()");
+        await waitFor("mobile bulk metadata editor",async()=>await cdp.evaluate("!document.querySelector('#song_metadata_modal').hidden"));
+        const mobileBulkMetadata=await cdp.evaluate("(()=>{const modal=document.querySelector('#song_metadata_modal'),rect=modal.getBoundingClientRect();return {width:document.documentElement.scrollWidth,viewport:innerWidth,left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,height:innerHeight}})()");
+        assert.ok(mobileBulkMetadata.width<=mobileBulkMetadata.viewport+1,`mobile bulk metadata editor overflows horizontally: ${JSON.stringify(mobileBulkMetadata)}`);
+        assert.ok(mobileBulkMetadata.left>=0&&mobileBulkMetadata.right<=mobileBulkMetadata.viewport+1,`mobile bulk metadata modal exceeds the viewport: ${JSON.stringify(mobileBulkMetadata)}`);
+        assert.ok(mobileBulkMetadata.top>=0&&mobileBulkMetadata.bottom<=mobileBulkMetadata.height+1,`mobile bulk metadata modal exceeds the viewport height: ${JSON.stringify(mobileBulkMetadata)}`);
+        await captureScreenshot(cdp,"mobile-bulk-track-metadata-editor");
+        await cdp.evaluate("document.querySelector('#song_metadata_cancel').click();document.querySelector('#sel_clear').click()");
         await cdp.evaluate("document.querySelector('#nav_playlists').click()");
         await waitFor("mobile playlist overview", async () => await cdp.evaluate("!document.querySelector('#view_playlists').hidden && document.querySelectorAll('#playlist_list .list-row').length>0"));
         const mobilePlaylists = await cdp.evaluate("({width:document.body.scrollWidth,viewport:innerWidth,rows:document.querySelectorAll('#playlist_list .list-row').length})");
