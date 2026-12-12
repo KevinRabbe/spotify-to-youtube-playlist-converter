@@ -119,6 +119,12 @@ body.app-console {
 .app-console .connection-popover { position:absolute;right:0;top:calc(100% + 6px);width:min(270px,80vw);background:var(--navigation);border:1px solid var(--line);border-radius:var(--radius-tile);padding:12px;box-shadow:0 12px 24px #0005;display:grid;gap:10px;z-index:40; }
 .app-console .connection-popover p { line-height:1.5;color:var(--text-secondary); }
 .app-console .connection-popover .btn { justify-self:start; }
+.app-console .profile-menu { position:relative;flex:none; }
+.app-console .profile-menu>summary { display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:50%;background:var(--selected);color:var(--accent);font-weight:700;cursor:pointer;list-style:none; }
+.app-console .profile-menu>summary::-webkit-details-marker { display:none; }
+.app-console .profile-menu-popover { position:absolute;right:0;top:calc(100% + 6px);display:grid;gap:8px;width:min(220px,80vw);padding:12px;background:var(--navigation);border:1px solid var(--line);border-radius:var(--radius-tile);box-shadow:0 12px 24px #0005;z-index:45; }
+.app-console .profile-menu-popover strong { overflow-wrap:anywhere; }
+.app-console .profile-menu-popover .btn { justify-self:stretch; }
 .app-console #library_state_panel { flex:none;background:#242c34;border-bottom:1px solid #455361;padding:12px 20px;line-height:1.5;color:var(--text-primary); }
 .app-console #library_state_panel a { color:var(--accent); }
 .app-console #shell[data-library-ready=false] .view:not(#view_account) { display:none!important; }
@@ -410,6 +416,7 @@ body.app-console[data-density=compact] .builder-track-row{min-height:40px;paddin
 .app-console .import-result-track>div{display:grid;gap:3px;min-width:0}
 .app-console .import-result-track span,.app-console .import-result-track small{color:var(--text-secondary);overflow-wrap:anywhere}
 @media(max-width:650px){.app-console .import-organization-tools{grid-template-columns:minmax(0,1fr)}.app-console .import-organization-actions{justify-content:flex-start}.app-console .import-file-row{grid-template-columns:24px minmax(0,1fr) 34px}.app-console .import-file-check{grid-column:1;grid-row:1/span 2;align-self:start;padding-top:3px}.app-console .import-file-meta{grid-column:2;grid-row:1}.app-console .import-file-edit-fields{grid-template-columns:minmax(0,1fr)}.app-console .import-file-destination{grid-column:2;grid-row:2}.app-console .import-file-row>[data-import-remove]{grid-column:3;grid-row:1}.app-console .import-result{grid-template-columns:minmax(0,1fr)}.app-console .import-result-actions{grid-column:1;grid-row:auto;justify-content:flex-start}.app-console .import-result-track{align-items:flex-start;flex-direction:column}}
+@media(max-width:650px){.app-console .library-panel-header{align-items:flex-start;flex-wrap:wrap}.app-console .library-panel-heading{flex-basis:100%;flex-wrap:wrap}.app-console .library-browse-tabs{flex-basis:100%}}
 @media(max-width:1100px){.app-console .library-album-column{display:none}}
 @media(max-width:650px){.app-console .library-plays-column{display:none}}
 
@@ -432,6 +439,15 @@ body.app-console[data-density=compact] .builder-track-row{min-height:40px;paddin
 .app-console #playlist_overview_search{width:100%;min-width:0}
 .app-console .playlist-detail-summary,.app-console .collection-summary{font-size:12px;color:var(--secondary-text);margin:0 0 9px}
 .app-console .collection-header{align-items:flex-start}
+.app-console .library-panel-heading{display:flex;align-items:center;gap:var(--space-3);flex:1;min-width:0}
+.app-console .library-panel-heading>.panel-title{white-space:nowrap}
+.app-console .library-browse-tabs{flex:1;min-width:0;margin:0;padding:0;border-bottom:0;overflow-x:auto;scrollbar-width:none}
+.app-console .library-browse-tabs::-webkit-scrollbar{display:none}
+.app-console .library-browse-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:var(--space-2);align-content:start}
+.app-console .library-browse-card{display:flex;align-items:flex-start;gap:var(--space-2);text-align:left;cursor:pointer}
+.app-console .library-browse-card .ui-icon{flex:none;color:var(--accent)}
+.app-console .library-browse-labels{display:grid;gap:var(--space-1);flex:1;min-width:0}
+.app-console .library-browse-labels .li-title,.app-console .library-browse-labels .li-sub{max-width:100%;overflow-wrap:anywhere;white-space:normal}
 .app-console .modal-builder{width:min(1220px,96vw);max-height:calc(100dvh - 100px);padding:16px}
 .app-console .playlist-builder-toolbar{grid-template-columns:minmax(0,1fr) auto auto}
 .app-console .playlist-builder-pane{border-radius:6px}

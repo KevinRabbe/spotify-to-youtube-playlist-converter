@@ -560,7 +560,30 @@ async function main() {
             assert.notEqual(library.album,"—","realistic synthetic metadata should render album names");
         }
         assert.ok(library.overflow <= 1, `Library page overflows horizontally: ${JSON.stringify(library)}`);
+        assert.ok(await cdp.evaluate("!!document.querySelector('#library_import')"),"Library should expose its single header Import action");
+        await cdp.evaluate("document.querySelector('#library_import').click()");
+        await waitFor("Library header opens Import workspace",async()=>await cdp.evaluate("!document.querySelector('#view_import').hidden&&document.querySelector('#view_title').textContent.trim()==='Import music'"));
+        await cdp.evaluate("document.querySelector('#nav_library').click()");
+        await waitFor("return to Library after header Import action",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden"));
         await captureScreenshot(cdp, "desktop-library");
+        await cdp.evaluate("document.querySelector('#profile_menu_button').click()");
+        const userProfileMenu=await cdp.evaluate("({username:document.querySelector('#profile_username').textContent,adminHidden:document.querySelector('#profile_open_admin').hidden,open:document.querySelector('#profile_menu').open})");
+        assert.equal(userProfileMenu.username,"browser-test");assert.equal(userProfileMenu.adminHidden,false);assert.equal(userProfileMenu.open,true);
+        await cdp.evaluate("document.querySelector('#profile_open_account').click()");
+        await waitFor("profile menu account entry",async()=>await cdp.evaluate("!document.querySelector('#view_account').hidden&&document.querySelector('#settings_tab_account').classList.contains('active')"));
+        await cdp.evaluate("document.querySelector('#nav_library').click()");
+        await waitFor("return to Library from profile account",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden"));
+        await cdp.evaluate("document.querySelector('[data-library-browse-mode=artists]').click()");
+        await waitFor("Library artist groups",async()=>await cdp.evaluate("document.querySelector('#library_title').textContent.startsWith('Artists (')&&document.querySelectorAll('#library_content [data-library-group-open]').length>0"));
+        await captureScreenshot(cdp,"desktop-library-artists");
+        const firstArtistGroup=await cdp.evaluate("document.querySelector('#library_content [data-library-group-open]').dataset.libraryGroupOpen");
+        await cdp.evaluate("document.querySelector('#library_content [data-library-group-open]').click()");
+        await waitFor("artist group track detail",async()=>await cdp.evaluate("document.querySelector('#library_title').textContent.startsWith('"+firstArtistGroup.replaceAll("'","\\'")+" (')&&document.querySelectorAll('#library_content tbody tr').length>0"));
+        await cdp.evaluate("document.querySelector('[data-library-browse-mode=albums]').click()");
+        await waitFor("Library album groups",async()=>await cdp.evaluate("document.querySelector('#library_title').textContent.startsWith('Albums (')&&document.querySelectorAll('#library_content [data-library-group-open]').length>0"));
+        await captureScreenshot(cdp,"desktop-library-albums");
+        await cdp.evaluate("document.querySelector('[data-library-browse-mode=tracks]').click()");
+        await waitFor("Library tracks mode restored",async()=>await cdp.evaluate("document.querySelector('#library_title').textContent.startsWith('Songs (')&&document.querySelectorAll('#library_content tbody tr').length>0"));
         await cdp.evaluate("document.querySelector('#nav_account').click()");
         await waitFor("Account settings", async () => await cdp.evaluate("!document.querySelector('#view_account').hidden"));
         await cdp.evaluate("document.querySelector('#settings_tab_appearance').click()");
@@ -762,6 +785,14 @@ async function main() {
         const tagSearchRows = await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length");
         assert.equal(tagSearchRows, 1, "search should find a track through its personal tag");
         await cdp.evaluate("(() => {const search=document.querySelector('#search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        await cdp.evaluate("document.querySelector('[data-library-browse-mode=tags]').click()");
+        await waitFor("Library personal tag groups",async()=>await cdp.evaluate("document.querySelector('#library_title').textContent.startsWith('Tags (')&&[...document.querySelectorAll('#library_content [data-library-group-open]')].some(card=>card.dataset.libraryGroupOpen==='Smoke manual')"));
+        await captureScreenshot(cdp,"desktop-library-tags");
+        await cdp.evaluate("[...document.querySelectorAll('#library_content [data-library-group-open]')].find(card=>card.dataset.libraryGroupOpen==='Smoke manual').click()");
+        const taggedDetailExpression=`document.querySelector('#library_content tbody tr button[data-video=${JSON.stringify(taggedTrackId)}]')!==null`;
+        await waitFor("personal tag track detail",async()=>await cdp.evaluate(taggedDetailExpression));
+        await cdp.evaluate("document.querySelector('[data-library-browse-mode=tracks]').click()");
+        await waitFor("all tracks restored after tag browse",async()=>await cdp.evaluate(`document.querySelector('#library_title').textContent.startsWith('Songs (')&&document.querySelectorAll('#library_content tbody tr').length===${Math.min(fixtureCount+2,200)}`));
 
         await cdp.evaluate(`(() => {const row=[...document.querySelectorAll('#library_content tbody tr')].find(item=>item.querySelector('button[data-action=more]')?.dataset.video===${JSON.stringify(taggedTrackId)});row.querySelector('button[data-action=more]').click()})()`);
         await waitFor("track metadata action", async () => await cdp.evaluate("!document.querySelector('#row_menu').hidden && document.querySelector('#row_menu [data-act=metadata]')"));
@@ -1007,7 +1038,9 @@ async function main() {
         assert.equal(adminSettings.title, "Settings");
         assert.equal(adminSettings.adminEntryVisible, true, "administrators should have an entry to the separate server workspace");
         assert.equal(adminSettings.adminControlsInAccount, false, "server-wide administration must stay out of personal Account settings");
-        await cdp.evaluate("document.querySelector('#account_open_admin').click()");
+        await cdp.evaluate("document.querySelector('#profile_menu_button').click()");
+        assert.equal(await cdp.evaluate("document.querySelector('#profile_open_admin').hidden"),false,"the administrator profile menu should expose the separate server workspace");
+        await cdp.evaluate("document.querySelector('#profile_open_admin').click()");
         await waitFor("administrator workspace", async () => await cdp.evaluate("!document.querySelector('#view_admin').hidden && document.querySelector('#server_status')?.textContent.trim().length>0 && document.querySelector('#account_users')?.children.length>0"));
         const adminWorkspace=await cdp.evaluate("(()=>({title:document.querySelector('#view_title').textContent.trim(),tabs:[...document.querySelectorAll('#view_admin [role=tab]')].map(tab=>tab.textContent.trim()),users:document.querySelector('#account_users').children.length,storage:document.querySelector('#server_storage_summary').textContent.includes('Managed music on server'),collectionOptions:document.querySelectorAll('#admin_share_collection_select option').length,overflow:document.documentElement.scrollWidth-innerWidth}))()");
         assert.equal(adminWorkspace.title,"Administration");
@@ -1186,6 +1219,7 @@ async function main() {
         assert.equal(await cdp.evaluate("document.querySelector('#view_account').hidden===false && document.querySelector('#view_admin').hidden"),true,"client-side admin entry must also reject regular accounts");
         assert.equal(regularSettings.ownStorageVisible,true,"regular users should see their own storage allowance");
         assert.equal(regularSettings.adminStorageRows,0,"regular sessions must not retain other accounts' quota details");
+        assert.equal(await cdp.evaluate("document.querySelector('#profile_open_admin').hidden"),true,"regular profile menus must not expose server administration");
         await cdp.evaluate("document.querySelector('#nav_home').click()");
         await waitFor("empty-account Home onboarding",async()=>await cdp.evaluate("!document.querySelector('#view_home').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
         const emptyHome=await cdp.evaluate("(()=>({onboardingHidden:document.querySelector('#home_empty_onboarding').hidden,sections:[...document.querySelectorAll('[data-home-section]')].filter(row=>!row.hidden).length,shortcuts:document.querySelectorAll('#home_quick_access .home-quick-card').length,plays:document.querySelectorAll('#view_home [data-home-play-all]:not(:disabled)').length}))()");

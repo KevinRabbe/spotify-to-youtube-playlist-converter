@@ -120,6 +120,13 @@ test("global Search track results reuse shared identity and artwork fallback",()
 });
 test("desktop Library table reuses shared TrackIdentity while retaining its metadata hooks",()=>{
     const shell=fs.readFileSync(path.join(__dirname,"../static/ui-shell.js"),"utf8");
+    const css=fs.readFileSync(path.join(__dirname,"../static/ui-shell.css"),"utf8");
+    for(const mode of ["tracks","artists","albums","tags"])assert.match(html,new RegExp(`data-library-browse-mode="${mode}"`));
+    assert.match(html,/const browseMode=state\.homeCollection\?"tracks":state\.libraryBrowseMode/);
+    assert.match(css,/\.library-browse-grid\s*\{[^}]*display:grid/);
+    assert.match(css,/\.library-browse-labels\s*\{[^}]*display:grid/);
+    assert.match(html,/id="library_import">Import music<\/button>/);
+    assert.match(html,/\$\("#library_import"\)\.addEventListener\("click".*setView\("import"\)/);
     assert.match(html,/MusicShell\.trackIdentity\(title,\(t\.artist\|\|"Unknown artist"\).*\{title:"t-title",artist:"t-sub"\}\)/);
     assert.match(shell,/function trackIdentity\(title, artist, classAliases = \{\}\)/);
 });
@@ -131,6 +138,9 @@ test("queue, playlist builder and track rankings reuse shared TrackIdentity",()=
 });
 test("personal and server settings reuse token-owned groups and rows",()=>{
     const css=fs.readFileSync(path.join(__dirname,"../static/ui-shell.css"),"utf8");
+    assert.match(html,/<details class="profile-menu" id="profile_menu">/);
+    assert.match(html,/function renderProfileMenu\(\)[\s\S]*context\.role!=="admin"/);
+    assert.match(css,/\.profile-menu-popover\s*\{[^}]*background:var\(--navigation\)/);
     assert.match(html,/class="panel settings-panel settings-group"/);
     assert.match(html,/class="account-row setting-row"/);
     assert.match(css,/\.settings-group \{[^}]*background:var\(--surface\)/);

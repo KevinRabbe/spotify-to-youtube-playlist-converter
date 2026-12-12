@@ -58,6 +58,14 @@
                         <summary><span class="connection-dot" aria-hidden="true"></span><span id="connection_label">Connecting</span></summary>
                         <div class="connection-popover"><p id="connection_message">Loading your music library…</p><p id="connection_last_success"></p><button class="btn btn-secondary btn-sm" id="btn_refresh" type="button">Retry / refresh</button><button class="btn btn-secondary btn-sm" id="connection_settings" type="button">Connection settings</button></div>
                     </details>
+                    <details class="profile-menu" id="profile_menu">
+                        <summary id="profile_menu_button" aria-label="Account menu" title="Account menu">?</summary>
+                        <div class="profile-menu-popover">
+                            <strong id="profile_username">Account</strong>
+                            <button class="btn btn-secondary btn-sm" type="button" id="profile_open_account">Your account</button>
+                            <button class="btn btn-secondary btn-sm" type="button" id="profile_open_admin" hidden>Server administration</button>
+                        </div>
+                    </details>
                 </div>
                 <div class="cmd-heading"><h1 class="cmd-title page-title" id="view_title">Home</h1><div class="cmd-status" id="view_status">Loading…</div></div>
                 <div class="library-controls" id="library_controls" hidden>
@@ -114,8 +122,15 @@
             <!-- Library view -->
             <section class="view page-frame" id="view_library" hidden>
                 <div class="panel panel-compact">
-                    <div class="panel-header">
-                        <div><button class="btn btn-secondary btn-sm" id="library_back_global_search" type="button" hidden>Back to Search results</button><div class="panel-title" id="library_title">Songs</div></div><div class="panel-tools"><button class="btn btn-primary btn-sm" id="library_play_all" type="button">Play all</button><button class="btn btn-secondary btn-sm" id="library_select_all" type="button">Select all matching</button><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button></div>
+                    <div class="panel-header library-panel-header">
+                        <div class="library-panel-heading"><button class="btn btn-secondary btn-sm" id="library_back_global_search" type="button" hidden>Back to Search results</button><div class="panel-title" id="library_title">Songs</div>
+                            <nav class="settings-nav library-browse-tabs" id="library_browse_tabs" aria-label="Library browse modes" role="tablist">
+                                <button class="settings-tab active" type="button" data-library-browse-mode="tracks" role="tab" aria-selected="true">Tracks</button>
+                                <button class="settings-tab" type="button" data-library-browse-mode="artists" role="tab" aria-selected="false">Artists</button>
+                                <button class="settings-tab" type="button" data-library-browse-mode="albums" role="tab" aria-selected="false">Albums</button>
+                                <button class="settings-tab" type="button" data-library-browse-mode="tags" role="tab" aria-selected="false">Tags</button>
+                            </nav>
+                        </div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" id="library_import">Import music</button><button class="btn btn-primary btn-sm" id="library_play_all" type="button">Play all</button><button class="btn btn-secondary btn-sm" id="library_select_all" type="button">Select all matching</button><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button></div>
                     </div>
 
                     <div id="library_filter_chips" class="library-filter-chips" aria-label="Active filters" hidden></div>
@@ -758,7 +773,7 @@
             editingHomeSectionId: null,
             ruleEditorMode: "smart", ruleEditorVersion: 0, rulePreviewRequest: 0,
             libraryRule: null, libraryRuleIds: null, libraryRuleRequest: 0,
-            libraryScopeId: "", libraryColumns: ["album", "plays", "duration"],
+            libraryScopeId: "", libraryColumns: ["album", "plays", "duration"], libraryBrowseMode:"tracks",
             libraryDensity: "comfortable",
             smartShuffleOptions:{avoidSameArtist:true,favorFavorites:false,discoverLessPlayed:false,downRankSkipped:false},
             importedTrackIds: [], importedFilterIds: null, importBusy: false, importDestinationId: "",
@@ -1079,6 +1094,12 @@
         }
 
         function setText(el, txt) { if (el) el.textContent = txt == null ? "" : String(txt); }
+        function renderProfileMenu() {
+            const context=state.library?.context||{},accountName=String(context.username||context.user_id||"Account");
+            setText($("#profile_username"),accountName);
+            setText($("#profile_menu_button"),accountName.trim().charAt(0).toUpperCase()||"?");
+            $("#profile_open_admin").hidden=context.role!=="admin";
+        }
 
         async function apiGet(url) {
             let res;
@@ -2190,6 +2211,7 @@
             ]);
             if (generation !== refreshGeneration) return;
             state.library = library;
+            renderProfileMenu();
             let savedPlaybackView = "now";
             try { savedPlaybackView = localStorage.getItem(userScopedStorageKey("playback_panel_view")) || "now"; } catch (_) {}
             setPlaybackPanelView(savedPlaybackView, false);
@@ -2222,6 +2244,8 @@
             const scopeKey = `sp_lite_library_scope:${library.context?.user_id || "anonymous"}`;
             try { const savedScope = localStorage.getItem(scopeKey) || ""; state.libraryScopeId = availableScopeIds.has(savedScope) ? savedScope : ""; }
             catch (_) { if (!availableScopeIds.has(state.libraryScopeId)) state.libraryScopeId = ""; }
+            const browseModeKey=`sp_lite_library_browse:${library.context?.user_id||"anonymous"}`;
+            try { const savedMode=localStorage.getItem(browseModeKey)||"tracks";state.libraryBrowseMode=["tracks","artists","albums","tags"].includes(savedMode)?savedMode:"tracks"; } catch (_) { state.libraryBrowseMode="tracks"; }
             const scopeSelect = $("#library_scope");
             scopeSelect.replaceChildren();
             const allScope = document.createElement("option"); allScope.value = ""; allScope.textContent = "All accessible music"; scopeSelect.appendChild(allScope);
@@ -2401,7 +2425,7 @@
             $("#stat_recent").innerHTML=(current?.recent||[]).map(row=>'<div class="stat-row"><button type="button" class="stat-link" data-stat-kind="track" data-stat-value="'+escapeHtml(row.video_id)+'">'+MusicShell.trackIdentity(row.title,(row.artist||"Unknown artist")+" · "+row.last_played_at.slice(0,10),{title:"stat-track-title",artist:"stat-track-meta"})+'</button>'+(isPlayable(row.video_id)?'<button class="icon-btn icon-btn-xs" type="button" data-stat-play="'+escapeHtml(row.video_id)+'" aria-label="Play '+escapeHtml(row.title)+'">'+MusicShell.icon("play")+'</button>':"")+'</div>').join("")||'<div class="empty">No recently played tracks in this period.</div>';
         }
 
-        function homeLabel(id) { return HOME_SECTIONS.find(([key]) => key === id)?.[1] || "Collection"; }
+        function homeLabel(id) { return state.homeCollection?.id===id&&state.homeCollection.label?state.homeCollection.label:HOME_SECTIONS.find(([key]) => key === id)?.[1] || "Collection"; }
         function homeShortcutOptions() {
             const sections = HOME_SECTIONS.filter(([id]) => id !== "manual_playlists" && id !== "smart_playlists").map(([id,label]) => ({id:"section:"+id,label}));
             const playlists = state.playlists.map(row => ({id:"manual:"+row.id,label:"Playlist · "+row.name}));
@@ -2663,7 +2687,9 @@
         async function renderAccount() {
             const context = state.library?.context || {};
             const isAdmin = context.role === "admin";
-            setText($("#account_identity"), `${context.username || context.user_id || "Account"} · ${context.role || "user"}`);
+            const accountName = String(context.username || context.user_id || "Account");
+            setText($("#account_identity"), `${accountName} · ${context.role || "user"}`);
+            renderProfileMenu();
             $("#account_open_admin").hidden = !isAdmin;
             const [deviceResult, sessionResult, collectionResult, storageResult] = await Promise.all([apiGet("/api/devices"), apiGet("/auth/sessions"), apiGet("/api/collections"), apiGet("/api/storage")]);
             renderStorage(storageResult, false);
@@ -3659,11 +3685,29 @@
             chipBox.hidden=!chips.length;
             chipBox.innerHTML=chips.map(([kind,label])=>'<button class="filter-chip" type="button" data-clear-filter="'+kind+'" aria-label="Clear '+escapeHtml(label)+'">'+escapeHtml(label)+' '+MusicShell.icon("close")+'</button>').join("");
             $("#library_clear_filters").hidden=!chips.length;
+            const browseMode=state.homeCollection?"tracks":state.libraryBrowseMode;
+            const groupView=browseMode!=="tracks";
+            for(const button of $$("#library_browse_tabs [data-library-browse-mode]")){
+                const active=button.dataset.libraryBrowseMode===browseMode;button.classList.toggle("active",active);button.setAttribute("aria-selected",String(active));
+            }
+            $("#library_play_all").hidden=groupView;
+            $("#library_select_all").hidden=groupView;
             $("#library_play_all").disabled=!rows.some(row=>row.health_status==="ok");
             $("#library_select_all").disabled=!rows.length;
             setText($("#view_status"),MusicShell.countRangeLabel(rows.length,state.songs.length,"track")+" · "+MusicShell.durationSummary(rows).label);
             const selectedScope=(state.library.collections||[]).find(collection=>collection.id===state.libraryScopeId);
-            setText($("#library_title"), state.homeCollection ? `${homeLabel(state.homeCollection.id)} (${rows.length})` : selectedScope ? `${selectedScope.name} (${rows.length})` : `Songs (${rows.length})`);
+            const groups=[];
+            if(groupView){
+                const byName=new Map();
+                for(const row of rows){
+                    const values=browseMode==="artists"?[row.artist||"Unknown artist"]:browseMode==="albums"?[row.album||"Unknown album"]:(row.tags||[]);
+                    for(const raw of values){const name=String(raw||"").trim();if(!name)continue;const group=byName.get(name)||[];group.push(row);byName.set(name,group);}
+                }
+                for(const [name,tracks] of byName)groups.push({name,tracks});
+                groups.sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:"base"}));
+            }
+            const browseTitle={tracks:"Songs",artists:"Artists",albums:"Albums",tags:"Tags"}[browseMode]||"Songs";
+            setText($("#library_title"),state.homeCollection?`${homeLabel(state.homeCollection.id)} (${rows.length})`:groupView?`${browseTitle} (${groups.length})`:selectedScope?`${selectedScope.name} (${rows.length})`:`Songs (${rows.length})`);
             const previousVisible=state.visibleSongIds;
             const nextVisibleIds = rows.map(x => x.video_id);
             const visibleChanged = previousVisible.length!==nextVisibleIds.length||previousVisible.some((id,i)=>id!==nextVisibleIds[i]);
@@ -3675,6 +3719,21 @@
             const accessibleIds = new Set((state.songs || []).map(song => song.video_id));
             for (const id of state.selectedSongs) if (!accessibleIds.has(id)) state.selectedSongs.delete(id);
             updateSelectionBar();
+
+            if(groupView){
+                if(!rows.length){content.innerHTML='<div class="empty-state"><div class="empty-title">No tracks to browse.</div><div class="empty-copy">Your current search, scope or filters do not match any tracks.</div></div>';return;}
+                if(!groups.length){content.innerHTML='<div class="empty-state"><div class="empty-title">No personal tags yet.</div><div class="empty-copy">Add tags to tracks from their action menu or the selection toolbar.</div></div>';return;}
+                const glyph=browseMode==="artists"?"music":browseMode==="albums"?"album":"list";
+                content.innerHTML='<div class="library-browse-grid">'+groups.map(group=>'<button class="collection-tile library-browse-card" type="button" data-library-group-open="'+escapeHtml(group.name)+'" aria-label="Browse '+escapeHtml(group.name)+', '+MusicShell.countLabel(group.tracks.length,"track")+'">'+MusicShell.icon(glyph)+'<span class="library-browse-labels"><strong class="li-title">'+escapeHtml(group.name)+'</strong><small class="li-sub">'+MusicShell.countLabel(group.tracks.length,"track")+' · '+escapeHtml(MusicShell.durationSummary(group.tracks).label)+'</small></span></button>').join("")+'</div>';
+                content.querySelectorAll("[data-library-group-open]").forEach(button=>button.addEventListener("click",()=>{
+                    const group=groups.find(item=>item.name===button.dataset.libraryGroupOpen);if(!group)return;
+                    state.homeCollection={id:`library-${browseMode}:${group.name}`,label:group.name,ids:group.tracks.map(track=>track.video_id)};
+                    state.libraryBrowseMode="tracks";state.selectedSongs.clear();
+                    try{localStorage.setItem(`sp_lite_library_browse:${state.library?.context?.user_id||"anonymous"}`,"tracks");}catch(_){}
+                    renderSongs();
+                }));
+                return;
+            }
 
             if (!rows.length) {
                 content.innerHTML = `
@@ -4182,6 +4241,13 @@
             const expanded=wrapper.classList.toggle("expanded");
             $("#library_controls_toggle").setAttribute("aria-expanded",String(expanded));
         });
+        $("#library_browse_tabs").addEventListener("click",event=>{
+            const button=event.target.closest("[data-library-browse-mode]");if(!button)return;
+            const mode=button.dataset.libraryBrowseMode;if(!["tracks","artists","albums","tags"].includes(mode))return;
+            state.libraryBrowseMode=mode;state.homeCollection=null;state.selectedSongs.clear();
+            try{localStorage.setItem(`sp_lite_library_browse:${state.library?.context?.user_id||"anonymous"}`,mode);}catch(_){}
+            renderSongs();
+        });
         $("#home_preferences_close").addEventListener("click", closeHomePreferences);
         $("#home_preferences_cancel").addEventListener("click", closeHomePreferences);
         $("#home_preferences_backdrop").addEventListener("click", closeHomePreferences);
@@ -4239,6 +4305,8 @@
             await signOutCurrentBrowser();
         });
         $("#account_open_admin").addEventListener("click", () => setView("admin"));
+        $("#profile_open_account").addEventListener("click", () => { $("#profile_menu").open=false;state.globalSearchReturnView="account";state.globalSearchDetailReturn=false;setView("account");switchSettingsTab("account"); });
+        $("#profile_open_admin").addEventListener("click", () => { $("#profile_menu").open=false;setView("admin"); });
         $("#create_user_form").addEventListener("submit", async event => {
             event.preventDefault();
             const form = event.currentTarget;
@@ -4342,6 +4410,7 @@
             clearLibraryFilters();state.importedFilterIds=state.importedTrackIds.slice();setView("library");
         });
         $("#nav_import").addEventListener("click",()=>{state.globalSearchReturnView="import";state.globalSearchDetailReturn=false;setView("import")});
+        $("#library_import").addEventListener("click",()=>{state.globalSearchReturnView="import";state.globalSearchDetailReturn=false;setView("import")});
         $("#btn_import_music").addEventListener("click", () => $("#import_music_files").click());
         $("#btn_new_collection").addEventListener("click", createLibraryCollection);
         $("#import_music_files").addEventListener("change", event => {
