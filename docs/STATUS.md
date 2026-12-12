@@ -1,5 +1,11 @@
 # Project status
 
+## Android scoped bulk downloads — checkpoint `a61d7a3` (2026-12-12)
+
+- Android Library now offers **Download all songs** for the full library and a scoped download action for the currently visible collection/filter. Selection mode also offers **Download selected**. Every bulk action uses the existing file verification, storage estimate, Wi-Fi policy and sequential/cancellable download path. Tracks without a verified server hash/size are skipped with an explicit status; server originals are not changed.
+- Verification: Android QA JVM 86/86; instrumentation sources compiled; the isolated HTTPS/UI Automator test passed 1/1 on `emulator-5554`. It checked Download all and Download selected preflights, then completed a hash-verified transfer. Debug APK: [app-debug.apk](../android/app/build/outputs/apk/debug/app-debug.apk), SHA-256 `2482597601310AA1C2194BB777D42E81A405CD0F633CFF86DA6B90723D50174A`.
+- The APK includes the prominent Library button missing from the older phone screenshot. The physical Pixel was not accessed or updated; installation stays pending the final acceptance session.
+
 ## V2 website server administration workspace — checkpoint `6e0d60b` (2026-12-12)
 
 - Server-wide Overview, Storage, Users, Sharing, Backups and Diagnostics now have a separate administrator-only workspace. Personal account/session controls and personal storage remain in Settings; regular accounts cannot enter the admin workspace. Diagnostics run real authenticated read-only requests and show the result without exposing credentials or filesystem paths.
