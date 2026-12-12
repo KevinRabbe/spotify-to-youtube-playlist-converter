@@ -105,12 +105,12 @@
             <section class="view" id="view_library" hidden>
                 <div class="panel panel-compact">
                     <div class="panel-header">
-                        <div class="panel-title" id="library_title">Songs</div><div class="panel-tools"><button class="btn btn-primary btn-sm" id="library_play_all" type="button">Play all</button><button class="btn btn-secondary btn-sm" id="library_select_all" type="button">Select visible</button><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button></div>
+                        <div class="panel-title" id="library_title">Songs</div><div class="panel-tools"><button class="btn btn-primary btn-sm" id="library_play_all" type="button">Play all</button><button class="btn btn-secondary btn-sm" id="library_select_all" type="button">Select all matching</button><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button></div>
                     </div>
 
                     <div id="library_filter_chips" class="library-filter-chips" aria-label="Active filters" hidden></div>
                     <div class="selection-bar sticky-bar" id="selection_bar" hidden>
-                        <div class="sel-left"><strong id="sel_count">0</strong> selected</div>
+                        <div class="sel-left"><strong id="sel_count">0</strong> selected <span id="sel_hidden_count" class="stat-sub" hidden></span></div>
                         <div class="sel-actions">
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_play">Play selected</button><button class="btn btn-secondary btn-sm" type="button" id="sel_add_queue">Add to queue</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_add_playlist">Add to playlist</button>
@@ -2021,6 +2021,13 @@
             const bar = $("#selection_bar");
             if (bar) bar.hidden = count === 0;
             setText($("#sel_count"), count);
+            const visibleIds = new Set(state.visibleSongIds || []);
+            const hiddenCount = [...state.selectedSongs].filter(id => !visibleIds.has(id)).length;
+            const hiddenLabel = $("#sel_hidden_count");
+            if (hiddenLabel) {
+                hiddenLabel.hidden = hiddenCount === 0;
+                setText(hiddenLabel, `${hiddenCount} not shown by current filters`);
+            }
             const all = $("#select_visible");
             if (all) {
                 const visible = state.visibleSongIds || [];
@@ -2028,6 +2035,10 @@
                 all.checked = visible.length > 0 && selectedVisible === visible.length;
                 all.indeterminate = selectedVisible > 0 && selectedVisible < visible.length;
             }
+        }
+
+        function selectedTrackIds() {
+            return MusicShell.orderedSelection((state.songs || []).map(song => song.video_id), state.selectedSongs);
         }
 
         let refreshGeneration = 0;
@@ -3303,8 +3314,11 @@
             const previousVisible=state.visibleSongIds;
             state.visibleSongIds = rows.map(x => x.video_id);
             if(previousVisible.length!==state.visibleSongIds.length||previousVisible.some((id,i)=>id!==state.visibleSongIds[i]))state.lastClickedIndex=null;
-            const visibleIds = new Set(state.visibleSongIds);
-            for (const id of state.selectedSongs) if (!visibleIds.has(id)) state.selectedSongs.delete(id);
+            const selectionContext = [state.library?.context?.user_id || "anonymous", state.libraryScopeId || "", state.homeCollection?.id || "", state.importedFilterIds ? "imported" : "", state.statsFocus ? `stats:${state.statsFocus.label || "collection"}` : ""].join("|");
+            if (state.selectionContext && state.selectionContext !== selectionContext) state.selectedSongs.clear();
+            state.selectionContext = selectionContext;
+            const accessibleIds = new Set((state.songs || []).map(song => song.video_id));
+            for (const id of state.selectedSongs) if (!accessibleIds.has(id)) state.selectedSongs.delete(id);
             updateSelectionBar();
 
             if (!rows.length) {
@@ -3321,7 +3335,7 @@
                 <table class="table table-compact">
                     <thead>
                         <tr>
-                            <th style="width: 40px;"><input class="rowcheck" id="select_visible" type="checkbox" title="Select visible"></th>
+                            <th style="width: 40px;"><input class="rowcheck" id="select_visible" type="checkbox" title="Select all matching"></th>
                             <th style="width: 54px;">Fav</th>
                             <th class="library-play-column" style="width: 56px;">Play</th>
                             <th>Title / Artist</th>
@@ -3423,7 +3437,7 @@
         }
 
         function playLibraryRows(startId=null,selectedOnly=false) {
-            const source=selectedOnly?MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs):state.visibleSongIds;
+            const source=selectedOnly?selectedTrackIds():state.visibleSongIds;
             const available=new Set(state.songs.filter(row=>row.health_status==="ok").map(row=>row.video_id));
             const ids=source.filter(id=>available.has(id));
             const index=startId===null?0:ids.indexOf(startId);
@@ -4031,26 +4045,26 @@
         $("#sel_play").addEventListener("click",()=>playLibraryRows(null,true));
         $("#sel_add_queue").addEventListener("click", () => {
             const available=new Set(state.songs.filter(row=>row.health_status==="ok").map(row=>row.video_id));
-            const ids=MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs).filter(id=>available.has(id));
+            const ids=selectedTrackIds().filter(id=>available.has(id));
             if(!ids.length)return toast("No selected playable tracks.");
             appendQueue(ids);
             toast("Added to queue");
         });
         $("#sel_add_playlist").addEventListener("click", async () => {
-            const ids = MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs);
+            const ids = selectedTrackIds();
             if (!ids.length) return;
             openAddModal(ids[0]);
             state.pendingBatchAdd = ids;
         });
-        $("#sel_tags").addEventListener("click", () => openBulkTagsModal(MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs)));
-        $("#sel_repair_metadata").addEventListener("click",()=>openFilenameMetadataReview(MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs)));
-        $("#sel_edit_metadata").addEventListener("click",()=>openBulkTrackMetadataEditor(MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs)));
+        $("#sel_tags").addEventListener("click", () => openBulkTagsModal(selectedTrackIds()));
+        $("#sel_repair_metadata").addEventListener("click",()=>openFilenameMetadataReview(selectedTrackIds()));
+        $("#sel_edit_metadata").addEventListener("click",()=>openBulkTrackMetadataEditor(selectedTrackIds()));
         $("#metadata_repair_cancel").addEventListener("click",closeFilenameMetadataReview);
         $("#metadata_repair_close").addEventListener("click",closeFilenameMetadataReview);
         $("#metadata_repair_backdrop").addEventListener("click",closeFilenameMetadataReview);
         $("#metadata_repair_apply").addEventListener("click",applyFilenameMetadataReview);
         $("#sel_clean").addEventListener("click", async () => {
-            const ids = MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs);
+            const ids = selectedTrackIds();
             if (!ids.length) return;
             try {
                 for (const vid of ids) {
@@ -4067,7 +4081,7 @@
             renderSongs();
         });
         $("#sel_delete").addEventListener("click", () => {
-            const ids = MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs);
+            const ids = selectedTrackIds();
             if (!ids.length) return;
             openDeleteSongsModal(ids);
         });

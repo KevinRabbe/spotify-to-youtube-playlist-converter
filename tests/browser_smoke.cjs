@@ -550,11 +550,20 @@ async function main() {
         assert.equal(editedSong.album_override,null,"a blank album should clear the personal override and restore shared metadata");
         assert.equal(editedSong.title,taggedOriginal.title,"clearing manual edits should restore the shared track title before later workflows");
 
+        await cdp.evaluate("document.querySelector('#sel_clear').click()");
         const bulkMetadataIds=await cdp.evaluate("[...document.querySelectorAll('#library_content tbody tr button[data-action=more]')].slice(0,3).map(button=>button.dataset.video)");
         assert.equal(bulkMetadataIds.length,3,"bulk metadata editor needs a small explicit synthetic selection");
         const bulkOriginal=(await (await fetch(`${base}/api/library`,{headers:{cookie}})).json()).songs;
         await cdp.evaluate(`(()=>{const ids=${JSON.stringify(bulkMetadataIds.slice(0,2))};for(const id of ids){const row=[...document.querySelectorAll('#library_content tbody tr')].find(item=>item.querySelector('button[data-action=more]')?.dataset.video===id);row.querySelector('.rowcheck').click()}})()`);
+        const selectedDebug=await cdp.evaluate("({hidden:document.querySelector('#selection_bar').hidden,count:document.querySelector('#sel_count').textContent,checked:[...document.querySelectorAll('#library_content tbody tr .rowcheck:checked')].length})");
+        assert.deepEqual(selectedDebug,{hidden:false,count:"2",checked:2},`explicit row selection mismatch: ${JSON.stringify(selectedDebug)}`);
         await waitFor("two selected tracks for metadata",async()=>await cdp.evaluate("document.querySelector('#selection_bar').hidden===false&&document.querySelector('#sel_count').textContent==='2'"));
+        await cdp.evaluate(`(()=>{const search=document.querySelector('#search');search.value=${JSON.stringify(bulkOriginal[bulkMetadataIds[0]].title)};search.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+        await sleep(250);
+        const filteredSelection=await cdp.evaluate("({rows:document.querySelectorAll('#library_content tbody tr').length,hidden:document.querySelector('#selection_bar').hidden,count:document.querySelector('#sel_count').textContent,hiddenCount:document.querySelector('#sel_hidden_count').textContent,query:document.querySelector('#search').value})");
+        assert.ok(filteredSelection.rows>0,`search should retain visible matches: ${JSON.stringify(filteredSelection)}`);
+        assert.deepEqual({hidden:filteredSelection.hidden,count:filteredSelection.count,hiddenCount:filteredSelection.hiddenCount,query:filteredSelection.query},{hidden:false,count:"2",hiddenCount:"1 not shown by current filters",query:bulkOriginal[bulkMetadataIds[0]].title},`filtered Library selection state mismatch: ${JSON.stringify(filteredSelection)}`);
+        await captureScreenshot(cdp,"desktop-library-hidden-selection");
         await cdp.evaluate("document.querySelector('#sel_edit_metadata').click()");
         await waitFor("bulk metadata editor",async()=>await cdp.evaluate("!document.querySelector('#song_metadata_modal').hidden&&document.querySelector('#song_metadata_bulk_help').hidden===false"));
         await captureScreenshot(cdp,"desktop-bulk-track-metadata-editor");
@@ -572,6 +581,15 @@ async function main() {
         bulkSongs=(await (await fetch(`${base}/api/library`,{headers:{cookie}})).json()).songs;
         for(const id of bulkMetadataIds.slice(0,2)){assert.equal(bulkSongs[id].title_override,null);assert.equal(bulkSongs[id].title,bulkOriginal[id].title);}
         await cdp.evaluate("document.querySelector('#sel_clear').click()");
+        await cdp.evaluate("(()=>{const search=document.querySelector('#search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        const allLibrarySongs=Object.values(bulkOriginal);
+        const uniqueSearchTitle=allLibrarySongs.map(song=>String(song.title||"")).find(title=>title&&allLibrarySongs.filter(song=>["title","artist","album"].some(field=>String(song[field]||"").toLocaleLowerCase().includes(title.toLocaleLowerCase()))).length===1);
+        assert.ok(uniqueSearchTitle,"Select all matching test requires a unique synthetic title");
+        await cdp.evaluate(`(()=>{const search=document.querySelector('#search');search.value=${JSON.stringify(uniqueSearchTitle)};search.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+        await waitFor("single matching Library result",async()=>await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length===1"));
+        await cdp.evaluate("document.querySelector('#library_select_all').click()");
+        assert.equal(await cdp.evaluate("document.querySelector('#sel_count').textContent"),"1","Select all matching should select the complete filtered result set");
+        await cdp.evaluate("document.querySelector('#sel_clear').click();(()=>{const search=document.querySelector('#search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
 
         await cdp.evaluate("document.querySelector('#nav_playlists').click()");
         await waitFor("playlist overview", async () => await cdp.evaluate("!document.querySelector('#view_playlists').hidden && document.querySelectorAll('#playlist_list .list-row').length >= 2"));

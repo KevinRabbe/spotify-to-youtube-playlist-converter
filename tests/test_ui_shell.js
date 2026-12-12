@@ -97,7 +97,9 @@ test("browser audio effects persist by account and keep optional processing off 
 test("library collection scope filters rows and column choices persist by account",async()=>{
     const a=createHarness(html,ui);await settle();
     a.app.state.library.collections=[{id:"private:test-user",name:"Personal",source_ids:["track-0","track-2"]}];
+    a.app.state.selectedSongs.add("track-1");
     a.get("library_scope").value="private:test-user";a.get("library_scope").emit("change");
+    assert.equal(a.app.state.selectedSongs.size,0,"changing collection scope should clear the prior selection");
     a.app.state.songs=a.app.state.songs.map((song,index)=>({...song,collection_ids:index===0||index===2?["private:test-user"]:[]}));
     a.app.renderSongs();
     assert.deepEqual(a.app.state.visibleSongIds,["track-0","track-2"]);
@@ -341,17 +343,20 @@ test("Library combines rule, quick and search filters and respects sorted result
     assert.deepEqual(ui.libraryRows(songs,{sort:"za"}).map(r=>r.video_id),["c","b","a"]);
     assert.deepEqual(ui.orderedSelection(["c","a","b"],new Set(["a","c","hidden"])),["c","a"]);
 });
-test("Advanced Library filters compose with search, prune hidden selections and preserve playback",async()=>{
+test("Advanced Library filters compose with search, retain hidden selections and preserve playback",async()=>{
     const a=createHarness(html,ui);await settle();
     a.get("nav_library").emit("click");
     a.app.state.selectedSongs.add("track-1");a.app.state.selectedSongs.add("track-0");
     const rule={logic:"and",rules:[{field:"favorite",operator:"eq",value:true}],limit:5000};
     assert.equal(await a.app.applyLibraryRule(rule),true);
     assert.equal(a.app.state.visibleSongIds.length,30);
-    assert.deepEqual([...a.app.state.selectedSongs],["track-0"]);
+    assert.deepEqual([...a.app.state.selectedSongs],["track-1","track-0"]);
+    assert.equal(a.get("sel_count").textContent,"2");
+    assert.equal(a.get("sel_hidden_count").textContent,"1 not shown by current filters");
     a.get("search").value="Album 3";a.get("search").emit("input");
     assert.equal(a.app.state.visibleSongIds.length,6);
-    assert.equal(a.app.state.selectedSongs.size,0);
+    assert.deepEqual([...a.app.state.selectedSongs],["track-1","track-0"]);
+    assert.equal(a.get("sel_hidden_count").textContent,"2 not shown by current filters");
     assert.equal(a.get("audio").playCalls,0);
     a.app.clearLibraryFilters();
     assert.equal(a.app.state.visibleSongIds.length,120);
