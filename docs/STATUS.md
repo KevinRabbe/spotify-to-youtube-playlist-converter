@@ -1,5 +1,12 @@
 # Project status
 
+## V2 Library selection retention — checkpoint `7b014b3` (2026-12-12)
+
+- Library selection now survives local search and other query/filter changes. The contextual toolbar keeps the full selected count visible and reports how many selected tracks are hidden by current filters. Bulk actions use the entire authorized selection. Changing account or collection scope clears that selection; stale IDs are pruned on library refresh.
+- The Library button now reads **Select all matching** and selects every result in the current complete filtered data set. This page currently renders the complete result set rather than using pagination or virtualization.
+- Browser UI/audio passed 53/53. The isolated 120-track Chrome workflow passed selected-track retention, hidden count, bulk edit of all selected IDs and Select all matching, with zero JS exceptions and no measured horizontal overflow. The desktop hidden-selection capture was inspected. Android behavior and 1k/10k performance remain unverified.
+- Commit `7b014b3` is pushed to `origin/ui/website-shell`. The physical phone and live library were not used. Verification details are in `docs/VERIFICATION.md`.
+
 ## V2 bulk metadata editor — checkpoint `73fa37f` (2026-12-12)
 
 - Library multi-selection now offers **Edit metadata**. The account-scoped editor lets the user explicitly choose title, artist or album fields to apply to every selected track; a checked blank value clears only that personal override and restores the shared value.

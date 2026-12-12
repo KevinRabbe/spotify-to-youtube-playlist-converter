@@ -1,5 +1,11 @@
 # Verification plan: M4–M9
 
+## Library selection retention — checkpoint `7b014b3` (2026-12-12)
+
+- `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 53/53. The focused DOM suite verifies that selecting tracks, narrowing the Library by an advanced rule and then by local search preserves both selected IDs, updates the selected count and reports hidden matches without starting playback.
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic fixtures plus isolated import rows. Real Chrome verifies selection survives a narrowing query, a hidden selected item is identified, bulk metadata still applies to all explicitly selected tracks, Select all matching selects the filtered result, and all later playlist/playback flows continue. 0 JavaScript exceptions and no measured horizontal overflow.
+- `node --check tests/browser_smoke.cjs` and `git diff --check` passed. `docs/V2_EVIDENCE/current/desktop-library-hidden-selection.png` was inspected at 1366×768. Android source was not changed; 1k/10k performance and physical-device acceptance remain pending. No phone or live library was used. Source commit `7b014b3` is pushed to `origin/ui/website-shell`.
+
 ## Selected-track bulk metadata editor — checkpoint `73fa37f` (2026-12-12)
 
 - `$env:PYTHONPATH='tests'; $env:MODE='local'; .\.venv\Scripts\python.exe -m unittest test_import_organization -q` — 9/9 passed, including explicit-field bulk edits, inaccessible-track all-or-nothing behavior, duplicate-ID normalization and invalid-field rejection.
