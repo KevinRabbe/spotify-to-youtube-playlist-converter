@@ -467,8 +467,13 @@ body.app-console[data-density=compact] .builder-track-row{min-height:40px;paddin
 .app-console .builder-tabs [aria-pressed=true]{background:#364e4b;color:#bce3d8}
 .app-console #smart_modal_backdrop{z-index:64}
 .app-console #smart_modal{z-index:65}
+.app-console .smart-rule-template-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-2);align-items:end;padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-control);background:var(--surface)}
+.app-console .smart-rule-template-tools .field{display:grid;gap:var(--space-1);min-width:0;margin:0;color:var(--secondary-text);font-size:12px}
+.app-console .smart-rule-template-tools small{grid-column:1/-1;color:var(--secondary-text);line-height:1.4}
 @media(max-width:850px){
 .app-console .builder-tabs{display:flex}
+.app-console .smart-rule-template-tools{grid-template-columns:minmax(0,1fr)}
+.app-console .smart-rule-template-tools small{grid-column:auto}
 .app-console .playlist-builder-grid{grid-template-columns:minmax(0,1fr)}
 .app-console #builder_grid[data-pane=available] .builder-pane-current,.app-console #builder_grid[data-pane=current] .builder-pane-available{display:none}
 .app-console .playlist-builder-toolbar{grid-template-columns:minmax(0,1fr) auto}

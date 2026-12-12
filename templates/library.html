@@ -546,6 +546,7 @@
         </div>
         <div class="modal-body">
             <div class="field" id="smart_name_field"><label for="smart_name">Name</label><input id="smart_name" class="input" maxlength="100"></div>
+            <div class="smart-rule-template-tools"><label class="field" for="smart_template_choice">Starter template<select id="smart_template_choice" class="select"><option value="">Choose a starting point</option><option value="forgotten_favorites">Forgotten favorites</option><option value="never_played">Never played</option><option value="frequently_played">Frequently played</option></select></label><button class="btn btn-secondary btn-sm" id="smart_template_apply" type="button">Use template</button><small>Templates add editable rules to this draft. Changes apply only when you save.</small></div>
             <div id="smart_rules" class="smart-rules"></div>
             <div class="smart-rule-options">
                 <label>Order by<select id="smart_sort" class="select"><option value="">Default order</option><option value="title">Title</option><option value="artist">Artist</option><option value="added_at">Date added</option><option value="play_count">Play count</option><option value="last_played_at">Last played</option><option value="album">Album</option><option value="genre">Genre</option><option value="duration_seconds">Duration</option><option value="skip_count">Skip count</option><option value="favorite">Favorite</option><option value="custom_tags">Personal tags</option><option value="playlist_ids">Playlist membership</option></select></label>
@@ -3439,6 +3440,11 @@
             ["added_at", "Date added"], ["play_count", "Play count"], ["skip_count", "Skip count"],
             ["last_played_at", "Last played"], ["favorite", "Favorite"], ["playlist_ids", "Playlist membership"],
         ];
+        const smartRuleTemplates = {
+            forgotten_favorites:{name:"Forgotten favorites",rules:{logic:"and",rules:[{field:"favorite",operator:"eq",value:true},{field:"last_played_at",operator:"older_than_days",value:30}],sort:{field:"last_played_at",direction:"asc"},limit:500}},
+            never_played:{name:"Never played",rules:{logic:"and",rules:[{field:"play_count",operator:"eq",value:0}],sort:{field:"title",direction:"asc"},limit:500}},
+            frequently_played:{name:"Frequently played",rules:{logic:"and",rules:[{field:"play_count",operator:"gte",value:10}],sort:{field:"play_count",direction:"desc"},limit:100}},
+        };
 
         function addSmartRuleRow(parent, rule = {}) {
             const row = document.createElement("div");
@@ -3553,6 +3559,19 @@
             return element;
         }
 
+        function applySmartRuleTemplate(templateId){
+            const template=smartRuleTemplates[templateId];if(!template)return false;
+            const rules=JSON.parse(JSON.stringify(template.rules));
+            $("#smart_name").value=template.name;
+            $("#smart_sort").value=rules.sort?.field||"";
+            $("#smart_direction").value=rules.sort?.direction||"asc";
+            $("#smart_limit").value=String(rules.limit||500);
+            $("#smart_rules").replaceChildren(createSmartRuleGroup(rules,true));
+            $("#smart_preview_result").hidden=true;
+            state.rulePreviewRequest++;
+            return true;
+        }
+
         function openSmartPlaylistEditor(playlist, homeSectionId = null, mode = "smart") {
             state.editingHomeSectionId = homeSectionId;
             state.ruleEditorMode = homeSectionId ? "home" : mode;
@@ -3569,6 +3588,7 @@
             $("#smart_sort").value = playlist?.rules?.sort?.field || "";
             $("#smart_direction").value = playlist?.rules?.sort?.direction || "asc";
             $("#smart_limit").value = String(playlist?.rules?.limit || (mode === "library" || mode === "builder" ? 5000 : 500));
+            $("#smart_template_choice").value="";
             const rules = playlist?.rules && Array.isArray(playlist.rules.rules) ? playlist.rules : { logic: "and", rules: [] };
             $("#smart_rules").replaceChildren(createSmartRuleGroup(rules, true));
             if (!rules.rules.length && !playlist?.rules && mode !== "library") addSmartRuleRow($("#smart_rules .smart-rule-children"));
@@ -4832,6 +4852,11 @@
         $("#smart_modal_cancel").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_modal_backdrop").addEventListener("click", closeSmartPlaylistEditor);
         $("#smart_preview").addEventListener("click",()=>previewSmartRules());
+        $("#smart_template_apply").addEventListener("click",()=>{
+            const templateId=$("#smart_template_choice").value;
+            if(!templateId)return toast("Choose a starter template first.");
+            applySmartRuleTemplate(templateId);
+        });
         $("#smart_modal").addEventListener("input",()=>{state.rulePreviewRequest++;$("#smart_preview_result").hidden=true;});
         $("#smart_modal").addEventListener("change",()=>{state.rulePreviewRequest++;$("#smart_preview_result").hidden=true;});
         $("#smart_modal").addEventListener("click",event=>{if(event.target.closest(".smart-rule-group button")){state.rulePreviewRequest++;$("#smart_preview_result").hidden=true;}});

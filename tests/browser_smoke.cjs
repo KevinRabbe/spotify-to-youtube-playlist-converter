@@ -919,6 +919,12 @@ async function main() {
 
         await cdp.evaluate("document.querySelector('#btn_new_smart_playlist').click()");
         await waitFor("smart playlist rule editor", async () => await cdp.evaluate("!document.querySelector('#smart_modal').hidden && document.querySelector('#smart_rules .smart-rule-group')"));
+        const smartTemplateContract=await cdp.evaluate("(()=>{const choice=document.querySelector('#smart_template_choice'),apply=document.querySelector('#smart_template_apply'),rows=[];for(const id of ['forgotten_favorites','never_played','frequently_played']){choice.value=id;choice.dispatchEvent(new Event('change',{bubbles:true}));apply.click();const conditions=[...document.querySelectorAll('#smart_rules .smart-rule-condition')].map(row=>({field:row.querySelector('.smart-rule-field').value,operator:row.querySelector('.smart-rule-operator').value,value:row.querySelector('.smart-rule-value').value}));rows.push({id,name:document.querySelector('#smart_name').value,conditions,sort:document.querySelector('#smart_sort').value,direction:document.querySelector('#smart_direction').value,limit:document.querySelector('#smart_limit').value})}return rows})()");
+        assert.deepEqual(smartTemplateContract,[
+            {id:"forgotten_favorites",name:"Forgotten favorites",conditions:[{field:"favorite",operator:"eq",value:"true"},{field:"last_played_at",operator:"older_than_days",value:"30"}],sort:"last_played_at",direction:"asc",limit:"500"},
+            {id:"never_played",name:"Never played",conditions:[{field:"play_count",operator:"eq",value:"0"}],sort:"title",direction:"asc",limit:"500"},
+            {id:"frequently_played",name:"Frequently played",conditions:[{field:"play_count",operator:"gte",value:"10"}],sort:"play_count",direction:"desc",limit:"100"},
+        ],"smart playlist starter templates should create editable real rules and independent sort/limit values");
         const smartEditorFieldContract=await cdp.evaluate("(()=>{const row=document.querySelector('#smart_rules .smart-rule-condition');const field=row.querySelector('.smart-rule-field');const operator=row.querySelector('.smart-rule-operator');return [...field.options].map(option=>{field.value=option.value;field.dispatchEvent(new Event('change',{bubbles:true}));return [field.value,[...operator.options].map(item=>item.value)]})})()");
         assert.deepEqual(smartEditorFieldContract,[
             ["title",["contains","not_contains","eq","neq","gt","gte","lt","lte","in","not_in"]],
