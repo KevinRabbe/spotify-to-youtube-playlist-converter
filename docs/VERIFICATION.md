@@ -980,3 +980,11 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Android QA build and instrumentation source | Pass | From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:testQaUnitTest :app:compileQaAndroidTestKotlin :app:assembleDebug --offline --console=plain` — successful; Android instrumentation Kotlin compiled. |
 | Android isolated HTTPS/UI Automator journey | Pass | From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\scripts\verify_fastapi_android_integration.ps1 -SkipCoreIntegration` — `AndroidLibrarySwipeIntegrationTest.downloadsScreenDownloadsAllAndLibraryRemovalKeepsServerAudio` passed 1/1 on `emulator-5554`. This test now performs the actual left swipe, verifies the removal confirmation, confirms server-side library removal, and asserts the server music file is retained. It also reruns the Download all and download-removal flow. |
 | Device safety | Pass | Integration runner targeted only `emulator-5554`; the physical Pixel was not contacted or modified. |
+
+## 2026-12-12 — V2 playlist assignment workflow (`48a456b`)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Browser unit and source checks | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_ui_shell.js` — 50/50; `git diff --check`. |
+| Integrated Chrome/API playlist assignment | Pass | `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks with 0 JavaScript exceptions and no measured horizontal overflow. Chrome creates three manual playlists through the UI and assigns 30, 20 and 15 selected tracks with 10- and 5-track overlaps (50 unique tracks total). A simulated HTTP 503 produces no phantom membership and retains selection; retry succeeds. A second account's write to an owner's private playlist returns 404, leaving owner membership unchanged. |
+| Scope | Pass | All writes and generated audio/database fixtures use the disposable FastAPI test root; the physical Pixel is untouched. |
