@@ -42,6 +42,16 @@ class ImportOrganizationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()["imported"][0]["track_id"]
 
+    def test_unreadable_audio_is_rejected_without_catalog_or_staging_residue(self):
+        response = self.client.post(
+            "/api/library/import",
+            files={"files": ("broken.wav", b"not audio data", "audio/wav")},
+        )
+        self.assertEqual(response.status_code, 415, response.text)
+        self.assertEqual(response.json()["code"], "audio_unreadable")
+        self.assertEqual(self.client.get("/api/library").json()["songs"], {})
+        self.assertEqual(os.listdir(main.SONGS_DIR), [])
+
     def test_existing_duplicate_returns_track_id_for_idempotent_organization(self):
         track_id = self.import_track()
         retry = self.client.post(
