@@ -1,5 +1,7 @@
 # PERSONAL MUSIC PLATFORM — MASTER DEVELOPMENT ROADMAP
 
+> **Active goal (2026-12-12): V2 UX & QoL.** See [approved V2 specification](MUSIC_LIBRARY_V2_UX_QOL_SPEC.md) and [mandatory implementation/acceptance contract](V2_ACCEPTANCE.md). These supersede conflicting V1 UX layouts and old stopping criteria. The roadmap below remains the architectural/history reference; prior M4–M9 implementation completion does not close V2. Continue through V2 hard gates before consolidated physical acceptance.
+
 ## 1. Project context
 
 **Existing workspace:**
@@ -341,6 +343,10 @@ Approved stack: Android-first native Kotlin app using AndroidX Media3. iOS and c
 - The mobile application does not interfere with PC playback.
 - Separate accounts retain separate personal data.
 
+### Approved Android UI redesign progress
+
+The approved native redesign in [`ANDROID_UI_UX_SPEC.md`](ANDROID_UI_UX_SPEC.md) is being implemented in Kotlin with the existing Media3 service and API. The current shell provides Home, Library, Playlists, Downloads and Account destinations, a persistent playback dock, an expanded Now Playing screen with seek/repeat controls and a device-local playback volume slider, a queue workspace for play/remove/reorder/clear-upcoming actions, saved-session reconnect, device-storage verification, global search across tracks, artists, albums and playlists, authenticated Statistics with 30-day, 12-month and all-time activity windows plus selectable listening metrics, account-scoped Home section selection/reordering with playable smart-playlist cards, Library tracks/artists/albums/tags modes with authorized collection scope, quick and shared-rule filters, sorting, contextual per-track actions and multi-select operations, a native manual-playlist builder for create/add/reorder/remove/rename/play, and a native smart-playlist rule editor for nested AND/OR conditions, exclusions, sorting and result limits. The smart-playlist screen supports account-authenticated create/update/pin/delete operations using the existing server schema. Android count labels now use singular/plural forms across Home, Library, playlists, downloads, statistics and queue summaries; the Home overview labels are asserted by emulator UI automation. The volume slider is tested against the active MediaSession and stores an app-local device preference. This is a partial UI foundation, not completion of M5 or the full redesign. Home collection rule editing is implemented. Statistics now renders accessible per-day/per-month bars for the selected metric and fills missing calendar buckets with zeroes; the manual playlist editor provides previews that restore the queue, position and modes without recording preview listens. The playlist builder keeps its two-workspace tabs in portrait and presents Available and Playlist side by side in landscape/tablet width; its query, selected tracks and editor are restored across orientation changes. UI Automator verifies both layouts and the restored draft. UI Automator also checks that visible actionable controls have accessible names across Home, Library, playlist overview/detail, Downloads and Account; the compact player and Now Playing seek bars expose the label “Track position.” Responsive layout, accessibility and visual acceptance remain in scope. Lock-screen media controls are verified on the Android 17 emulator; physical-device acceptance remains pending. See `STATUS.md` and `VERIFICATION.md` for current evidence.
+
 ## M6 — Offline music and synchronization
 
 **Objective:** Allow mobile music playback without an active server or internet connection.
@@ -357,7 +363,9 @@ Approved stack: Android-first native Kotlin app using AndroidX Media3. iOS and c
 - Resume interrupted transfers where practical.
 - Display synchronization progress and failures.
 - Verify completed file transfers.
-- Store necessary metadata and artwork locally.
+- Reconcile app-private final audio blobs left unreferenced by a process crash without deleting resumable partial transfers.
+- Serialize per-account playlist sync with playlist-sync selection changes so a stale in-flight sync cannot undo a removal.
+- Store necessary metadata and artwork locally, including favorites, personal tags and play/skip history fields required for offline library organization and intelligent shuffle.
 - Preserve offline access when the PC is switched off.
 - Synchronize supported personal changes after reconnecting.
 - Record offline listening events and synchronize them without counting events twice.
@@ -414,6 +422,10 @@ Verify actual browser and mobile audio capabilities before choosing an implement
 - Users can disable optional audio processing.
 - Shuffle avoids unintended repetition.
 - Existing playback reliability is preserved.
+
+Current Android progress (updated 2026-12-11): the configurable five-band equalizer is now a decoded-PCM filter pipeline, not a device-dependent output effect. Its 60/250/1,000/4,000/16,000 Hz peaking controls and four presets are stored per device and applied consistently to active and crossfade players. JVM signal tests verify PCM16 and interleaved float/stereo processing; Android 17 AVD integration decodes a 60 Hz bass fixture and a 1,000 Hz mid fixture through the production renderer, verifying the bass boost raises the captured RMS ratio above 2.5. This confirms application-side sample processing before Android's output path, not acoustic or subjective quality. Optional track loudness normalization is implemented after equalization and is off by default. It targets -18 dBFS RMS with smoothed gain bounded from 0.25x to 4x, and a per-device Audio Settings control persists the choice. A reusable JVM policy test covers quiet/loud gain bounds; an Android 17 AVD integration test decodes generated quiet and loud WAVs through the production renderer factory and verifies their steady-state RMS ratio falls between 0.70 and 1.30. These captures are before Android's output device, so final acoustic acceptance remains pending. The Now Playing volume slider persists the device's master volume while PlaybackService owns the effective player volumes during a fade. Android crossfade is configurable from Off to 8 seconds in one-second steps; a second Media3 player preloads the next queue item and applies an equal-power ramp before transferring the MediaSession to the incoming player. The Android 17 AVD integration test uses generated 440 Hz, 660 Hz and 550 Hz WAVs and verifies the outgoing volume ramp, a 1,948 ms overlap, successful MediaSession handoff at 1,796 ms into the selected next track, and preservation of shuffle/repeat modes. A separate UI Automator assertion changes the accessible duration control and verifies its saved value. An additional production MediaSession test serves three generated WAV tracks over isolated HTTPS and verifies the standby player fetches the shuffled successor before handoff, the outgoing fade is observed, and master volume/repeat/shuffle state survive the remote-to-remote transition. The same AVD verifies a production MediaSession playlist transition without returning to BUFFERING and decoded PCM continuity for two generated local tracks through the shared renderer factory: the captured 16 kHz mono signal changes from 440 Hz to 660 Hz near the two-second boundary, with no silent 10 ms windows within 100 ms of that boundary. The PCM capture occurs before Android's output device and does not prove acoustic gaplessness. M7 remains partial pending physical audio acceptance and broader real-world playback review.
+
+Current browser progress (updated 2026-12-11): Chrome's same-origin Web Audio path now provides five configurable peaking bands (60/250/1,000/4,000/16,000 Hz, ±12 dB), Flat/Bass/Vocal/Treble presets, and optional per-track RMS normalization targeting -18 dBFS with gain bounded from 0.25x to 4x. Settings are account-scoped to this browser and default off; unsupported Web Audio leaves ordinary streaming playback available. Unit tests cover settings bounds, band/Nyquist behavior, graph construction, normalization response, reset and fallback. Browser crossfade is configurable from Off to 8 seconds, defaults Off, preloads the next authorized server stream and uses a two-element equal-power fade with queue-safe handoff; it does not create permanent offline downloads. Chrome integration coverage verifies the incoming stream is already playing at handoff. Crossfade timing and account-scoped persistence are automatically verified; audible output and real-device acceptance remain pending, so M7 stays partial.
 
 ## M8 — Advanced library organization and playlists
 
@@ -503,6 +515,8 @@ Distinguish between starting a track and meaningfully listening to it.
 
 Home is intended for enjoying, rediscovering and combining existing music.
 
+- Provide configurable quick-access shortcuts for built-in music collections and the signed-in user's own manual and smart playlists; opening browses and Play explicitly starts the selected collection.
+
 Include configurable sections for:
 
 - Recently played.
@@ -525,6 +539,7 @@ Predefined automatic collections should be editable rule presets, not hardcoded 
 - Convenient context menus.
 - Efficient track selection.
 - Drag-and-drop playlist and queue management.
+- In the browser playback queue, upcoming tracks can be dragged to reorder; the current and played portion remains fixed. Keyboard-accessible Move Up/Down controls remain available. Native Android retains its explicit move controls.
 - Configurable library presentation.
 - Personal Home page configuration.
 - Consistent settings interface.
@@ -538,6 +553,32 @@ Preserve a distinct visual identity rather than recreating Spotify.
 - Users can customize and reuse automatic collections.
 - The application has coherent, practical workflows.
 - Core functionality remains reliable across desktop and mobile.
+
+## Approved M8/M9 addition — Server Storage Management
+
+**Objective:** Let the administrator manage total music storage and the additional physical storage contributed by each account, while showing each regular account only its own usage and allowance.
+
+### Storage accounting and controls
+
+- Configure an optional global managed-music limit and an optional per-account limit. A blank account limit means unlimited for that account; the global limit and physical disk capacity still apply.
+- Count account quota by unique physical audio files first contributed by that account. Reimporting an exact SHA-256 duplicate, importing bytes already stored by another account, adding playlist membership, or accessing shared music adds no account quota or physical music storage.
+- Keep exact-content SHA-256 deduplication. Do not add acoustic fingerprinting.
+- Show unique managed audio bytes, logical library bytes (unique content per account), bytes saved by deduplication, configured global remaining allowance, actual filesystem capacity/free space, and per-account attributed usage/quota/remaining allowance as distinct measures.
+- Put administration in the existing Server Settings panel. Regular accounts see only their own attributed usage and allowance and cannot inspect or edit other accounts' storage data.
+- Surface the signed-in account's own attributed usage, quota and remaining allowance in the native Android Account screen as well; do not display the administrator account breakdown there.
+- Enforce account and global limits on the backend for browser uploads and configured-folder imports. Unlimited accounts remain subject to the global limit and physical disk capacity.
+- Serialize/reserve concurrent imports so unique content is charged once and concurrent additions cannot bypass limits. Failed requests release reservations and remove uncommitted content; after a process interruption, stale reservations are cleared and app-owned partial staging files are removed under the next exclusive import lease. Lowering a limit never deletes existing music; it blocks further storage-increasing imports until allowance permits them.
+- Return a clear error naming the applicable account, global or filesystem limit.
+
+### Safe attribution migration
+
+- Persist the account that first contributed each new unique managed audio file.
+- Inspect available historical import evidence before assigning existing contributors. Never invent an owner when the original contributor is unknown; keep those bytes in global usage and expose/document their unattributed count and size.
+- Store global and per-account limits persistently in SQLite, preserve existing media and user data, and verify limits survive server restart.
+
+### Verification
+
+Use temporary databases, generated audio and disposable accounts. Cover global/account enforcement, unlimited accounts, cross-account exact duplicates, repeated imports and playlists, concurrent identical/different imports, reduced limits, failure cleanup, configured-folder imports, authorization/isolation, safe migration, persistence and rendered administrator workflows. Do not use the owner's live music library.
 
 ---
 

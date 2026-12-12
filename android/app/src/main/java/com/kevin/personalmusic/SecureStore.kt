@@ -47,8 +47,15 @@ class SecureStore(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val payload = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        preferences.edit().putString(name, Base64.encodeToString(payload, Base64.NO_WRAP)).apply()
+        // Session cookies must reach disk before a process can be killed or the app can be restarted.
+        check(preferences.edit().putString(name, Base64.encodeToString(payload, Base64.NO_WRAP)).commit()) {
+            "Could not persist encrypted session data."
+        }
     }
 
-    fun remove(name: String) = preferences.edit().remove(name).apply()
+    fun remove(name: String) {
+        check(preferences.edit().remove(name).commit()) {
+            "Could not remove encrypted session data."
+        }
+    }
 }

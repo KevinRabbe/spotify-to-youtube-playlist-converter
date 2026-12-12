@@ -44,7 +44,7 @@ class DownloadResponseWriterTest {
     }
 
     @Test
-    fun rejectsAndDoesNotWriteBytesBeyondTheValidatedRange() {
+    fun rejectsADeclaredResponseLengthBeyondTheValidatedRangeBeforeWriting() {
         val directory = Files.createTempDirectory("pm-range-overflow").toFile()
         try {
             val part = File(directory, "track.part").apply { writeBytes(byteArrayOf(1, 2)) }
@@ -54,11 +54,38 @@ class DownloadResponseWriterTest {
                         override fun read(buffer: ByteArray, offset: Int, length: Int): Int = super.read(buffer, offset, minOf(length, 1))
                     }, part,
                     DownloadRangePolicy.resolve(2, 5, 206, "bytes 2-3/5"), 5,
+                    responseLength = 3,
                 )
                 throw AssertionError("Expected an oversized response to fail")
             } catch (_: IOException) {
-                // The verified prefix is retained so a later bounded range request can resume it.
+                // Reject a bad declared body length before modifying the verified prefix.
             }
+            assertArrayEquals(byteArrayOf(1, 2), part.readBytes())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun stopsAtTheValidatedLengthWithoutWaitingForStreamEof() {
+        val directory = Files.createTempDirectory("pm-range-bounded-read").toFile()
+        try {
+            val part = File(directory, "track.part")
+            val input = object : InputStream() {
+                private var readCount = 0
+                private val payload = byteArrayOf(1, 2, 3, 4)
+                override fun read(): Int = if (readCount < payload.size) payload[readCount++].toInt() and 0xff else throw IOException("read past declared body")
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                    if (readCount >= payload.size) throw IOException("read past declared body")
+                    val count = minOf(length, payload.size - readCount)
+                    payload.copyInto(buffer, offset, readCount, readCount + count)
+                    readCount += count
+                    return count
+                }
+            }
+            DownloadResponseWriter.copy(
+                input, part, DownloadRangePolicy.resolve(0, 4, 200, null), 4,
+            )
             assertArrayEquals(byteArrayOf(1, 2, 3, 4), part.readBytes())
         } finally {
             directory.deleteRecursively()

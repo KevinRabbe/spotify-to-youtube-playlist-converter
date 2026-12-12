@@ -47,6 +47,7 @@ class RetryAndPinTests(unittest.TestCase):
         self.assertTrue(playlists[0]["pinned"])
         self.assertEqual(playlists[0]["id"], "sp_1")
         self.assertEqual(playlists[0]["type"], "imported")
+        self.assertTrue(playlists[0]["updated_at"])
 
 
 if __name__ == "__main__":

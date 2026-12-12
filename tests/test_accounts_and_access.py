@@ -66,7 +66,13 @@ class AccountAndAccessTests(unittest.TestCase):
         self.assertEqual(login.status_code, 200)
         self.assertEqual(self.client.get("/api/users").status_code, 403)
         self.assertEqual(self.client.post("/api/backup").status_code, 403)
+        self.assertEqual(self.client.get("/api/backups").status_code, 403)
+        self.assertEqual(self.client.get("/api/system/info").status_code, 403)
         self.assertEqual(self.client.get("/api/library").json()["songs"], {})
+        guest_scopes = self.client.get("/api/library").json()["collections"]
+        self.assertEqual(len(guest_scopes), 1)
+        self.assertEqual(guest_scopes[0]["owner_user_id"], guest_id)
+        self.assertEqual(guest_scopes[0]["source_ids"], [])
         self.assertEqual(self.client.post("/api/local-playlists", json={"name": "Guest only"}).status_code, 200)
         self.assertEqual(self.client.get("/library/song/track001").status_code, 404)
 
@@ -79,6 +85,9 @@ class AccountAndAccessTests(unittest.TestCase):
         self.client.post("/auth/login", json={"username": "guest", "password": "guest-password-123"})
         library = self.client.get("/api/library").json()
         self.assertEqual(sorted(library["songs"]), ["track001", "track002"])
+        scopes_by_id = {scope["id"]: scope for scope in library["collections"]}
+        self.assertEqual(scopes_by_id["private:u_default"]["source_ids"], ["track001", "track002"])
+        self.assertEqual(scopes_by_id[f"private:{guest_id}"]["source_ids"], [])
         self.assertFalse(library["songs"]["track001"]["favorite"])
         self.assertEqual(library["songs"]["track001"]["play_count"], 0)
         self.assertEqual(self.client.get("/library/song/track001").status_code, 200)
@@ -89,6 +98,51 @@ class AccountAndAccessTests(unittest.TestCase):
         self.client.post("/auth/logout")
         self.client.post("/auth/login", json={"username": "owner", "password": "test-password-123"})
         self.assertTrue(self.client.get("/api/library").json()["songs"]["track001"]["favorite"])
+
+    def test_collection_owner_can_list_and_revoke_access(self):
+        created = self.client.post("/api/users", json={"username": "shared-user", "password": "shared-user-password", "role": "user"})
+        self.assertEqual(created.status_code, 201, created.text)
+        guest_id = created.json()["user"]["id"]
+        collection_id = "private:u_default"
+        self.assertEqual(self.client.post(f"/api/collections/{collection_id}/members", json={"user_id": guest_id}).status_code, 200)
+        members = self.client.get(f"/api/collections/{collection_id}/members")
+        self.assertEqual(members.status_code, 200)
+        self.assertEqual([row["user_id"] for row in members.json()["members"]], [guest_id])
+
+        guest = AuthenticatedTestClient(main.app)
+        self.assertEqual(guest.post("/auth/login", json={"username": "shared-user", "password": "shared-user-password"}).status_code, 200)
+        self.assertEqual(guest.get(f"/api/collections/{collection_id}/members").status_code, 403)
+        self.assertEqual(self.client.delete(f"/api/collections/{collection_id}/members/{guest_id}").status_code, 200)
+        self.assertEqual(guest.get("/api/library").json()["songs"], {})
+        self.assertEqual(self.client.get(f"/api/collections/{collection_id}/members").json()["members"], [])
+
+    def test_regular_collection_owner_can_manage_only_their_own_grants(self):
+        owner = self.client.post("/api/users", json={"username": "collection-owner", "password": "collection-owner-password", "role": "user"}).json()["user"]
+        target = self.client.post("/api/users", json={"username": "collection-reader", "password": "collection-reader-password", "role": "user"}).json()["user"]
+        owner_client = AuthenticatedTestClient(main.app)
+        self.assertEqual(owner_client.post("/auth/login", json={"username": "collection-owner", "password": "collection-owner-password"}).status_code, 200)
+        collection_id = f"private:{owner['id']}"
+        self.assertEqual(owner_client.get(f"/api/collections/{collection_id}/members").status_code, 200)
+        targets = owner_client.get(f"/api/collections/{collection_id}/share-targets")
+        self.assertEqual(targets.status_code, 200)
+        self.assertIn(target["id"], [user["id"] for user in targets.json()["users"]])
+        self.assertEqual(owner_client.post(f"/api/collections/{collection_id}/members", json={"user_id": target["id"]}).status_code, 200)
+        self.assertEqual(owner_client.delete(f"/api/collections/{collection_id}/members/{target['id']}").status_code, 200)
+        self.assertEqual(owner_client.get("/api/collections/private:u_default/members").status_code, 403)
+
+    def test_regular_collection_owner_can_manage_only_their_own_grants(self):
+        owner = self.client.post("/api/users", json={"username": "collection-owner", "password": "collection-owner-password", "role": "user"}).json()["user"]
+        target = self.client.post("/api/users", json={"username": "collection-reader", "password": "collection-reader-password", "role": "user"}).json()["user"]
+        owner_client = AuthenticatedTestClient(main.app)
+        self.assertEqual(owner_client.post("/auth/login", json={"username": "collection-owner", "password": "collection-owner-password"}).status_code, 200)
+        collection_id = f"private:{owner['id']}"
+        self.assertEqual(owner_client.get(f"/api/collections/{collection_id}/members").status_code, 200)
+        targets = owner_client.get(f"/api/collections/{collection_id}/share-targets")
+        self.assertEqual(targets.status_code, 200)
+        self.assertIn(target["id"], [user["id"] for user in targets.json()["users"]])
+        self.assertEqual(owner_client.post(f"/api/collections/{collection_id}/members", json={"user_id": target["id"]}).status_code, 200)
+        self.assertEqual(owner_client.delete(f"/api/collections/{collection_id}/members/{target['id']}").status_code, 200)
+        self.assertEqual(owner_client.get("/api/collections/private:u_default/members").status_code, 403)
 
     def test_two_authorized_users_can_stream_independent_ranges_concurrently(self):
         created = self.client.post("/api/users", json={"username": "streamer", "password": "streamer-password-123", "role": "user"})
@@ -121,14 +175,40 @@ class AccountAndAccessTests(unittest.TestCase):
 
     def test_device_playback_sessions_are_independent_and_revocable(self):
         first = self.client.post("/api/devices", json={"name": "Browser A"}).json()["device"]["id"]
-        second = self.client.post("/api/devices", json={"name": "Browser B"}).json()["device"]["id"]
+        second_client = AuthenticatedTestClient(main.app)
+        self.assertEqual(second_client.post("/auth/login", json={"username": "owner", "password": "test-password-123"}).status_code, 200)
+        second = second_client.post("/api/devices", json={"name": "Browser B"}).json()["device"]["id"]
+        self.assertNotEqual(first, second)
         self.assertEqual(self.client.put(f"/api/playback-sessions/{first}", json={"track_id": "track001", "position_ms": 1200, "paused": False}).status_code, 200)
-        self.assertEqual(self.client.put(f"/api/playback-sessions/{second}", json={"track_id": "track002", "position_ms": 9300, "paused": True}).status_code, 200)
-        sessions = {row["device_id"]: row["state"] for row in self.client.get("/api/playback-sessions").json()["sessions"]}
+        self.assertEqual(second_client.put(f"/api/playback-sessions/{second}", json={"track_id": "track002", "position_ms": 9300, "paused": True}).status_code, 200)
+        sessions = {row["device_id"]: row["state"] for row in second_client.get("/api/playback-sessions").json()["sessions"]}
         self.assertEqual(sessions[first]["position_ms"], 1200)
         self.assertEqual(sessions[second]["position_ms"], 9300)
         self.assertEqual(self.client.delete(f"/api/devices/{first}").status_code, 200)
-        self.assertEqual([row["device_id"] for row in self.client.get("/api/playback-sessions").json()["sessions"]], [second])
+        self.assertEqual(self.client.get("/api/library").status_code, 401)
+        self.assertEqual([row["device_id"] for row in second_client.get("/api/playback-sessions").json()["sessions"]], [second])
+
+    def test_device_registration_binds_and_reuses_authenticated_device(self):
+        first = self.client.post("/api/devices", json={"name": "Browser"})
+        self.assertEqual(first.status_code, 201)
+        device_id = first.json()["device"]["id"]
+        again = self.client.post("/api/devices", json={"name": "Browser"})
+        self.assertEqual(again.status_code, 201)
+        self.assertEqual(again.json()["device"]["id"], device_id)
+        sessions = self.client.get("/auth/sessions").json()
+        self.assertEqual(sessions["sessions"][0]["device_id"], device_id)
+        self.assertEqual(sessions["sessions"][0]["id"], sessions["current_session_id"])
+
+    def test_existing_device_can_be_bound_to_a_fresh_login_session(self):
+        existing_device = database.create_device(main._database_path(), main.DEFAULT_USER_ID, "Existing browser")
+        other_client = AuthenticatedTestClient(main.app)
+        self.assertEqual(other_client.post("/auth/login", json={"username": "owner", "password": "test-password-123"}).status_code, 200)
+        registered = other_client.post("/api/devices", json={"name": "Existing browser", "device_id": existing_device})
+        self.assertEqual(registered.status_code, 201)
+        self.assertEqual(registered.json()["device"]["id"], existing_device)
+        sessions = other_client.get("/auth/sessions").json()
+        current = next(row for row in sessions["sessions"] if row["id"] == sessions["current_session_id"])
+        self.assertEqual(current["device_id"], existing_device)
 
     def test_configured_folder_import_scans_only_supported_files(self):
         source = os.path.join(self.temp.name, "configured music")
@@ -152,6 +232,17 @@ class AccountAndAccessTests(unittest.TestCase):
         self.assertEqual(result.json()["imported_count"], 1)
         library = self.client.get("/api/library").json()
         self.assertEqual(sum(row.get("title") == "imported" for row in library["songs"].values()), 1)
+        duplicate_name_directory = os.path.join(source, "another album")
+        os.makedirs(duplicate_name_directory)
+        with wave.open(os.path.join(duplicate_name_directory, "imported.wav"), "wb") as audio:
+            audio.setnchannels(1)
+            audio.setsampwidth(2)
+            audio.setframerate(8000)
+            audio.writeframes(b"\x05\x00" * 800)
+        skipped_conflicts = self.client.post(f"/api/library/import-folders/{root_id}?skip_filename_conflicts=true")
+        self.assertEqual(skipped_conflicts.status_code, 200, skipped_conflicts.text)
+        self.assertEqual(skipped_conflicts.json()["skipped_duplicates"], 1)
+        self.assertEqual(skipped_conflicts.json()["skipped_filename_conflicts"], 1)
 
     def test_browser_import_stores_audio_once_and_skips_duplicate_uploads(self):
         buffer = io.BytesIO()
@@ -171,6 +262,79 @@ class AccountAndAccessTests(unittest.TestCase):
         track_id = response.json()["imported"][0]["track_id"]
         self.assertIn(track_id, self.client.get("/api/library").json()["songs"])
         self.assertEqual(self.client.post("/api/library/import", files={"files": ("New Track.wav", duplicate, "audio/wav")}).json()["skipped_duplicates"], 1)
+
+        conflicts = []
+        for sample in (b"\x01\x00" * 800, b"\x10\x00" * 800):
+            audio_buffer = io.BytesIO()
+            with wave.open(audio_buffer, "wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(8000)
+                audio.writeframes(sample)
+            conflicts.append(audio_buffer.getvalue())
+        same_name = self.client.post(
+            "/api/library/import",
+            files=[("files", ("same filename.wav", conflicts[0], "audio/wav")), ("files", ("same filename.wav", conflicts[1], "audio/wav"))],
+        )
+        self.assertEqual(same_name.status_code, 200, same_name.text)
+        self.assertEqual(same_name.json()["imported_count"], 2)
+        safe_names = [row["filename"] for row in same_name.json()["imported"]]
+        self.assertEqual(len(set(safe_names)), 2)
+        self.assertTrue(all(os.path.isfile(os.path.join(main.SONGS_DIR, name)) for name in safe_names))
+        stored_bytes = []
+        for name in safe_names:
+            with open(os.path.join(main.SONGS_DIR, name), "rb") as stored:
+                stored_bytes.append(stored.read())
+        self.assertCountEqual(stored_bytes, conflicts)
+
+        saved = self.client.get("/api/library").json()
+        same_name_tracks = [track for track in saved["songs"].values() if track.get("original_filename") == "same filename.wav"]
+        self.assertEqual(len(same_name_tracks), 2)
+        skipped_conflict = self.client.post(
+            "/api/library/import?skip_filename_conflicts=true",
+            files={"files": ("SAME FILENAME.wav", conflicts[0][:-2] + b"\x02\x00", "audio/wav")},
+        )
+        self.assertEqual(skipped_conflict.status_code, 200, skipped_conflict.text)
+        self.assertEqual(skipped_conflict.json()["imported_count"], 0)
+        self.assertEqual(skipped_conflict.json()["skipped_filename_conflicts"], 1)
+        after_skip = self.client.get("/api/library").json()
+        self.assertEqual(sum(track.get("original_filename", "").casefold() == "same filename.wav" for track in after_skip["songs"].values()), 2)
+
+        new_collection = self.client.post("/api/collections", json={"name": "Road collection"})
+        self.assertEqual(new_collection.status_code, 201, new_collection.text)
+        target_collection_id = new_collection.json()["collection"]["id"]
+        managed_files_before_link = set(os.listdir(main.SONGS_DIR))
+        linked = self.client.post(
+            f"/api/library/import?collection_id={target_collection_id}",
+            files={"files": ("Linked.wav", duplicate, "audio/wav")},
+        )
+        self.assertEqual(linked.status_code, 200, linked.text)
+        self.assertEqual(linked.json()["imported_count"], 0)
+        self.assertEqual(linked.json()["added_to_collection_count"], 1)
+        linked_track_id = linked.json()["imported"][0]["track_id"]
+        self.assertEqual(linked_track_id, track_id, "a second collection should reference the existing deduplicated track")
+        self.assertEqual(set(os.listdir(main.SONGS_DIR)), managed_files_before_link, "linking a track must not create another audio blob")
+        self.assertIn(linked_track_id, self.client.get("/api/library").json()["songs"])
+        target_scope = next(row for row in self.client.get("/api/library").json()["collections"] if row["id"] == target_collection_id)
+        self.assertEqual(target_scope["source_ids"], [track_id])
+        self.assertEqual(self.client.post("/api/collections", json={"name": "road COLLECTION"}).status_code, 400)
+        self.assertEqual(self.client.post(f"/api/library/import?collection_id={target_collection_id}", files={"files": ("Again.wav", duplicate, "audio/wav")}).json()["skipped_duplicates"], 1)
+
+        created = self.client.post("/api/users", json={"username": "name-reader", "password": "reader-password-123", "role": "user"})
+        self.assertEqual(created.status_code, 201, created.text)
+        reader = TestClient(main.app)
+        login = reader.post("/auth/login", json={"username": "name-reader", "password": "reader-password-123"})
+        self.assertEqual(login.status_code, 200, login.text)
+        foreign_import = reader.post(f"/api/library/import?collection_id={target_collection_id}", files={"files": ("forbidden.wav", conflicts[0], "audio/wav")})
+        self.assertEqual(foreign_import.status_code, 403)
+        reader_import = reader.post("/api/library/import", files={"files": ("reader's copy.wav", conflicts[0], "audio/wav")})
+        self.assertEqual(reader_import.status_code, 200, reader_import.text)
+        reader_track = next(iter(reader.get("/api/library").json()["songs"].values()))
+        self.assertEqual(reader_track["original_filename"], "reader's copy.wav")
+        self.assertIn(reader_track["filename"], safe_names, "identical audio should reuse shared bytes but keep per-account names")
+        persisted_scope = next(row for row in self.client.get("/api/library").json()["collections"] if row["id"] == target_collection_id)
+        self.assertEqual(persisted_scope["source_ids"], [track_id], "unrelated account edits must preserve collection membership")
+
         invalid = self.client.post("/api/library/import", files={"files": ("broken.mp3", b"not audio", "audio/mpeg")})
         self.assertEqual(invalid.status_code, 415)
         self.assertFalse(any(name.startswith(".import-") for name in os.listdir(main.SONGS_DIR)))

@@ -4,6 +4,7 @@ import unittest
 
 from test_support import AuthenticatedTestClient
 
+import database
 import main
 
 
@@ -26,6 +27,37 @@ class RemoveAndDeleteTests(unittest.TestCase):
         import json
         with open(main.LIBRARY_PATH, "w", encoding="utf-8") as f:
             json.dump(lib, f, indent=2)
+
+    def test_remove_persists_for_legacy_catalog_with_no_normalized_library_items(self):
+        self._write_lib({
+            "songs": {
+                "v1": {"title": "Missing song 1", "filename": "missing-1.mp3"},
+                "v2": {"title": "Missing song 2", "filename": "missing-2.mp3"},
+            },
+            "playlists": {}, "local_playlists": {},
+        })
+        self.client.get("/api/library")  # Import the synthetic legacy catalog.
+        state = database.load_state(main._database_path())
+        state["user_libraries"][main.DEFAULT_USER_ID] = []
+        database.save_state(main._database_path(), state, main.SONGS_DIR, main.DEFAULT_USER_ID)
+        with database.connection(main._database_path()) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM library_items").fetchone()[0], 0)
+
+        removed_first = self.client.post("/api/songs/remove", json={"video_ids": ["v1"], "mode": "library_only"})
+        self.assertEqual(removed_first.status_code, 200, removed_first.text)
+        self.assertEqual(removed_first.json()["removed"], 1)
+        self.assertEqual(set(self.client.get("/api/library").json()["songs"]), {"v2"})
+        with database.connection(main._database_path()) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM library_items").fetchone()[0], 1)
+
+        # Removing the final normalized row must not reactivate the legacy
+        # all-catalog fallback; files are intentionally left untouched.
+        removed_last = self.client.post("/api/songs/remove", json={"video_ids": ["v2"], "mode": "library_only"})
+        self.assertEqual(removed_last.status_code, 200, removed_last.text)
+        self.assertEqual(removed_last.json()["removed"], 1)
+        self.assertEqual(self.client.get("/api/library").json()["songs"], {})
+        self.assertFalse(os.path.exists(os.path.join(main.SONGS_DIR, "missing-1.mp3")))
+        self.assertFalse(os.path.exists(os.path.join(main.SONGS_DIR, "missing-2.mp3")))
 
     def test_remove_from_playlist_only(self):
         lib = {

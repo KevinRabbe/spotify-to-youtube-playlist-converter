@@ -1,5 +1,15 @@
 # Development and testing instructions
 
+## Active goal — V2 UX & QoL (mandatory; 2026-12-12)
+
+- The owner has approved the V2 screen mapping and workflow redesign. **The active implementation goal is V2, not the previous M4–M9 roadmap.**
+- Before substantial work read `docs/MUSIC_LIBRARY_V2_UX_QOL_SPEC.md` and `docs/V2_ACCEPTANCE.md` in full, then the existing architecture, roadmap, status, codebase map and verification documents. The V2 documents supersede older UX layouts and completion criteria where they conflict. Preserve all existing security, data, storage and playback guarantees.
+- Create/maintain `docs/V2_PROGRESS.md` with every requirement ID from V2_ACCEPTANCE.md and evidence. Resume outstanding rows after context compression; do not confuse past completed tests or previous milestone completion with V2 acceptance.
+- Implement the actual production screens and workflows, not concept mockups or cosmetic CSS-only tweaks. Reuse verified implementation. The required work is the approved design, not another design exploration. No Android imports. Comprehensive server administration belongs in a separate authorized website workspace, not personal account settings.
+- Inspect actual rendered browser/emulator screenshots and compare each screen against its explicit contract; fix visual and workflow failures. Passing unit tests or compiling an APK alone cannot close a screen. Run real end-to-end workflows on isolated realistic data, including actual imports with missing metadata. Follow all hard gates G01–G08.
+- Work autonomously through the entire approved V2 goal, commit and push meaningful verified checkpoints. Do not stop after planning, individual fixes, or old roadmap completion. Stop at consolidated candidate acceptance or a concrete blocker after all independent work is exhausted. No merge or physical phone operation without explicit owner authorization.
+- **Goal authority:** AGENTS.md and the approved product/acceptance specifications are owner-controlled. The implementation agent must not rewrite them to weaken scope, waive checks, move the goal, or declare its own changed requirements approved. Future owner-approved goal changes must be explicitly reflected in AGENTS.md before work starts; do not delegate product-direction approval to the implementing agent. Updating factual progress and verification is expected; changing the acceptance contract requires owner authorization.
+
 ## Developer responsibility
 
 Codex owns implementation, debugging, automated testing, integration testing and regression testing. The user is not the primary software tester. Use the existing development and test infrastructure autonomously, and add reusable automated coverage when an important behavior lacks it.

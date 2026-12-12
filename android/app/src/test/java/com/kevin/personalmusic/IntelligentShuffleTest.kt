@@ -39,6 +39,18 @@ class IntelligentShuffleTest {
     }
 
     @Test
+    fun lookaheadAvoidsStrandingSameArtistTracksWhenAValidOrderExists() {
+        val tracks = listOf(track("a1", "Artist A"), track("a2", " artist a "), track("b1", "Artist B"), track("c1", "Artist C"))
+        repeat(100) { seed ->
+            val shuffled = IntelligentShuffle.order(tracks, Random(seed))
+            assertEquals(tracks.map { it.id }.toSet(), shuffled.map { it.id }.toSet())
+            assertFalse("same artist adjacent for seed $seed", shuffled.zipWithNext().any { (left, right) ->
+                left.artist.trim().equals(right.artist.trim(), ignoreCase = true)
+            })
+        }
+    }
+
+    @Test
     fun fallsBackWhenOnlyOneArtistIsAvailable() {
         val tracks = listOf(track("a1", "Same"), track("a2", "same"), track("a3", " SAME "))
         assertEquals(3, IntelligentShuffle.order(tracks, Random(1)).size)
