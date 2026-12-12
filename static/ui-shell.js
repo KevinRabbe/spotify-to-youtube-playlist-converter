@@ -27,6 +27,9 @@
         close: '<path d="m6 6 12 12M18 6 6 18"/>',
         heart: '<path d="M20.8 4.7a5.4 5.4 0 0 0-7.6 0L12 5.9l-1.2-1.2a5.4 5.4 0 0 0-7.6 7.6L12 21l8.8-8.7a5.4 5.4 0 0 0 0-7.6z"/>',
         heartFilled: '<path d="M20.8 4.7a5.4 5.4 0 0 0-7.6 0L12 5.9l-1.2-1.2a5.4 5.4 0 0 0-7.6 7.6L12 21l8.8-8.7a5.4 5.4 0 0 0 0-7.6z" fill="currentColor"/>',
+        clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        album: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="4"/>',
+        spark: '<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
         more: '<circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/>',
         up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
         pin: '<path d="m16 3 5 5-4 2-2 5-2 2-6-6 2-2 5-2zM9 15l-6 6"/>',
@@ -72,6 +75,13 @@
         }
         return { totalSeconds, knownTracks, unknownTracks, totalTracks:knownTracks + unknownTracks,
             label:durationLabelFromCounts(totalSeconds, knownTracks, unknownTracks) };
+    }
+    function trackIdentity(title, artist) {
+        const text = value => String(value || "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+        return '<span class="track-identity"><strong class="track-identity-title">' + text(title || "Untitled track") + '</strong><small class="track-identity-artist">' + text(artist || "Unknown artist") + '</small></span>';
+    }
+    function trackArtworkFallback() {
+        return '<span class="track-art-fallback" aria-hidden="true"></span>';
     }
     const defaults = Object.freeze({ railWidth:216, queueWidth:300, railCollapsed:false, queueOpen:true });
     function clamp(value,min,max,fallback) {
@@ -484,5 +494,5 @@
         }
         return result;
     }
-    return {icon,setIcon,countLabel,countRangeLabel,formatDuration,durationLabelFromCounts,durationSummary,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,intelligentShuffle,moveItem,moveUpcomingQueueItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox,statDuration,statAxisDuration,statAxisCeiling,statBuckets};
+    return {icon,setIcon,trackIdentity,trackArtworkFallback,countLabel,countRangeLabel,formatDuration,durationLabelFromCounts,durationSummary,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,intelligentShuffle,moveItem,moveUpcomingQueueItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox,statDuration,statAxisDuration,statAxisCeiling,statBuckets};
 });

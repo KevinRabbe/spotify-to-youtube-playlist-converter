@@ -48,17 +48,17 @@
 
         <!-- Workspace -->
         <main class="workspace" aria-label="Workspace">
-            <header class="cmdbar">
+            <header class="cmdbar page-header">
                 <div class="cmd-top">
                     <button class="icon-btn" id="btn_toggle_rail" type="button" title="Toggle navigation" aria-label="Toggle navigation" aria-controls="navigation_rail" data-icon="menu"></button>
-                    <form class="cmd-search" id="cmd_search_wrap" role="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Filter Library tracks…" aria-label="Filter Library tracks"></form>
-                    <button class="icon-btn" id="btn_global_search" type="button" title="Search everywhere" aria-label="Search tracks, artists, albums, playlists and tags" data-icon="search"></button>
+                    <form class="cmd-search library-local-search" id="cmd_search_wrap" role="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Filter Library tracks…" aria-label="Filter Library tracks"></form>
+                    <button class="global-search-trigger" id="btn_global_search" type="button" title="Search everywhere" aria-label="Search tracks, artists, albums, playlists and tags"><span class="global-search-icon" data-icon="search"></span><span>Search your music</span><kbd>Ctrl K</kbd></button>
                     <details class="connection" id="connection_details" data-phase="loading">
                         <summary><span class="connection-dot" aria-hidden="true"></span><span id="connection_label">Connecting</span></summary>
                         <div class="connection-popover"><p id="connection_message">Loading your music library…</p><p id="connection_last_success"></p><button class="btn btn-secondary btn-sm" id="btn_refresh" type="button">Retry / refresh</button><button class="btn btn-secondary btn-sm" id="connection_settings" type="button">Connection settings</button></div>
                     </details>
                 </div>
-                <div class="cmd-heading"><h1 class="cmd-title" id="view_title">Home</h1><div class="cmd-status" id="view_status">Loading…</div></div>
+                <div class="cmd-heading"><h1 class="cmd-title page-title" id="view_title">Home</h1><div class="cmd-status" id="view_status">Loading…</div></div>
                 <div class="library-controls" id="library_controls" hidden>
                     <button class="btn btn-secondary btn-sm library-controls-toggle" id="library_controls_toggle" type="button" aria-expanded="false" aria-controls="cmd_library_tools">Sort, filters and columns</button>
                     <div class="cmd-actions" id="cmd_library_tools">
@@ -82,15 +82,15 @@
             </header>
             <div id="library_state_panel" role="status" aria-live="polite">Loading your music library…</div>
 
-            <section class="view" id="view_home" hidden>
+            <section class="view page-frame" id="view_home" hidden>
                 <div class="panel home-welcome">
                     <div><div class="panel-title" id="home_greeting">Your music, ready to play</div><div class="home-subtitle">Pick up where you left off or rediscover your collection.</div></div>
                 </div>
                 <div class="home-empty-onboarding" id="home_empty_onboarding" hidden><div><strong>Your library is ready when you are.</strong><span>Import your music from this website, then create playlists to shape your collection.</span></div><div class="home-actions"><button class="btn btn-primary btn-sm" id="home_import_music" type="button">Import music</button><button class="btn btn-secondary btn-sm" id="home_open_playlists" type="button">Create a playlist</button></div></div>
                 <div class="home-quick-grid" id="home_quick_access" aria-label="Quick access"></div>
-                <section class="home-rediscover" id="home_rediscover" hidden><div class="home-rediscover-copy"><span class="home-eyebrow">A little farther back in your library</span><strong id="home_rediscover_title">Rediscover</strong><span id="home_rediscover_summary"></span></div><div class="home-rediscover-actions"><button class="btn btn-primary btn-sm" type="button" id="home_rediscover_play">Play</button><button class="btn btn-secondary btn-sm" type="button" id="home_rediscover_browse">Browse</button></div></section>
+                <section class="home-rediscover section" id="home_rediscover" hidden><span class="home-rediscover-mark" id="home_rediscover_mark" aria-hidden="true"></span><div class="home-rediscover-copy"><span class="home-eyebrow">A little farther back in your library</span><strong id="home_rediscover_title">Rediscover</strong><span id="home_rediscover_summary"></span><span class="home-rediscover-detail" id="home_rediscover_detail"></span></div><div class="home-rediscover-actions"><button class="btn btn-primary btn-sm action-button" type="button" id="home_rediscover_play">Play</button><button class="btn btn-secondary btn-sm action-button" type="button" id="home_rediscover_browse">Browse</button></div></section>
                 <div class="home-columns">
-                    <section class="panel home-section" data-home-section="recently_played"><div class="panel-header"><div><div class="panel-title">Recently played</div><div class="home-section-count" data-home-count="recently_played"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="recently_played">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="recently_played">View all</button></div></div><div id="home_recent" class="home-track-list"></div></section>
+                    <section class="panel section home-section" data-home-section="recently_played"><div class="panel-header section-header"><div><div class="panel-title section-heading">Recently played</div><div class="home-section-count" data-home-count="recently_played"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm action-button" type="button" data-home-play-all="recently_played">Play all</button><button class="btn btn-secondary btn-sm action-button" type="button" data-home-view="recently_played">View all</button></div></div><div id="home_recent" class="home-track-list"></div></section>
                     <section class="panel home-section" data-home-section="favorites"><div class="panel-header"><div><div class="panel-title">Favorites</div><div class="home-section-count" data-home-count="favorites"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="favorites">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="favorites">View all</button></div></div><div id="home_favorites" class="home-track-list"></div></section>
                     <section class="panel home-section" data-home-section="recently_added"><div class="panel-header"><div><div class="panel-title">Recently added</div><div class="home-section-count" data-home-count="recently_added"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="recently_added">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="recently_added">View all</button></div></div><div id="home_added" class="home-track-list"></div></section>
                     <section class="panel home-section" data-home-section="frequently_played"><div class="panel-header"><div><div class="panel-title">Frequently played</div><div class="home-section-count" data-home-count="frequently_played"></div></div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" data-home-play-all="frequently_played">Play all</button><button class="btn btn-secondary btn-sm" type="button" data-home-view="frequently_played">View all</button></div></div><div id="home_frequent" class="home-track-list"></div></section>
@@ -102,7 +102,7 @@
                 </div>
             </section>
 
-            <section class="view global-search-view" id="view_search" hidden aria-label="Global search">
+            <section class="view page-frame global-search-view" id="view_search" hidden aria-label="Global search">
                 <section class="panel panel-compact global-search-panel">
                     <div class="panel-header"><div><div class="panel-title">Search your music</div><div class="home-section-count">Tracks, artists, albums, playlists and personal tags in libraries you can access.</div></div><button class="btn btn-secondary btn-sm" id="global_search_back" type="button">Back</button></div>
                     <label class="global-search-box"><span data-icon="search" aria-hidden="true"></span><input id="global_search_input" type="search" placeholder="Search tracks, artists, albums, playlists and tags…" aria-label="Search all accessible music"></label>
@@ -111,7 +111,7 @@
             </section>
 
             <!-- Library view -->
-            <section class="view" id="view_library" hidden>
+            <section class="view page-frame" id="view_library" hidden>
                 <div class="panel panel-compact">
                     <div class="panel-header">
                         <div><button class="btn btn-secondary btn-sm" id="library_back_global_search" type="button" hidden>Back to Search results</button><div class="panel-title" id="library_title">Songs</div></div><div class="panel-tools"><button class="btn btn-primary btn-sm" id="library_play_all" type="button">Play all</button><button class="btn btn-secondary btn-sm" id="library_select_all" type="button">Select all matching</button><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button></div>
@@ -136,7 +136,7 @@
                 </div>
             </section>
 
-            <section class="view import-workspace" id="view_import" hidden>
+            <section class="view page-frame import-workspace" id="view_import" hidden>
                 <div class="panel import-intro"><div><div class="panel-title">Bring music into your library</div><p>Choose audio files or a folder, review the selection and pick where each track belongs.</p><p class="import-safety-note">Import copies audio into this server’s managed storage. Your original files stay where they are. Removing from the library keeps the server copy by default; an administrator can separately choose permanent server-file deletion. The server checks SHA-256, reads embedded tags and duration, and reuses identical audio already stored.</p></div></div>
                 <section class="panel import-stage">
                     <div class="panel-header"><div><div class="panel-title">1 · Choose music</div><div class="home-section-count">Review filename suggestions and browser-readable duration first. Embedded tags and definitive audio validity are checked by the server during import.</div></div><div class="panel-tools"><button class="btn btn-primary btn-sm" id="btn_import_music" type="button">Choose files</button><button class="btn btn-secondary btn-sm" id="btn_import_folder" type="button">Choose folder</button></div></div>
@@ -167,7 +167,7 @@
             </section>
 
             <!-- Playlists view -->
-            <section class="view" id="view_playlists" hidden>
+            <section class="view page-frame" id="view_playlists" hidden>
                 <button class="btn btn-secondary btn-sm global-search-return" id="playlists_back_global_search" type="button" hidden>Back to Search results</button>
                 <div class="split">
                     <div class="panel split-left">
@@ -218,7 +218,7 @@
             </section>
 
             <!-- Stats view -->
-            <section class="view" id="view_stats" hidden>
+            <section class="view page-frame" id="view_stats" hidden>
                 <section class="panel stat-activity">
                     <div class="panel-header"><div><div class="panel-title">Listening activity</div><div id="stat_scope_label" class="stat-sub"></div></div><div class="panel-tools"><select class="select select-sm" id="stat_period" aria-label="Listening period"><option value="30d">Last 30 days</option><option value="12m">Last 12 months</option><option value="all">All time</option></select><button class="btn btn-secondary btn-sm" id="stat_refresh" type="button">Refresh</button></div></div>
                     <div id="stat_activity_status" class="stat-status" role="status" aria-live="polite"></div>
@@ -249,7 +249,7 @@
                 </section>
             </section>
 
-            <section class="view" id="view_account" hidden>
+            <section class="view page-frame" id="view_account" hidden>
                 <div class="settings-layout">
                     <nav class="settings-nav" aria-label="Settings sections" role="tablist">
                         <button class="settings-tab active" id="settings_tab_playback" type="button" role="tab" aria-controls="settings_panel_playback" aria-selected="true" data-settings-tab="playback">Playback</button>
@@ -324,7 +324,7 @@
                 </div>
             </section>
 
-            <section class="view admin-workspace" id="view_admin" hidden>
+            <section class="view page-frame admin-workspace" id="view_admin" hidden>
                 <div class="panel-header"><div><h2 class="cmd-title">Server administration</h2><div class="stat-sub">Restricted tools for this server. Your personal player settings stay in Settings.</div></div></div>
                 <div class="settings-layout">
                     <nav class="settings-nav admin-nav" aria-label="Server administration sections" role="tablist">
@@ -537,11 +537,12 @@
     <!-- Playerbar (engine + controls) -->
     <div class="playerbar">
         <div class="p-now">
-            <div id="p_thumb" class="thumb ph"> </div>
+            <div id="p_thumb" class="thumb ph player-now-toggle"> </div>
             <div class="p-meta">
-                <div class="np-title" id="np_title">Nothing playing</div>
+                <div class="np-title player-now-toggle" id="np_title">Nothing playing</div>
                 <div class="np-sub" id="np_sub"></div><div class="playback-state" id="playback_state" role="status">Stopped</div>
             </div>
+            <button class="icon-btn" id="btn_favorite_current" type="button" aria-label="No track to favorite" disabled></button>
         </div>
 
         <div class="p-center">
@@ -1555,6 +1556,12 @@
 
         function syncPlayerIcons() {
             const audio = $("#audio");
+            const currentId=state.queue[state.queueIndex],currentSong=state.library?.songs?.[currentId];
+            const currentFavorite=!!currentSong?.favorite;
+            MusicShell.setIcon($("#btn_favorite_current"),currentFavorite?"heartFilled":"heart",currentSong?(currentFavorite?"Remove from favorites":"Add to favorites"):"No track to favorite");
+            $("#btn_favorite_current").disabled=!currentSong;
+            $("#btn_favorite_current").classList.toggle("active",currentFavorite);
+            $("#btn_favorite_current").setAttribute("aria-pressed",String(currentFavorite));
             MusicShell.setIcon($("#btn_play"), audio.paused ? "play" : "pause", audio.paused ? "Play" : "Pause");
             MusicShell.setIcon($("#btn_repeat"), state.repeat === "one" ? "repeatOne" : "repeat", "Repeat: " + state.repeat);
             $("#btn_repeat").classList.toggle("active", state.repeat !== "off");
@@ -2044,6 +2051,7 @@
             if (view === "admin" && state.library?.context?.role !== "admin") { toast("Administrator access is required."); return; }
             if (view !== state.view) {state.homeRequest++;state.libraryRuleRequest++;state.playlistRequest++;state.playlistPlayRequest++;state.statsRequest++;}
             state.view = view;
+            if (document.body) document.body.dataset.view = view;
             $("#nav_home").classList.toggle("active", view === "home");
             $("#nav_library").classList.toggle("active", view === "library");
             $("#nav_import").classList.toggle("active", view === "import");
@@ -2389,8 +2397,10 @@
                 let count=0;
                 if(playlist){const list=id.startsWith("smart:")?state.smartPlaylists:state.playlists;count=Number(list.find(row=>id.endsWith(":"+row.id))?.count)||0;}
                 else count=Number(state.stats?.home_collection_counts?.[id.slice(8)])||0;
-                const card=document.createElement("div");card.className="home-quick-card";
-                card.innerHTML='<button class="home-quick-open" type="button" data-home-shortcut="'+escapeHtml(id)+'"><span>'+escapeHtml(item.label)+'</span><small>'+MusicShell.countLabel(count,playlist?"track":"track")+'</small></button><button class="icon-btn icon-btn-xs" type="button" data-home-shortcut-play="'+escapeHtml(id)+'" aria-label="Play '+escapeHtml(item.label)+'" '+(count?"":"disabled")+'>'+MusicShell.icon("play")+'</button>';
+                const shortcutId=playlist?id.slice(0,id.indexOf(":")):id.slice(8);
+                const glyph=playlist?(id.startsWith("smart:")?"spark":"list"):({favorites:"heart",recently_played:"clock",recently_added:"album",frequently_played:"stats",forgotten_favorites:"spark",rarely_played:"clock",unplayed_tracks:"music"}[shortcutId]||"music");
+                const card=document.createElement("div");card.className="home-quick-card";card.dataset.kind=playlist?(id.startsWith("smart:")?"smart":"playlist"):shortcutId;
+                card.innerHTML='<span class="home-quick-icon" aria-hidden="true">'+MusicShell.icon(glyph)+'</span><button class="home-quick-open" type="button" data-home-shortcut="'+escapeHtml(id)+'"><span>'+escapeHtml(item.label)+'</span><small>'+MusicShell.countLabel(count,"track")+'</small></button><button class="icon-btn icon-btn-xs" type="button" data-home-shortcut-play="'+escapeHtml(id)+'" aria-label="Play '+escapeHtml(item.label)+'" '+(count?"":"disabled")+'>'+MusicShell.icon("play")+'</button>';
                 host.appendChild(card);
             }
             host.hidden=!selected.length;
@@ -2415,8 +2425,8 @@
                 const vid = row.video_id, song = state.library.songs[vid];
                 const title = song.title_override || song.title || vid;
                 const fav = !!song.favorite;
-                return '<div class="home-song-row"><button type="button" class="home-song-main" data-home-track="'+escapeHtml(vid)+'" data-section="'+id+'" title="Play '+escapeHtml(title)+'">'+MusicShell.icon("play")+'<span><strong>'+escapeHtml(title)+'</strong><small>'+escapeHtml(song.artist || "")+'</small></span></button><span class="home-duration">'+fmtDuration(song.duration_seconds)+'</span><button class="icon-btn icon-btn-xs '+(fav?"active":"")+'" type="button" data-home-favorite="'+escapeHtml(vid)+'" aria-label="'+(fav?"Remove from favorites":"Add to favorites")+'">'+MusicShell.icon(fav?"heartFilled":"heart")+'</button><button class="icon-btn icon-btn-xs" type="button" data-action="more" data-home-more="'+escapeHtml(vid)+'" aria-label="Track actions">'+MusicShell.icon("more")+'</button></div>';
-            }).join("") || '<div class="empty">'+emptyText+'</div>';
+                return '<div class="home-song-row track-row track-row--preview"><button type="button" class="home-song-main track-row-main" data-home-track="'+escapeHtml(vid)+'" data-section="'+id+'" title="Play '+escapeHtml(title)+'">'+MusicShell.trackArtworkFallback()+MusicShell.trackIdentity(title,song.artist)+'</button><span class="home-duration">'+fmtDuration(song.duration_seconds)+'</span><button class="icon-btn icon-btn-xs icon-button '+(fav?"active":"")+'" type="button" data-home-favorite="'+escapeHtml(vid)+'" aria-label="'+(fav?"Remove from favorites":"Add to favorites")+'">'+MusicShell.icon(fav?"heartFilled":"heart")+'</button><button class="icon-btn icon-btn-xs icon-button" type="button" data-action="more" data-home-more="'+escapeHtml(vid)+'" aria-label="Track actions">'+MusicShell.icon("more")+'</button></div>';
+            }).slice(0,4).join("") || '<div class="empty">'+emptyText+'</div>';
             for (const [section,target,empty] of [
                 ["recently_played","home_recent","Recently played music appears here."],
                 ["favorites","home_favorites","Favorite a track to keep it close."],
@@ -2438,7 +2448,7 @@
             renderHomeShortcuts();
             const featured=["forgotten_favorites","rarely_played","unplayed_tracks","frequently_played","recently_added"].find(id=>Number(counts[id]??collections[id]?.length)>0);
             const card=$("#home_rediscover");card.hidden=empty||!featured;
-            if(featured){card.dataset.collection=featured;setText($("#home_rediscover_title"),homeLabel(featured));setText($("#home_rediscover_summary"),MusicShell.countLabel(Number(counts[featured]??collections[featured]?.length)||0,"track")+" to revisit");}
+            if(featured){card.dataset.collection=featured;setText($("#home_rediscover_title"),homeLabel(featured));setText($("#home_rediscover_summary"),MusicShell.countLabel(Number(counts[featured]??collections[featured]?.length)||0,"track")+" to revisit");const first=(collections[featured]||[]).map(row=>state.library.songs[row.video_id]).find(Boolean);setText($("#home_rediscover_detail"),first?[first.title_override||first.title||"Untitled track",first.artist||"Unknown artist"].join(" · "):"");const mark=$("#home_rediscover_mark"),glyph=featured==="favorites"||featured==="forgotten_favorites"?"heart":featured==="recently_played"||featured==="rarely_played"?"clock":featured==="frequently_played"?"stats":"album";mark.innerHTML=MusicShell.icon(glyph);mark.dataset.kind=featured;}
         }
 
         function renderHomeShortcutOptions() {
@@ -4085,6 +4095,8 @@
         // Wire up events
         $$("[data-icon]").forEach(element => MusicShell.setIcon(element, element.dataset.icon));
         const shellLayout = MusicShell.createLayout(document, window, layout => { state.inspectorHidden = !layout.queueVisible; });
+        const openNowPlaying=()=>{setPlaybackPanelView("now");shellLayout.setQueueOpen(true);};
+        [$("#p_thumb"),$("#np_title")].forEach(element=>{element.setAttribute("role","button");element.setAttribute("tabindex","0");element.setAttribute("aria-label","Open Now Playing");element.addEventListener("click",openNowPlaying);element.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();openNowPlaying();}});});
         for (const name of ["now", "queue", "audio"]) $("#inspector_tab_" + name).addEventListener("click", () => setPlaybackPanelView(name));
         $("#btn_open_audio_studio").addEventListener("click", () => { setPlaybackPanelView("audio"); shellLayout.setQueueOpen(true); });
         $("#settings_open_audio_studio").addEventListener("click", () => { setPlaybackPanelView("audio"); shellLayout.setQueueOpen(true); });
@@ -4542,6 +4554,7 @@
         $("#btn_prev").addEventListener("click", () => nextTrack(-1));
         $("#btn_next").addEventListener("click", () => nextTrack(1));
         $("#btn_play").addEventListener("click", () => togglePlay());
+        $("#btn_favorite_current").addEventListener("click",async()=>{const id=state.queue[state.queueIndex];if(!id||!state.library?.songs?.[id])return;try{await toggleSongFavorite(id,!isSongFavorite(id));}catch(error){toast(error.message||"Could not update favorite.");}});
         $("#btn_shuffle").addEventListener("click", () => setShuffle(!state.shuffle));
         $("#btn_repeat").addEventListener("click", () => cycleRepeat());
 

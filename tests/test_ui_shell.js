@@ -49,6 +49,9 @@ test("duration totals disclose unknown track coverage instead of counting it as 
     assert.equal(ui.formatDuration(0),"—");
     assert.equal(ui.formatDuration(61),"1:01");
 });
+test("shared TrackIdentity escapes text and labels unknown metadata",()=>{
+    assert.equal(ui.trackIdentity("<Song & more>",""),'<span class="track-identity"><strong class="track-identity-title">&lt;Song &amp; more&gt;</strong><small class="track-identity-artist">Unknown artist</small></span>');
+});
 test("statistics chart axes use compact durations without changing precise labels",()=>{
     assert.equal(ui.statAxisDuration(3600000),"1h");
     assert.equal(ui.statAxisDuration(1800000),"30m");
@@ -76,7 +79,7 @@ test("actual inline browser script parses and IDs remain unique",()=>{
 });
 test("approved shell bindings and distinct playlist search are present",()=>{
     for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_open_audio_studio","btn_close_inspector","inspector_tab_now","inspector_tab_queue","inspector_tab_audio","inspector_view_now","inspector_view_queue","inspector_view_audio","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search","library_scope","library_column_album","library_column_plays","library_column_duration","library_columns_reset","settings_tab_connection","settings_panel_connection","settings_connection_server","settings_connection_transport","settings_connection_status","settings_connection_message","settings_connection_last_success","settings_connection_retry","settings_connection_retry_status","settings_density","settings_audio_eq_enabled","settings_audio_normalization","settings_audio_reset","settings_audio_band_60","settings_audio_band_250","settings_audio_band_1000","settings_audio_band_4000","settings_audio_band_16000","account_open_admin","view_admin","admin_tab_overview","admin_tab_storage","admin_tab_users","admin_tab_sharing","admin_tab_backups","admin_tab_diagnostics","admin_panel_overview","admin_panel_storage","admin_panel_users","admin_panel_sharing","admin_panel_backups","admin_panel_diagnostics","admin_run_diagnostics","admin_diagnostics_results","admin_share_submit","admin_share_user_select","account_share_submit","account_storage_usage","server_storage_summary","server_storage_global_limit","server_storage_accounts","server_storage_save"]) assert.match(html,new RegExp('id="'+id+'"'));
-    assert.match(html,/<section class="view admin-workspace" id="view_admin"[\s\S]*?<form id="create_user_form"/);
+    assert.match(html,/<section class="view page-frame admin-workspace" id="view_admin"[\s\S]*?<form id="create_user_form"/);
     const accountStart=html.indexOf('id="settings_panel_account"'),adminStart=html.indexOf('id="view_admin"');
     assert.ok(accountStart>=0&&adminStart>accountStart);
     assert.doesNotMatch(html.slice(accountStart,adminStart),/create_user_form|server_storage|server_backup/);
@@ -85,6 +88,24 @@ test("approved shell bindings and distinct playlist search are present",()=>{
     assert.match(html,/unique music files first contributed/);
     assert.ok(html.includes('playPlaylistRows(data,rows,rows[idx].video_id)'));
     assert.ok(!html.includes("setInspectorHidden("));
+});
+test("desktop shell separates global music search from Library-only filtering",()=>{
+    const css=fs.readFileSync(path.join(__dirname,"../static/ui-shell.css"),"utf8");
+    assert.match(html,/<button class="global-search-trigger" id="btn_global_search"[^>]*>[^<]*<span class="global-search-icon"[^>]*><\/span><span>Search your music<\/span><kbd>Ctrl K<\/kbd>/);
+    assert.match(html,/<form class="cmd-search library-local-search" id="cmd_search_wrap"[^>]*>[\s\S]*?id="search"[^>]*placeholder="Filter Library tracks/);
+    assert.match(css,/\.app-console\[data-view=library\] \.library-local-search/);
+    assert.match(css,/\.app-console\[data-view=library\] \.global-search-trigger/);
+    assert.match(html,/document\.body\.dataset\.view = view/);
+    assert.match(html,/\$\("#btn_global_search"\)\.addEventListener\("click"/);
+    assert.match(html,/\$\("#cmd_search_wrap"\)\.addEventListener\("submit"/);
+});
+test("approved Home row contract uses shared vertical track rows without horizontal strips",()=>{
+    const css=fs.readFileSync(path.join(__dirname,"../static/ui-shell.css"),"utf8");
+    assert.match(html,/<section class="view page-frame" id="view_home"/);
+    assert.match(html,/home-quick-icon/);
+    assert.match(css,/\.home-section \.home-track-list \{[^}]*display:grid[^}]*overflow:visible/);
+    assert.match(css,/\.home-columns \{[^}]*grid-template-columns:repeat\(auto-fit/);
+    assert.match(html,/MusicShell\.trackIdentity\(title,song\.artist\)/);
 });
 test("browser audio effects persist by account and keep optional processing off by default",async()=>{
     const a=createHarness(html,ui);await settle();
