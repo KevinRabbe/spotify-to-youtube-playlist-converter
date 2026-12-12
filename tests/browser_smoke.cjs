@@ -566,7 +566,18 @@ async function main() {
         await waitFor("dedicated Import workspace", async () => await cdp.evaluate("!document.querySelector('#view_import').hidden && document.querySelector('#view_title').textContent.trim()==='Import music' && document.querySelector('#nav_import').classList.contains('active')"));
         const importSafetyCopy=await cdp.evaluate("document.querySelector('.import-safety-note').textContent");
         assert.match(importSafetyCopy,/original files stay where they are/i,"Import must explain that it copies files without moving originals");
+        assert.match(importSafetyCopy,/identical audio is reused/i,"Import must explain duplicate audio reuse");
         await captureScreenshot(cdp,"desktop-import-empty");
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
+        await cdp.evaluate("document.querySelector('#btn_toggle_inspector').click()");
+        await waitFor("wide Import workspace",async()=>await cdp.evaluate("document.querySelector('#shell').dataset.layout==='wide' && document.querySelector('#inspector').hidden"));
+        const importGrid=await cdp.evaluate("(()=>{const view=document.querySelector('#view_import').getBoundingClientRect(),contentX=view.left+parseFloat(getComputedStyle(document.querySelector('#view_import')).paddingLeft),title=document.querySelector('#view_title').getBoundingClientRect();return {contentX,titleX:title.left,viewport:innerWidth,overflow:document.documentElement.scrollWidth-innerWidth}})()");
+        assert.ok(Math.abs(importGrid.contentX-importGrid.titleX)<=1,`wide Import content should share the page header origin: ${JSON.stringify(importGrid)}`);
+        assert.ok(importGrid.overflow<=1,`wide Import workspace should not overflow: ${JSON.stringify(importGrid)}`);
+        await captureScreenshot(cdp,"desktop-import-wide-1920");
+        await cdp.send("Emulation.clearDeviceMetricsOverride",{});
+        await cdp.evaluate("document.querySelector('#btn_toggle_inspector').click()");
+        await waitFor("Import workspace panel restored",async()=>await cdp.evaluate("!document.querySelector('#inspector').hidden"));
         await cdp.evaluate("(()=>{window.prompt=()=> 'Smoke destination';document.querySelector('#btn_new_collection').click()})()");
         await waitFor("new collection destination", async () => await cdp.evaluate("document.querySelectorAll('#import_destination option').length===2 && [...document.querySelectorAll('#import_destination option')].some(option=>option.textContent==='Smoke destination')"));
         const destinationCollectionId = await cdp.evaluate("document.querySelector('#import_destination').value");
