@@ -1007,7 +1007,7 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Visual review | Pass for captured state | `docs/V2_EVIDENCE/current/chrome-library-10k.png` visually inspected: compact bounded rows remain accessible and the selection toolbar remains within the viewport. |
 | Fixture boundary | Note | This verifies production frontend behavior with a 10,000-record synthetic response over the real local FastAPI page; it does not measure server-side database serialization or a persisted 10k API fixture. |
 
-## 2026-12-12 — Android 100-track Download all stop/resume checkpoint (`de499c9`)
+## 2026-12-12 — Android 100-track Download all stop/resume checkpoint (`a8affb8`)
 
 | Check | Result | Evidence |
 | --- | --- | --- |
