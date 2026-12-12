@@ -76,6 +76,13 @@ class AndroidLibrarySwipeIntegrationTest {
         checkNotNull(device.wait(Until.findObject(By.textContains("Signed in · 1 track")), 10_000L)) {
             "The app did not load the synthetic track."
         }
+        onElement { contentDescription == "Open account settings" }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Customize Home")), 5_000L)) {
+            "Home customization was not discoverable from Account settings."
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.textContains("Choose sections, change their order")), 10_000L)) {
+            "The Account settings Home action did not open the saved layout editor."
+        }
         onElement { contentDescription == "Library" }.click()
 
         val title = checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 10_000L)) {

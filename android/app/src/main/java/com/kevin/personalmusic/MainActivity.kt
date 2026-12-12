@@ -3,6 +3,7 @@ package com.kevin.personalmusic
 import android.Manifest
 import android.app.AlertDialog
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -498,9 +499,6 @@ class MainActivity : ComponentActivity() {
         overview.addView(AndroidUi.label(this, "Your music, ready to play", 18f, bold = true))
         overview.addView(AndroidUi.label(this, "${CountLabels.tracks(tracks.size)} · ${CountLabels.favorites(favoriteCount)} · ${CountLabels.playlists(playlists.size)}", 13f, AndroidUi.SECONDARY_TEXT))
         body.addView(overview)
-        body.addView(AndroidUi.action(this, "Customize Home") { showDestination("customize_home") }.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
-        })
 
         if (!homeReady()) {
             val detail = homeError ?: if (homeLoadingFor == accountId) "Loading your saved Home sections…" else "Loading your saved Home sections…"
@@ -511,22 +509,34 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        renderHomeShortcuts(body)
-        if (homeSections.isEmpty()) {
-            body.addView(emptyState("Your Home is clear", "Enable one or more sections with Customize Home."))
+        if (tracks.isEmpty()) {
+            if (offlineMode) {
+                body.addView(emptyState("No downloaded music", "Connect to your server to browse your library and import music from its website."))
+                body.addView(AndroidUi.action(this, "Browse playlists") { showDestination("playlists") })
+            } else {
+                body.addView(emptyState("Your library is empty", "Import audio from the server website or create a playlist to get started."))
+                body.addView(AndroidUi.action(this, "Open server website to import music") { openServerWebsite() })
+                body.addView(AndroidUi.action(this, "Create a playlist") { promptCreatePlaylist() }.apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 7.dp }
+                })
+            }
             return
         }
-        homeSections.forEach { section -> renderHomeSection(body, section) }
+
+        renderHomeShortcuts(body)
+        val visibleSections = homeSections.filter(::homeSectionHasContent)
+        if (visibleSections.isEmpty()) {
+            body.addView(emptyState("Your Home is clear", "Choose sections and shortcuts in Account settings."))
+            return
+        }
+        visibleSections.forEach { section -> renderHomeSection(body, section) }
     }
 
     private fun renderHomeShortcuts(body: LinearLayout) {
-        addSectionTitle(body, "Quick access", "Browse a collection or play it directly.")
         val available = availableHomeShortcuts()
         val selected = HomeShortcutSelection.normalize(homeShortcuts, available)
-        if (selected.isEmpty()) {
-            body.addView(emptyState("No quick shortcuts", "Choose collections in Customize Home."))
-            return
-        }
+        if (selected.isEmpty()) return
+        addSectionTitle(body, "Quick access", "Browse a collection or play it directly.")
         selected.chunked(2).forEach { pair ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
             pair.forEachIndexed { index, id ->
@@ -551,7 +561,27 @@ class MainActivity : ComponentActivity() {
     private fun availableHomeShortcuts(): Set<String> = HomeShortcutSelection.available(
         playlists.filter { it.kind == "manual" }.map { it.id },
         if (offlineMode) emptyList() else homeSmartPlaylists.map { it.id },
-    )
+    ).filterTo(linkedSetOf()) { id -> (homeShortcutInfo(id)?.second ?: 0) > 0 }
+
+    private fun homeSectionHasContent(section: String): Boolean = when (section) {
+        "manual_playlists" -> playlists.any { playlist ->
+            playlist.kind == "manual" && playlist.trackIds.any { id -> tracks.any { it.id == id } }
+        }
+        "smart_playlists" -> homeSmartPlaylists.any { it.pinned && it.count > 0 }
+        else -> homeShortcutTracks(section).isNotEmpty()
+    }
+
+    private fun openServerWebsite() {
+        if (offlineMode) {
+            status.text = "Connect to your server to open its music website."
+            return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(api.serverUrl())))
+        } catch (_: Exception) {
+            status.text = "No browser is available to open the server website."
+        }
+    }
 
     private fun homeShortcutInfo(id: String): Pair<String, Int>? = when {
         id.startsWith("section:") -> {
@@ -561,7 +591,7 @@ class MainActivity : ComponentActivity() {
             homeSectionTitle(section) to total
         }
         id.startsWith("manual:") -> playlists.firstOrNull { it.kind == "manual" && it.id == id.removePrefix("manual:") }?.let { playlist ->
-            playlist.name to playlist.trackIds.size
+            playlist.name to playlist.trackIds.count { id -> tracks.any { it.id == id } }
         }
         id.startsWith("smart:") -> homeSmartPlaylists.firstOrNull { it.id == id.removePrefix("smart:") }?.let { it.name to it.count }
         else -> null
@@ -609,7 +639,9 @@ class MainActivity : ComponentActivity() {
 
     private fun renderHomeSection(body: LinearLayout, section: String) {
         if (section == "manual_playlists") {
-            val manual = playlists.filter { it.kind == "manual" }
+            val manual = playlists.filter { playlist ->
+                playlist.kind == "manual" && playlist.trackIds.any { id -> tracks.any { it.id == id } }
+            }
             addSectionTitle(body, "Your playlists", CountLabels.of(manual.size, "manual playlist"))
             if (manual.isEmpty()) body.addView(emptyState("No personal playlists yet", "Create and edit playlists from the browser playlist builder."))
             manual.take(6).forEach { playlist ->
@@ -627,7 +659,7 @@ class MainActivity : ComponentActivity() {
         }
         if (section == "smart_playlists") {
             addSectionTitle(body, "Smart playlists")
-            val pinnedSmartPlaylists = homeSmartPlaylists.filter { it.pinned }
+            val pinnedSmartPlaylists = homeSmartPlaylists.filter { it.pinned && it.count > 0 }
             if (pinnedSmartPlaylists.isEmpty()) body.addView(emptyState("No smart playlists pinned", "Pin a saved smart playlist from Playlists to show it here."))
             pinnedSmartPlaylists.take(6).forEach { playlist ->
                 val card = AndroidUi.card(this)
@@ -2003,6 +2035,8 @@ class MainActivity : ComponentActivity() {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
             })
         })
+        addSectionTitle(body, "Home", "Quick access, sections and automatic collections")
+        body.addView(AndroidUi.action(this, "Customize Home") { showDestination("customize_home") })
         addSectionTitle(body, "Server storage", "Unique audio contributed by your imports")
         val storage = storageUsage?.takeIf { storageUsageAccountId == accountId && storageUsageServerUrl == api.serverUrl() }
         when {

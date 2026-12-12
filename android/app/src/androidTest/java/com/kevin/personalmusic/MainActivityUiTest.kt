@@ -197,10 +197,12 @@ class MainActivityUiTest {
         assertInteractiveControlsAreNamed("Home")
         onElement { textAsString() == "1 track · 0 favorites · 1 playlist" }
         onElement { textAsString() == "1 track in your collection" }
+        assertFalse("Quick access should hide an empty Favorites collection", device.findObject(By.desc("Open Rediscover your favorites, 0 tracks")) != null)
+        assertFalse("Home should hide empty Favorites sections", device.findObject(By.text("Rediscover your favorites")) != null)
+        assertFalse("Home layout customization should live in Account settings", device.findObject(By.text("Customize Home")) != null)
         val quickPlayActions = device.findObjects(By.text("Play"))
-        assertTrue("Home should show the empty Favorites and populated Recently added shortcuts", quickPlayActions.size >= 2)
-        assertFalse("A collection with no tracks must not offer an active Play action", quickPlayActions[0].isEnabled)
-        assertTrue("A populated collection should keep its Play action enabled", quickPlayActions[1].isEnabled)
+        assertTrue("Home should retain populated quick access and playlist playback", quickPlayActions.size >= 2)
+        assertTrue("Visible Home collections must have playable tracks", quickPlayActions.all { it.isEnabled })
         assertTrue("Could not capture QA Home preview", device.takeScreenshot(File(context.cacheDir, "qa-home-preview.png")))
         onElement { contentDescription == "Library" }.click()
         onElement { textAsString() == "Library" }
