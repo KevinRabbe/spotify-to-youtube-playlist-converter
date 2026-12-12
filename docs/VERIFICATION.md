@@ -996,4 +996,13 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Browser unit and source checks | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_ui_shell.js` — 50/50; `git diff --check`. |
 | Real Chrome/API 1,000-track workflow | Pass | `$env:UX_FIXTURE_COUNT='1000'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against generated WAV fixtures and isolated loopback FastAPI. It includes import, metadata repair/search, playback, playlists, three overlapping manual playlists (50 unique tracks), failed-write retry, a denied cross-account write, responsive layouts, no JavaScript exceptions, and no horizontal overflow. The bounded Library initially renders 200 of 1,000 rows. |
 | Browser performance measurements | Pass | Same run, Windows 10.0.26300, Node 26.7, headless Chrome at 1366×768: Library navigation/render 41 ms; local artist query 6 ms; scrolling the final rendered row into view 2.6 ms; Select all matching across 1,001 remaining authorized tracks 14 ms. Timings use browser harness wall time except scroll, which is measured with `performance.now()` through the next animation frame. These are one run's observed timings, not guarantees. |
-| Remaining scale coverage | Partial | Android emulator already measured 1k/10k. Actual Chrome 10k rendering/query/scroll/select remains unmeasured; the 10k browser fixture remains model/DOM-harness coverage. |
+| Remaining scale coverage | Partial at that checkpoint | Android emulator already measured 1k/10k. Actual Chrome 10k stress was recorded in the following checkpoint. |
+
+## 2026-12-12 — V2 rendered Chrome 10,000-track stress (`10958fc`)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Real Chrome production-page stress | Pass | `$env:UX_CHROME_STRESS_COUNT='10000'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed on the actual FastAPI-served production page. A CDP-installed test-only fetch adapter expanded the isolated base library to exactly 10,000 logical synthetic tracks in the browser response; the generated rows were never written into the test database or audio store. It verifies a bounded 200-row initial render, query, scroll, Select all count 10,000 and no horizontal overflow. |
+| Browser timings | Pass | Windows 10.0.26300, Node 26.7.0, headless Chrome 1366×768: initial Library 64 ms, query 11 ms, scroll 8.7 ms, Select all 55 ms. Timings are observed in this run only. |
+| Visual review | Pass for captured state | `docs/V2_EVIDENCE/current/chrome-library-10k.png` visually inspected: compact bounded rows remain accessible and the selection toolbar remains within the viewport. |
+| Fixture boundary | Note | This verifies production frontend behavior with a 10,000-record synthetic response over the real local FastAPI page; it does not measure server-side database serialization or a persisted 10k API fixture. |
