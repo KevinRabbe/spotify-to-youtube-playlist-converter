@@ -1006,16 +1006,20 @@ class MainActivity : ComponentActivity() {
     private fun renderLibrary(body: LinearLayout) {
         librarySummary = AndroidUi.label(this, "", 13f, AndroidUi.SECONDARY_TEXT).apply { setPadding(2.dp, 0, 0, 8.dp) }
         body.addView(librarySummary)
-        if (!offlineMode && libraryMode == "tracks" && selectedLibraryGroup == null && tracks.isNotEmpty()) {
+        val downloadTargets = if (libraryMode == "tracks" || selectedLibraryGroup != null) visibleLibraryTracks() else emptyList()
+        if (!offlineMode && downloadTargets.isNotEmpty()) {
+            val isWholeLibrary = libraryMode == "tracks" && selectedLibraryGroup == null &&
+                searchInput.text.isNullOrBlank() && !favoritesOnly && !downloadedOnly &&
+                selectedCollectionId == null && libraryRuleTrackIds == null && downloadTargets.size == tracks.size
             body.addView(AndroidUi.action(
                 this,
-                if (bulkDownloadRunning) "Stop after current track" else "Download all songs · ${tracks.size}",
+                if (bulkDownloadRunning) "Stop after current track" else if (isWholeLibrary) "Download all songs · ${downloadTargets.size}" else "Download ${CountLabels.tracks(downloadTargets.size)} from this view",
                 primary = true,
             ) {
                 if (bulkDownloadRunning) {
                     bulkDownloadStopRequested = true
                     status.text = "Will stop after the current track finishes downloading."
-                } else confirmDownloadAllTracks()
+                } else confirmDownloadTracks(downloadTargets, if (isWholeLibrary) "library" else "current view", isWholeLibrary)
             }.apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = 8.dp
@@ -2603,7 +2607,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun confirmDownloadAllTracks() {
+    private fun confirmDownloadAllTracks() = confirmDownloadTracks(tracks.toList(), "library", wholeLibrary = true)
+
+    private fun confirmDownloadTracks(targetTracks: List<Track>, targetLabel: String, wholeLibrary: Boolean = false) {
         if (offlineMode || accountId.isBlank()) {
             status.text = "Connect to your library before downloading music."
             return
@@ -2613,9 +2619,9 @@ class MainActivity : ComponentActivity() {
             status.text = "Downloads are set to Wi-Fi only. Connect to Wi-Fi or change the setting in Downloads."
             return
         }
-        val libraryTracks = tracks.toList()
+        val libraryTracks = targetTracks.distinctBy { it.id }
         if (libraryTracks.isEmpty()) {
-            status.text = "There are no library tracks to download."
+            status.text = "There are no tracks in this view to download."
             return
         }
         val owner = accountId
@@ -2640,11 +2646,16 @@ class MainActivity : ComponentActivity() {
                     append("Device free space: ${AndroidUi.bytes(preflight.deviceFreeBytes)} · skipped without verified manifest: ${CountLabels.tracks(preflight.skippedWithoutManifest)}\n")
                     append("$wifiRule You can stop after the current track.$spaceWarning")
                 }
+                val dialogTitle = when {
+                    wholeLibrary -> "Download all library tracks?"
+                    targetLabel == "selected tracks" -> "Download selected tracks?"
+                    else -> "Download ${CountLabels.tracks(libraryTracks.size)} from $targetLabel?"
+                }
                 AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Download all library tracks?")
+                    .setTitle(dialogTitle)
                     .setMessage(details)
                     .setNegativeButton("Cancel") { _, _ -> status.text = "Download cancelled." }
-                    .setPositiveButton("Download all") { _, _ -> downloadAllTracks() }
+                    .setPositiveButton(if (wholeLibrary) "Download all" else "Download") { _, _ -> downloadAllTracks(libraryTracks, targetLabel) }
                     .show()
             } catch (error: Exception) {
                 if (owner == accountId && server == api.serverUrl()) {
@@ -2656,7 +2667,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun downloadAllTracks() {
+    private fun downloadAllTracks(targetTracks: List<Track>, targetLabel: String) {
         if (bulkDownloadRunning || offlineMode || accountId.isBlank()) return
         if (offlineStore.wifiOnly() && !offlineStore.isOnWifi()) {
             status.text = "Downloads are set to Wi-Fi only. Connect to Wi-Fi or change the setting in Downloads."
@@ -2664,7 +2675,7 @@ class MainActivity : ComponentActivity() {
         }
         val owner = accountId
         val server = api.serverUrl()
-        val libraryTracks = tracks.toList()
+        val libraryTracks = targetTracks.distinctBy { it.id }
         bulkDownloadRunning = true
         bulkDownloadStopRequested = false
         if (appShellVisible && activeDestination in setOf("library", "downloads")) renderDestination(activeDestination)
@@ -2673,6 +2684,7 @@ class MainActivity : ComponentActivity() {
             var saved = 0
             var alreadySaved = 0
             var skipped = 0
+            var unavailable = 0
             var networkStopped = false
             val failures = mutableListOf<String>()
             try {
@@ -2685,7 +2697,7 @@ class MainActivity : ComponentActivity() {
                         return@forEachIndexed
                     }
                     if (!track.contentSha256.matches(Regex("[a-fA-F0-9]{64}")) || track.byteSize <= 0) {
-                        failures += "${track.title}: no verified server audio manifest"
+                        unavailable++
                         return@forEachIndexed
                     }
                     val alreadyVerified = withContext(Dispatchers.IO) {
@@ -2718,11 +2730,12 @@ class MainActivity : ComponentActivity() {
                 when {
                     owner != accountId || server != api.serverUrl() -> status.text = "Stopped because the signed-in account or server changed."
                     bulkDownloadStopRequested -> status.text = "Stopped after the current track · saved ${CountLabels.tracks(saved)} of ${CountLabels.tracks(libraryTracks.size)}."
-                    failures.isEmpty() && skipped == 0 -> status.text = "Saved ${CountLabels.tracks(saved)} for offline playback."
+                    failures.isEmpty() && skipped == 0 && unavailable == 0 -> status.text = "Saved ${CountLabels.tracks(saved)} for offline playback."
                     else -> status.text = buildString {
-                        append("Saved ${CountLabels.tracks(saved)} of ${CountLabels.tracks(libraryTracks.size)} in the library")
+                        append("Saved ${CountLabels.tracks(saved)} of ${CountLabels.tracks(libraryTracks.size)} in $targetLabel")
                         if (alreadySaved > 0) append(" · ${CountLabels.tracks(alreadySaved)} already verified")
                         if (skipped > 0) append(" · ${CountLabels.tracks(skipped)} deferred")
+                        if (unavailable > 0) append(" · ${CountLabels.of(unavailable, "track")} skipped because the server has no verified audio manifest")
                         if (failures.isNotEmpty()) append(" · ${CountLabels.of(failures.size, "failed track")}: ${failures.first()}")
                     }
                 }
@@ -3209,12 +3222,13 @@ class MainActivity : ComponentActivity() {
         val selected = tracks.filter { it.id in selectedTrackIds }
         if (selected.isEmpty()) { clearTrackSelection(); return }
         val actions = mutableListOf("Play selected", "Play next", "Add to queue")
-        if (!offlineMode) actions.addAll(listOf("Add to playlist", "Add to favorites", "Replace personal tags"))
+        if (!offlineMode) actions.addAll(listOf("Download selected", "Add to playlist", "Add to favorites", "Replace personal tags"))
         AlertDialog.Builder(this).setTitle("${selected.size} selected tracks").setItems(actions.toTypedArray()) { _, index ->
             when (actions[index]) {
                 "Play selected" -> playTracks(selected, null, "Selected tracks")
                 "Play next" -> enqueueTracks(selected, playNext = true)
                 "Add to queue" -> enqueueTracks(selected, playNext = false)
+                "Download selected" -> confirmDownloadTracks(selected, "selected tracks")
                 "Add to playlist" -> showPlaylistPicker(selected)
                 "Add to favorites" -> favoriteSelected(selected)
                 "Replace personal tags" -> editSelectedTags(selected)

@@ -98,6 +98,31 @@ class AndroidLibrarySwipeIntegrationTest {
         checkNotNull(device.wait(Until.gone(By.textContains("Download all library tracks?")), 5_000L)) {
             "The Library Download all preflight did not close after cancellation."
         }
+        checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 5_000L)) {
+            "The Library row was not available after cancelling its preflight."
+        }.longClick()
+        checkNotNull(device.wait(Until.findObject(By.text("Actions")), 5_000L)) {
+            "Long-press did not enter accessible Library selection mode."
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Download selected")), 5_000L)) {
+            "Selected-track actions did not expose a bulk download."
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Download selected tracks?")), 5_000L)) {
+            "Download selected did not use the safe download preflight."
+        }
+        checkNotNull(device.findObject(By.textContains("Selected: 1 track"))) {
+            "Selected download preflight did not report its explicit scope."
+        }
+        checkNotNull(device.findObjects(By.clazz(Button::class.java))
+            .firstOrNull { it.text?.equals("Cancel", ignoreCase = true) == true }) {
+            "Could not cancel the selected-track download preflight."
+        }.click()
+        checkNotNull(device.wait(Until.gone(By.text("Download selected tracks?")), 5_000L)) {
+            "The selected-track download preflight did not close after cancellation."
+        }
+        checkNotNull(device.wait(Until.findObject(By.text("Done")), 5_000L)) {
+            "Selection mode did not remain available after cancelling bulk download."
+        }.click()
         onElement { textAsString() == "More" }.click()
         checkNotNull(device.wait(Until.findObject(By.text("Add to favorites")), 5_000L)) {
             "The context actions did not expose adding a favorite."
