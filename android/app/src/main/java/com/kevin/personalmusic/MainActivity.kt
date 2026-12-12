@@ -2342,8 +2342,12 @@ class MainActivity : ComponentActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(10.dp, 7.dp, 6.dp, 7.dp)
+            setPadding(8.dp, 5.dp, 4.dp, 5.dp)
             background = AndroidUi.rounded(if (selected) AndroidUi.ACTIVE else if (controller?.currentMediaItem?.mediaId == track.id) AndroidUi.CURRENT else AndroidUi.CONTENT, 10.dp.toFloat())
+            isFocusable = true
+            contentDescription = if (selectionMode) "Select ${track.title} by ${track.artist}" else "Play ${track.title} by ${track.artist}"
+            setOnClickListener { if (selectedTrackIds.isNotEmpty()) toggleTrackSelection(track.id) else onPlay() }
+            setOnLongClickListener { toggleTrackSelection(track.id); true }
         }
         val titleBlock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; isClickable = true; isFocusable = true
@@ -2351,8 +2355,22 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { if (selectedTrackIds.isNotEmpty()) toggleTrackSelection(track.id) else onPlay() }
             setOnLongClickListener { toggleTrackSelection(track.id); true }
         }
+        var swipeActionTriggered = false
+        fun applySwipeAction(distanceX: Int, distanceY: Int): Boolean {
+            if (swipeActionTriggered || offlineMode || activeDestination != "library" || selectedTrackIds.isNotEmpty()) return swipeActionTriggered
+            val direction = LibrarySwipePolicy.direction(distanceX, distanceY, 72.dp) ?: return false
+            swipeActionTriggered = true
+            when (direction) {
+                LibrarySwipeDirection.RIGHT -> setTrackFavorite(track, !track.favorite)
+                LibrarySwipeDirection.LEFT -> confirmRemoveTrackFromLibrary(track)
+            }
+            return true
+        }
         val swipeDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(event: MotionEvent): Boolean = true
+            override fun onDown(event: MotionEvent): Boolean {
+                swipeActionTriggered = false
+                return true
+            }
 
             override fun onSingleTapUp(event: MotionEvent): Boolean {
                 titleBlock.performClick()
@@ -2361,15 +2379,17 @@ class MainActivity : ComponentActivity() {
 
             override fun onLongPress(event: MotionEvent) { titleBlock.performLongClick() }
 
+            override fun onScroll(start: MotionEvent?, current: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+                if (start == null) return false
+                val totalX = (current.x - start.x).toInt()
+                val totalY = (current.y - start.y).toInt()
+                return applySwipeAction(totalX, totalY)
+            }
+
             override fun onFling(start: MotionEvent?, end: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
                 val distanceX = (end.x - (start?.x ?: end.x)).toInt()
                 val distanceY = (end.y - (start?.y ?: end.y)).toInt()
-                if (offlineMode || activeDestination != "library" || selectedTrackIds.isNotEmpty()) return false
-                return when (LibrarySwipePolicy.direction(distanceX, distanceY, 72.dp)) {
-                    LibrarySwipeDirection.RIGHT -> { setTrackFavorite(track, !track.favorite); true }
-                    LibrarySwipeDirection.LEFT -> { confirmRemoveTrackFromLibrary(track); true }
-                    null -> false
-                }
+                return applySwipeAction(distanceX, distanceY)
             }
         })
         titleBlock.setOnTouchListener { view, event -> swipeDetector.onTouchEvent(event) }
@@ -2384,17 +2404,36 @@ class MainActivity : ComponentActivity() {
                 setOnCheckedChangeListener { _, _ -> toggleTrackSelection(track.id) }
             })
         } else {
-        row.addView(AndroidUi.label(this, AndroidUi.duration(track.durationSeconds), 11f, AndroidUi.SECONDARY_TEXT).apply { setPadding(4.dp, 0, 7.dp, 0) })
-        row.addView(AndroidUi.action(this, "Play", primary = true, onClick = onPlay).apply { minHeight = 38.dp; setPadding(10.dp, 4.dp, 10.dp, 4.dp) })
-        row.addView(AndroidUi.action(this, "More") { showTrackActions(track, onPlay) }.apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 4.dp }
-            minHeight = 38.dp; setPadding(8.dp, 4.dp, 8.dp, 4.dp)
-        })
-        if (showDownload) row.addView(AndroidUi.action(this, if (offlineStore.isManuallyDownloaded(accountId, track.id)) "Saved" else "Download") {
-            downloadTrack(track)
-        }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = 6.dp }; minHeight = 38.dp; setPadding(9.dp, 4.dp, 9.dp, 4.dp) })
+            row.addView(AndroidUi.label(this, AndroidUi.duration(track.durationSeconds), 11f, AndroidUi.SECONDARY_TEXT).apply {
+                setPadding(4.dp, 0, 2.dp, 0)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+            if (showDownload && track.id in verifiedOfflineTrackIds) {
+                row.addView(AndroidUi.label(this, "↓", 15f, AndroidUi.ACCENT, bold = true).apply {
+                    contentDescription = "Downloaded for offline playback"
+                    gravity = Gravity.CENTER
+                    minWidth = 28.dp
+                    minHeight = 48.dp
+                })
+            }
+            if (!offlineMode) row.addView(AndroidUi.action(this, if (track.favorite) "♥" else "♡") {
+                setTrackFavorite(track, !track.favorite)
+            }.apply {
+                contentDescription = if (track.favorite) "Remove ${track.title} from favorites" else "Add ${track.title} to favorites"
+                minWidth = 48.dp
+                minHeight = 48.dp
+                setPadding(6.dp, 4.dp, 6.dp, 4.dp)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            })
+            row.addView(AndroidUi.action(this, "⋮") { showTrackActions(track, onPlay) }.apply {
+                contentDescription = "More actions for ${track.title}"
+                minWidth = 48.dp
+                minHeight = 48.dp
+                setPadding(7.dp, 4.dp, 7.dp, 4.dp)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            })
         }
-        row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 5.dp }
+        row.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 3.dp }
         return row
     }
 

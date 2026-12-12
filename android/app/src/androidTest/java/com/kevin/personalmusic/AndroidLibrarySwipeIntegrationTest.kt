@@ -81,6 +81,11 @@ class AndroidLibrarySwipeIntegrationTest {
         val title = checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 10_000L)) {
             "The Library did not render the synthetic track."
         }
+        assertNull("Compact rows should not repeat a full-size Play button", device.findObject(By.text("Play")))
+        assertNull("Compact rows should not repeat a full-size More button", device.findObject(By.text("More")))
+        assertNull("Compact rows should not repeat a full-size Download button", device.findObject(By.text("Download")))
+        assertNotNull("Track actions should remain available through an accessible overflow", device.findObject(By.desc("More actions for AVD FastAPI fixture")))
+        assertTrue("Could not capture QA compact Library row", device.takeScreenshot(File(context.cacheDir, "qa-library-compact-rows.png")))
         onElement { textAsString() == "Search" }.click()
         val globalSearch = checkNotNull(device.wait(Until.findObjects(By.clazz(EditText::class.java)), 5_000L)?.singleOrNull()) {
             "Global Search did not show its search field."
@@ -154,7 +159,7 @@ class AndroidLibrarySwipeIntegrationTest {
         checkNotNull(device.wait(Until.findObject(By.text("Done")), 5_000L)) {
             "Selection mode did not remain available after cancelling bulk download."
         }.click()
-        onElement { textAsString() == "More" }.click()
+        onElement { contentDescription == "More actions for AVD FastAPI fixture" }.click()
         checkNotNull(device.wait(Until.findObject(By.text("Add to favorites")), 5_000L)) {
             "The context actions did not expose adding a favorite."
         }.click()
@@ -165,7 +170,7 @@ class AndroidLibrarySwipeIntegrationTest {
         var fixture = api.loadLibrary().tracks.single()
         assertTrue("The favorite must persist through the authenticated server API", fixture.favorite)
 
-        onElement { textAsString() == "More" }.click()
+        onElement { contentDescription == "More actions for AVD FastAPI fixture" }.click()
         checkNotNull(device.wait(Until.findObject(By.text("Remove from favorites")), 5_000L)) {
             "The context actions did not expose the current favorite state."
         }.click()
