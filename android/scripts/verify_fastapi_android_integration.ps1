@@ -1,4 +1,8 @@
-param([switch]$SkipCoreIntegration)
+param(
+    [switch]$SkipCoreIntegration,
+    [ValidateRange(0, 100)]
+    [int]$BulkDownloadTrackCount = 0
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -26,6 +30,7 @@ $mediaRoot = Join-Path $dataRoot 'songs'
 $certificatePath = Join-Path $temporaryRoot 'server-cert.pem'
 $privateKeyPath = Join-Path $temporaryRoot 'server-key.pem'
 $fixturePath = Join-Path $temporaryRoot 'AVD FastAPI fixture.wav'
+$bulkFixtureDirectory = Join-Path $temporaryRoot 'bulk-fixtures'
 $stdoutPath = Join-Path $temporaryRoot 'uvicorn.stdout.log'
 $stderrPath = Join-Path $temporaryRoot 'uvicorn.stderr.log'
 $serverProcess = $null
@@ -112,6 +117,35 @@ try {
     [System.IO.File]::WriteAllBytes($fixturePath, $memory.ToArray())
     $writer.Dispose(); $memory.Dispose()
 
+    if ($BulkDownloadTrackCount -gt 0) {
+        New-Item -ItemType Directory -Force -Path $bulkFixtureDirectory | Out-Null
+        $bulkFiles = [System.Collections.Generic.List[System.IO.FileInfo]]::new()
+        for ($trackIndex = 1; $trackIndex -le $BulkDownloadTrackCount; $trackIndex++) {
+            # Short synthetic WAVs keep the 100-track transfer isolated and fast.
+            # Vary frequency so every audio fixture has distinct content and hash.
+            $bulkMemory = [System.IO.MemoryStream]::new()
+            $bulkWriter = [System.IO.BinaryWriter]::new($bulkMemory)
+            $bulkSampleCount = 8000
+            $bulkDataBytes = $bulkSampleCount * 2
+            $bulkWriter.Write([System.Text.Encoding]::ASCII.GetBytes('RIFF'))
+            $bulkWriter.Write([int](36 + $bulkDataBytes))
+            $bulkWriter.Write([System.Text.Encoding]::ASCII.GetBytes('WAVEfmt '))
+            $bulkWriter.Write([int]16); $bulkWriter.Write([int16]1); $bulkWriter.Write([int16]1)
+            $bulkWriter.Write([int]$sampleRate); $bulkWriter.Write([int]($sampleRate * 2)); $bulkWriter.Write([int16]2); $bulkWriter.Write([int16]16)
+            $bulkWriter.Write([System.Text.Encoding]::ASCII.GetBytes('data')); $bulkWriter.Write([int]$bulkDataBytes)
+            $frequency = 220 + (($trackIndex * 37) % 1000)
+            for ($sampleIndex = 0; $sampleIndex -lt $bulkSampleCount; $sampleIndex++) {
+                $sample = [int16]([Math]::Sin(2 * [Math]::PI * $frequency * $sampleIndex / $sampleRate) * (2000 + ($trackIndex % 1000)))
+                $bulkWriter.Write($sample)
+            }
+            $bulkWriter.Flush()
+            $bulkPath = Join-Path $bulkFixtureDirectory ('AVD Bulk {0:D3}.wav' -f $trackIndex)
+            [System.IO.File]::WriteAllBytes($bulkPath, $bulkMemory.ToArray())
+            $bulkWriter.Dispose(); $bulkMemory.Dispose()
+            $bulkFiles.Add((Get-Item -LiteralPath $bulkPath))
+        }
+    }
+
     $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
     $listener.Start()
     $port = $listener.LocalEndpoint.Port
@@ -156,9 +190,15 @@ try {
     $setup = Invoke-RestMethod -Uri "$hostBaseUrl/auth/setup" -Method Post -ContentType 'application/json' `
         -Headers @{ Accept = 'application/json' } -Body $setupJson -SessionVariable hostSession -SkipCertificateCheck
     if (-not $setup.ok) { throw 'Synthetic FastAPI account setup did not complete.' }
+    $importFiles = if ($BulkDownloadTrackCount -gt 0) { $bulkFiles.ToArray() } else { @(Get-Item -LiteralPath $fixturePath) }
     $imported = Invoke-RestMethod -Uri "$hostBaseUrl/api/library/import" -Method Post `
-        -Form @{ files = Get-Item -LiteralPath $fixturePath } -WebSession $hostSession -SkipCertificateCheck
-    if ($imported.imported_count -ne 1) { throw "Expected one isolated synthetic track import, received $($imported.imported_count)." }
+        -Form @{ files = $importFiles } -WebSession $hostSession -SkipCertificateCheck
+    if ($BulkDownloadTrackCount -gt 0 -and $imported.imported_count -ne $BulkDownloadTrackCount) {
+        throw "Expected $BulkDownloadTrackCount isolated synthetic tracks, received $($imported.imported_count)."
+    }
+    if ($BulkDownloadTrackCount -eq 0 -and $imported.imported_count -ne 1) {
+        throw "Expected one isolated synthetic track import, received $($imported.imported_count)."
+    }
     $fixtureTrackId = [string]$imported.imported[0].track_id
     $eventJson = @{ events = @(@{
         id = [guid]::NewGuid().ToString('N')
@@ -195,6 +235,7 @@ try {
                 -e integrationCertificateBase64 $certificateBase64 `
                 -e integrationUsername $username `
                 -e integrationPassword $password `
+                -e integrationExpectedTrackCount $(if ($BulkDownloadTrackCount -gt 0) { $BulkDownloadTrackCount } else { 1 }) `
                 $runner
             $output | ForEach-Object { Write-Output $_ }
             $joined = $output -join "`n"
@@ -206,10 +247,14 @@ try {
             }
         }
 
-        if (-not $SkipCoreIntegration) {
+        if ($BulkDownloadTrackCount -gt 0) {
+            Invoke-EmulatorInstrumentation 'com.kevin.personalmusic.AndroidBulkDownloadIntegrationTest'
+        } elseif (-not $SkipCoreIntegration) {
             Invoke-EmulatorInstrumentation 'com.kevin.personalmusic.FastApiBackendIntegrationTest'
+            Invoke-EmulatorInstrumentation 'com.kevin.personalmusic.AndroidLibrarySwipeIntegrationTest'
+        } else {
+            Invoke-EmulatorInstrumentation 'com.kevin.personalmusic.AndroidLibrarySwipeIntegrationTest'
         }
-        Invoke-EmulatorInstrumentation 'com.kevin.personalmusic.AndroidLibrarySwipeIntegrationTest'
         if (-not (Test-Path -LiteralPath $fixturePath)) {
             throw 'The original synthetic source file should remain after the import-copy flow.'
         }

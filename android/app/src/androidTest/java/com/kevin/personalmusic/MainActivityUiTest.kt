@@ -585,7 +585,10 @@ class MainActivityUiTest {
             startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
             onElement { textAsString() == "Connect to your music server" }
             onElement { textAsString() == "Open downloaded music offline" }.click()
-            onElement { textAsString() == "Downloaded tracks" }
+            checkNotNull(device.wait(Until.findObject(By.text("Downloaded tracks")), 20_000L)) {
+                "Offline Downloads did not finish rendering after entry. Visible text: " +
+                    device.findObjects(By.pkg(context.packageName)).mapNotNull { it.text }.joinToString(" | ")
+            }
 
             device.executeShellCommand("settings put system font_scale 1.3")
             val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -668,7 +671,10 @@ class MainActivityUiTest {
             startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
             onElement { textAsString() == "Connect to your music server" }
             onElement { textAsString() == "Open downloaded music offline" }.click()
-            onElement { textAsString() == "Downloaded tracks" }
+            checkNotNull(device.wait(Until.findObject(By.text("Downloaded tracks")), 20_000L)) {
+                "Offline Downloads did not finish rendering in the playlist-builder test. Visible text: " +
+                    device.findObjects(By.pkg(context.packageName)).mapNotNull { it.text }.joinToString(" | ")
+            }
             onElement { contentDescription == "Playlists" }.click()
             onElement { textAsString() == "Playlists" }
             val instrumentation = InstrumentationRegistry.getInstrumentation()
