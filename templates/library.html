@@ -988,8 +988,8 @@
             if (audio !== activeAudio()) return;
             const cur = audio.currentTime || 0;
             const dur = audio.duration || 0;
-            setText($("#p_cur"), fmtDuration(cur)); setText($("#p_dur"), dur ? fmtDuration(dur) : "0:00");
-            setText($("#np_progress_text"), `${fmtDuration(cur)} / ${dur ? fmtDuration(dur) : "0:00"}`);
+            setText($("#p_cur"), fmtClock(cur)); setText($("#p_dur"), dur ? fmtDuration(dur) : "—");
+            setText($("#np_progress_text"), `${fmtClock(cur)} / ${dur ? fmtDuration(dur) : "—"}`);
             const fill = $("#np_progress_fill");
             if (fill) fill.style.width = dur > 0 ? `${Math.min(100, Math.max(0, (cur / dur) * 100))}%` : "0%";
             const seek = $("#p_seek"); if (!seek.dataset.dragging) seek.value = dur > 0 ? String(Math.floor((cur / dur) * 1000)) : "0";
@@ -1404,6 +1404,10 @@
         }
 
         function fmtDuration(totalSeconds) {
+            return MusicShell.formatDuration(totalSeconds);
+        }
+
+        function fmtClock(totalSeconds) {
             const s = Math.max(0, Number(totalSeconds) || 0);
             const h = Math.floor(s / 3600);
             const m = Math.floor((s % 3600) / 60);
@@ -2023,11 +2027,10 @@
         function updateCommandStatus(extra) {
             if (state.view === "library") {
                 if (!state.catalogReady) { setText($("#view_status"), MusicShell.connectionPresentation(state.connectionPhase, false)[0]); return; }
-                const total = (state.songs || []).reduce((sum, s) => sum + (Number(s.duration_seconds) || 0), 0);
                 const visible=state.visibleSongIds.length;
                 const visibleIds = new Set(state.visibleSongIds || []);
-                const visibleDuration = (state.songs || []).reduce((sum, song) => sum + (visibleIds.has(song.video_id) ? Number(song.duration_seconds) || 0 : 0), 0);
-                setText($("#view_status"), `${MusicShell.countRangeLabel(visible,state.songs.length,"track")} · ${fmtDuration(visibleDuration)}`);
+                const visibleRows=(state.songs||[]).filter(song=>visibleIds.has(song.video_id));
+                setText($("#view_status"), `${MusicShell.countRangeLabel(visible,state.songs.length,"track")} · ${MusicShell.durationSummary(visibleRows).label}`);
                 return;
             }
             if (state.view === "playlists") {
@@ -2258,7 +2261,7 @@
             setText($("#stat_activity_status"),state.statsPhase==="loading"?(current?"Refreshing recorded activity…":"Loading recorded activity…"):state.statsPhase==="error"?(current?"Refresh failed. Showing last loaded results.":"Could not load this period. Select Refresh to retry."):!current?"Activity has not been loaded.":!current.totals.sessions?"No recorded listening events in this period.":"");
             const totals=current?.totals;
             for(const [id,value] of [
-                ["stat_total_songs",s?.total_songs],["stat_total_length",s?fmtDuration(s.total_duration_seconds):null],
+                ["stat_total_songs",s?.total_songs],["stat_total_length",s?MusicShell.durationSummary(state.songs||[]).label:null],
                 ["stat_favorite_songs",s?.favorite_songs],["stat_legacy_plays",s?.total_plays],
                 ["stat_listening_time",totals?MusicShell.statDuration(totals.listened_ms):null],
                 ["stat_total_plays",totals?.plays],["stat_meaningful_plays",totals?.meaningful_plays],["stat_skip_count",totals?.skips]
@@ -2777,7 +2780,7 @@
             $("#btn_convert_smart_playlist").hidden = !smart;
             $("#btn_delete_playlist").hidden = !data;
             for(const id of ["playlist_play_all","playlist_shuffle"]){$("#"+id).hidden=!data;$("#"+id).disabled=!(data?.tracks||[]).some(t=>state.library?.songs?.[t.video_id]?.health_status==="ok");}
-            setText($("#playlist_detail_summary"),data?`${smart?"Smart · dynamic membership":data.type==="local"?"Manual":"Imported"} · ${MusicShell.countLabel(data.tracks.length,"track")} · ${fmtDuration(data.tracks.reduce((n,t)=>n+(Number(t.duration_seconds)||0),0))}`:"");
+            setText($("#playlist_detail_summary"),data?`${smart?"Smart · dynamic membership":data.type==="local"?"Manual":"Imported"} · ${MusicShell.countLabel(data.tracks.length,"track")} · ${MusicShell.durationSummary(data.tracks).label}`:"");
             $("#playlist_search").hidden=!data;
 
             const content = $("#playlist_content");
@@ -2997,8 +3000,7 @@
                 const canPreview=state.library?.songs?.[id]?.health_status==="ok";
                 return '<div class="builder-track-row"><label class="builder-track-select"><input type="checkbox" data-builder-select="'+escapeHtml(id)+'" '+(selected?"checked ":"")+(included||addLocked?"disabled ":"")+'aria-label="Select '+escapeHtml(track.title)+'"></label><span class="builder-track-meta"><strong>'+escapeHtml(track.title||id)+'</strong><small>'+escapeHtml(track.artist||"Unknown artist")+(included?' · Already included':'')+'</small></span><span class="builder-track-duration">'+fmtDuration(track.duration_seconds)+'</span><button class="icon-btn" type="button" data-builder-preview="'+escapeHtml(id)+'" aria-label="Preview track" '+(canPreview?"":"disabled")+'>'+MusicShell.icon("play")+'</button></div>';
             }).join("")||'<div class="empty">'+(state.builderFiltering?"Loading matching tracks…":"No tracks match this filter.")+'</div>';
-            const total=tracks.reduce((n,track)=>n+(Number(track.duration_seconds)||0),0);
-            $("#builder_playlist_summary").textContent=MusicShell.countLabel(tracks.length,"track")+" · "+fmtDuration(total)+(rightQuery?" · "+MusicShell.countLabel(visibleRight.length,"match")+"; reorder disabled":"");
+            $("#builder_playlist_summary").textContent=MusicShell.countLabel(tracks.length,"track")+" · "+MusicShell.durationSummary(tracks).label+(rightQuery?" · "+MusicShell.countLabel(visibleRight.length,"match")+"; reorder disabled":"");
             $("#builder_current").innerHTML=visibleRight.map(({track,index})=>{
                 const id=String(track.video_id),canPreview=state.library?.songs?.[id]?.health_status==="ok";
                 const check='<input type="checkbox" data-builder-right-select="'+escapeHtml(id)+'" aria-label="Select '+escapeHtml(track.title||id)+'" '+(state.builderRightSelected.has(id)?"checked ":"")+(locked?"disabled":"")+'>';
@@ -3243,8 +3245,7 @@
                 output.textContent="Checking matching music…";
                 const rows=await apiSend("/api/library/query","POST",rules);
                 if(version!==state.ruleEditorVersion||request!==state.rulePreviewRequest)return;
-                const duration=rows.reduce((sum,row)=>sum+(Number(row.duration_seconds)||0),0);
-                output.textContent=MusicShell.countLabel(rows.length,"track")+(rows.length===1?" matches":" match")+" · "+fmtDuration(duration)+(rows.length?" · "+rows.slice(0,3).map(row=>row.title||getSongTitle(row.video_id)).join(" / "):"")+". Preview reflects rule results before Library quick filters.";
+                output.textContent=MusicShell.countLabel(rows.length,"track")+(rows.length===1?" matches":" match")+" · "+MusicShell.durationSummary(rows).label+(rows.length?" · "+rows.slice(0,3).map(row=>row.title||getSongTitle(row.video_id)).join(" / "):"")+". Preview reflects rule results before Library quick filters.";
             } catch(error) {
                 if(version===state.ruleEditorVersion&&request===state.rulePreviewRequest)output.textContent=error.message||String(error);
             }
@@ -3337,7 +3338,7 @@
             $("#library_clear_filters").hidden=!chips.length;
             $("#library_play_all").disabled=!rows.some(row=>row.health_status==="ok");
             $("#library_select_all").disabled=!rows.length;
-            setText($("#view_status"),MusicShell.countRangeLabel(rows.length,state.songs.length,"track")+" · "+fmtDuration(rows.reduce((sum,row)=>sum+(Number(row.duration_seconds)||0),0)));
+            setText($("#view_status"),MusicShell.countRangeLabel(rows.length,state.songs.length,"track")+" · "+MusicShell.durationSummary(rows).label);
             const selectedScope=(state.library.collections||[]).find(collection=>collection.id===state.libraryScopeId);
             setText($("#library_title"), state.homeCollection ? `${homeLabel(state.homeCollection.id)} (${rows.length})` : selectedScope ? `${selectedScope.name} (${rows.length})` : `Songs (${rows.length})`);
             const previousVisible=state.visibleSongIds;

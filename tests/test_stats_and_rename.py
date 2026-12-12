@@ -78,6 +78,7 @@ class StatsAndRenameTests(unittest.TestCase):
                 "v1": {"title": "Artist A - Song 1", "filename": "v1.webm", "play_count": 5, "duration_seconds": 60},
                 "v2": {"title": "Artist A - Song 2", "filename": "v2.webm", "play_count": 2, "duration_seconds": 120},
                 "v3": {"title": "Artist B - Song 3", "filename": "v3.webm", "play_count": 7, "duration_seconds": 30, "favorite": True},
+                "v4": {"title": "Unknown duration", "filename": "v4.webm", "play_count": 0, "duration_seconds": 0},
             },
             "playlists": {},
             "local_playlists": {},
@@ -85,9 +86,11 @@ class StatsAndRenameTests(unittest.TestCase):
         self._write_lib(lib)
 
         stats = self.client.get("/api/stats").json()
-        self.assertEqual(stats["total_songs"], 3)
+        self.assertEqual(stats["total_songs"], 4)
         self.assertEqual(stats["total_plays"], 14)
         self.assertEqual(stats["total_duration_seconds"], 210)
+        self.assertEqual(stats["duration_known_tracks"], 3)
+        self.assertEqual(stats["duration_unknown_tracks"], 1)
         self.assertEqual(stats["favorite_songs"], 1)
         self.assertEqual(stats["top_songs"][0]["video_id"], "v3")
         self.assertEqual(stats["top_artists"][0]["artist"], "Artist B")

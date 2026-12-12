@@ -90,7 +90,7 @@ function seedSyntheticMetadata(databasePath, count, includeLegacyRepairCase = fa
         "for index,(source_id,track_id) in enumerate(rows):",
         "    artist=artists[index%len(artists)]",
         "    album=albums[(index//5)%len(albums)]",
-        "    duration=142+(index*37)%201",
+        "    duration=0 if index==0 else 142+(index*37)%201",
         "    song=songs.get(source_id)",
         "    if isinstance(song,dict): song.update({'artist':artist,'album':album,'duration_seconds':duration})",
         "    connection.execute('UPDATE tracks SET artist=?, album=?, duration_seconds=? WHERE id=?', (artist,album,duration,track_id))",
@@ -362,6 +362,7 @@ async function main() {
         assert.equal(library.rows, fixtureCount, `Library table should render all ${fixtureCount} imported tracks`);
         if (fixtureCount > 12) {
             assert.match(library.status,new RegExp("^"+fixtureCount+" tracks · "),"the complete library summary should not repeat its count unit");
+            assert.match(library.status,/Duration missing for 1 track/,"the library summary should show unknown duration coverage rather than counting it as zero");
             assert.match(library.artist,/Northbound|Mira Sol|The Quiet Hours|Amber Coast|Lena Vale|Parallel Lines|June Static|Orion Park|Mellow Arcade/,"realistic synthetic metadata should render a named artist");
             assert.notEqual(library.album,"—","realistic synthetic metadata should render album names");
         }

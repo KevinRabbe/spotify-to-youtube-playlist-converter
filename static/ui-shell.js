@@ -50,6 +50,29 @@
         const all = Math.max(0, Math.floor(Number(total) || 0));
         return shown === all ? countLabel(all, singular) : shown + " of " + countLabel(all, singular);
     }
+    function formatDuration(seconds) {
+        const value = Number(seconds);
+        if (!Number.isFinite(value) || value <= 0) return "—";
+        const safe = Math.floor(value), hours = Math.floor(safe / 3600), minutes = Math.floor(safe % 3600 / 60), remainder = safe % 60;
+        return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}` : `${minutes}:${String(remainder).padStart(2, "0")}`;
+    }
+    function durationLabelFromCounts(totalSeconds, knownTracks, unknownTracks) {
+        const known = Math.max(0, Math.floor(Number(knownTracks) || 0));
+        const unknown = Math.max(0, Math.floor(Number(unknownTracks) || 0));
+        const duration = formatDuration(totalSeconds);
+        if (unknown > 0) return known > 0 ? `${duration} known · Duration missing for ${countLabel(unknown, "track")}` : `Duration unknown for ${countLabel(unknown, "track")}`;
+        return known > 0 ? duration : "—";
+    }
+    function durationSummary(rows, getDuration = row => row?.duration_seconds) {
+        let totalSeconds = 0, knownTracks = 0, unknownTracks = 0;
+        for (const row of rows || []) {
+            const value = Number(getDuration(row));
+            if (Number.isFinite(value) && value > 0) { totalSeconds += Math.floor(value); knownTracks++; }
+            else unknownTracks++;
+        }
+        return { totalSeconds, knownTracks, unknownTracks, totalTracks:knownTracks + unknownTracks,
+            label:durationLabelFromCounts(totalSeconds, knownTracks, unknownTracks) };
+    }
     const defaults = Object.freeze({ railWidth:216, queueWidth:300, railCollapsed:false, queueOpen:true });
     function clamp(value,min,max,fallback) {
         const n = Number(value);
@@ -461,5 +484,5 @@
         }
         return result;
     }
-    return {icon,setIcon,countLabel,countRangeLabel,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,intelligentShuffle,moveItem,moveUpcomingQueueItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox,statDuration,statAxisDuration,statAxisCeiling,statBuckets};
+    return {icon,setIcon,countLabel,countRangeLabel,formatDuration,durationLabelFromCounts,durationSummary,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,intelligentShuffle,moveItem,moveUpcomingQueueItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox,statDuration,statAxisDuration,statAxisCeiling,statBuckets};
 });

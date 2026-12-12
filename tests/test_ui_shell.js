@@ -39,6 +39,16 @@ test("count ranges avoid repeating the unit for complete and filtered libraries"
     assert.equal(ui.countRangeLabel(1,112,"track"),"1 of 112 tracks");
     assert.equal(ui.countRangeLabel(1,1,"track"),"1 track");
 });
+test("duration totals disclose unknown track coverage instead of counting it as zero",()=>{
+    const summary=ui.durationSummary([
+        {duration_seconds:60},{duration_seconds:150},{duration_seconds:0},{duration_seconds:null}
+    ]);
+    assert.deepEqual(summary,{totalSeconds:210,knownTracks:2,unknownTracks:2,totalTracks:4,label:"3:30 known · Duration missing for 2 tracks"});
+    assert.equal(ui.durationSummary([{duration_seconds:0}]).label,"Duration unknown for 1 track");
+    assert.equal(ui.durationSummary([]).label,"—");
+    assert.equal(ui.formatDuration(0),"—");
+    assert.equal(ui.formatDuration(61),"1:01");
+});
 test("statistics chart axes use compact durations without changing precise labels",()=>{
     assert.equal(ui.statAxisDuration(3600000),"1h");
     assert.equal(ui.statAxisDuration(1800000),"30m");

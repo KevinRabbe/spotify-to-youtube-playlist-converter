@@ -2586,6 +2586,8 @@ def api_stats(request: Request):
 
     total_songs = 0
     total_duration = 0
+    duration_known_tracks = 0
+    duration_unknown_tracks = 0
     total_plays = 0
     favorite_songs = 0
 
@@ -2601,7 +2603,11 @@ def api_stats(request: Request):
         listening = event_stats.get(str(vid), {})
         pc = max(0, int(data.get("play_count") or 0), int(listening.get("starts") or 0))
         ds = int(data.get("duration_seconds") or 0)
-        total_duration += max(0, ds)
+        if ds > 0:
+            total_duration += ds
+            duration_known_tracks += 1
+        else:
+            duration_unknown_tracks += 1
         total_plays += max(0, pc)
         if bool(data.get("favorite") or False):
             favorite_songs += 1
@@ -2665,6 +2671,8 @@ def api_stats(request: Request):
     return JSONResponse({
         "total_songs": total_songs,
         "total_duration_seconds": total_duration,
+        "duration_known_tracks": duration_known_tracks,
+        "duration_unknown_tracks": duration_unknown_tracks,
         "total_plays": total_plays,
         "favorite_songs": favorite_songs,
         "top_songs": top_songs,
