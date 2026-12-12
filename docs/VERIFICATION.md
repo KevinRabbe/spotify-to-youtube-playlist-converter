@@ -1,4 +1,9 @@
-# Verification plan: M4–M9
+# Verification history and V2 checkpoints
+## PC shared picker and Library preferences — checkpoint `d2cd9ee` (2026-12-12)
+
+- `node --check tests/browser_smoke.cjs`; `node --test tests/test_audio_tags.js tests/test_ui_shell.js` — 68/68; `git diff --check` passed.
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks and isolated accounts with 0 JavaScript exceptions. Production Chrome verifies per-account Library sort across reload/account switch; Import search and in-flow playlist creation; the shared target-row picker from row, bulk, collection, player and Import; subset assignments; all four album/tag/playlist combinations; and existing assignment failure/retry and active-playback continuity.
+- Inspected `desktop-import-playlist-picker.png` and `mobile-import-playlist-picker.png` at 1366x768 and 390x844. Browser security policy rejected opening the local interactive reference HTML (`file:` protocol) and explicitly disallowed alternate routes, so direct visual comparison remains blocked. No backend or Android source was part of this checkpoint; no physical phone or live library was used.
 
 ## Browser playback workspace — checkpoint `c2f27d9` (2026-12-12)
 

@@ -1,7 +1,7 @@
 # Unified UI component ownership
 
 Updated: 2026-12-12
-Current source: `84d8787` (`ui/website-shell`; PC Library track row interaction)
+Current source: `d2cd9ee` (`ui/website-shell`; shared Import playlist picker and saved Library sort)
 
 This inventory records production owners and current consumers. It distinguishes a shared implementation from pages that still use legacy composition; it is not acceptance evidence by itself.
 
