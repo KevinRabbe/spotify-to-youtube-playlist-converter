@@ -12,6 +12,11 @@
 - `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed with 120 synthetic tracks, isolated accounts and 0 JavaScript exceptions. It verifies Library query/sort/filter/selection/scroll restoration after Global Search and current track/play state/queue/source-position continuity when navigating Home to Library.
 - No production code changed in this checkpoint; the check exercises existing navigation/playback owners. Android and physical-device coverage remain pending.
 
+## PC PageFrame alignment — checkpoint `195e81a` (2026-12-13)
+
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks and isolated accounts with 0 JavaScript exceptions. At 1920x1080, the rendered Chrome check verifies one shared computed left/right content inset across all eight PC `.page-frame` screens and the shared page-title font metrics, alongside the established production workflows.
+- `node --check tests/browser_smoke.cjs`; `node --test tests/test_audio_tags.js tests/test_ui_shell.js` — 68/68; `git diff --check` passed.
+- This is browser acceptance coverage only; no production, backend, Android or device code changed. Direct comparison with the approved interactive reference remains blocked by the browser's local-file policy.
 ## Library preferences — checkpoint `073c417` (2026-12-13)
 
 - `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed with 120 synthetic tracks, isolated accounts and 0 JavaScript exceptions. It verifies Library sort and column visibility survive reload, Reset returns the default columns, and the second account receives independent sort/column defaults.
