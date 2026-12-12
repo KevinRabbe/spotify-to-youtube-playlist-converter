@@ -19,6 +19,7 @@ const chromeCandidates = [
 ];
 const chrome = chromeCandidates.find(candidate => candidate && fs.existsSync(candidate));
 const fixtureCount = Math.max(12, Number.parseInt(process.env.UX_FIXTURE_COUNT || "12", 10) || 12);
+const chromeStressCount = Math.max(0, Number.parseInt(process.env.UX_CHROME_STRESS_COUNT || "0", 10) || 0);
 const screenshotDir = process.env.UX_SNAPSHOT_DIR ? path.resolve(process.env.UX_SNAPSHOT_DIR) : null;
 const fixtureTitles = ["Afterglow", "Mile Marker", "Soft Focus", "Northbound", "Blue Hour", "Paper Satellites", "Halfway Home", "Quiet Weather", "Long Way Back", "Open Road", "Distant Lights", "Small Hours", "No Reply", "Wildflowers", "Static Lines", "Golden", "Last Train Home", "Slow Motion"];
 
@@ -300,10 +301,40 @@ async function main() {
         const value = cookie.slice(separator + 1);
         const cookieSet = await cdp.send("Network.setCookie", { name, value, url: base, httpOnly: true, sameSite: "Lax" });
         assert.equal(cookieSet.success, true);
+        if(chromeStressCount>0){
+            await cdp.send("Page.addScriptToEvaluateOnNewDocument",{source:`(()=>{const realFetch=window.fetch.bind(window);let synthetic=null;window.fetch=async(input,init)=>{const response=await realFetch(input,init);const url=typeof input==='string'?input:input?.url||'';if(!new URL(url,location.href).pathname.endsWith('/api/library'))return response;if(!synthetic){const library=await response.clone().json(),songs=library.songs||{},seed=Object.values(songs)[0],remaining=Math.max(0,${chromeStressCount}-Object.keys(songs).length);if(!seed)throw Error('The performance fixture needs at least one base song');for(let index=0;index<remaining;index++){const id='chrome-stress-'+String(index).padStart(6,'0');songs[id]={...seed,title:'PerfTrack '+String(index).padStart(5,'0'),title_override:'',artist:'Synthetic Artist '+(index%40),artist_override:'',album:'Synthetic Album '+Math.floor(index/20),duration_seconds:120+(index%240),health_status:'ok',favorite:false,play_count:index%9,filename:'synthetic-'+index+'.wav',content_sha256:'a'.repeat(64),byte_size:48000,collection_ids:['synthetic:chrome-stress']};}library.songs=songs;window.__chromeStressTrackCount=Object.keys(songs).length;synthetic=library;}return new Response(JSON.stringify(synthetic),{status:response.status,headers:{'Content-Type':'application/json'}});};})()`});
+        }
         await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
         await cdp.send("Page.navigate", { url: base });
         await waitFor("authenticated Home render", async () => await cdp.evaluate("document.querySelector('#nav_home') && document.querySelector('#view_home') && !document.querySelector('#view_home').hidden"));
         await waitFor("catalog and Home data load", async () => await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelectorAll('#home_added .home-song-row').length>0"));
+
+        if(chromeStressCount>0){
+            const initialStartedAt=Date.now();
+            await cdp.evaluate("document.querySelector('#nav_library').click()");
+            try{await waitFor("10k Chrome Library initial page",async()=>await cdp.evaluate(`!document.querySelector('#view_library').hidden && document.querySelectorAll('#library_content tbody tr').length===200 && document.querySelector('#view_status').textContent.includes('${chromeStressCount} tracks')`));}
+            catch(error){const debug=await cdp.evaluate("({title:document.querySelector('#view_title')?.textContent,status:document.querySelector('#view_status')?.textContent,rows:document.querySelectorAll('#library_content tbody tr').length,phase:document.querySelector('#connection_details')?.dataset.phase,exceptions:window.__chromeStressTrackCount||null})");throw new Error(`${error.message}; stress page state: ${JSON.stringify(debug)}; browser exceptions: ${cdp.exceptions.join('; ')}`)}
+            const initialRenderMs=Date.now()-initialStartedAt;
+            const firstPerfRows=await cdp.evaluate("[...document.querySelectorAll('#library_content tbody tr .t-title')].slice(0,4).map(row=>row.textContent)");
+            const queryStartedAt=Date.now();
+            await cdp.evaluate("(()=>{const search=document.querySelector('#search');search.value='Browser Fixture 01';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+            try{await waitFor("10k Chrome local query",async()=>await cdp.evaluate(`document.querySelector('#view_status').textContent.includes('1 of ${chromeStressCount} tracks') && document.querySelectorAll('#library_content tbody tr').length===1`));}
+            catch(error){const debug=await cdp.evaluate("({search:document.querySelector('#search').value,status:document.querySelector('#view_status').textContent,rows:[...document.querySelectorAll('#library_content tbody tr .t-title')].map(row=>row.textContent),count:window.__chromeStressTrackCount})");throw new Error(`${error.message}; query page state: ${JSON.stringify(debug)}; initial titles: ${JSON.stringify(firstPerfRows)}`)}
+            const queryMs=Date.now()-queryStartedAt;
+            await cdp.evaluate("(()=>{const search=document.querySelector('#search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
+            await waitFor("10k Chrome full-library result restore",async()=>await cdp.evaluate(`document.querySelectorAll('#library_content tbody tr').length===200 && document.querySelector('#view_status').textContent.includes('${chromeStressCount} tracks')`));
+            const scrollMs=await cdp.evaluate("new Promise(resolve=>{const rows=document.querySelectorAll('#library_content tbody tr'),start=performance.now();rows[rows.length-1]?.scrollIntoView({block:'end'});requestAnimationFrame(()=>resolve(performance.now()-start))})");
+            const selectStartedAt=Date.now();
+            await cdp.evaluate("document.querySelector('#library_select_all').click()");
+            await waitFor("10k Chrome Select all matching",async()=>await cdp.evaluate(`document.querySelector('#sel_count').textContent.trim()==='${chromeStressCount}'`));
+            const selectAllMs=Date.now()-selectStartedAt;
+            const overflow=await cdp.evaluate("document.documentElement.scrollWidth-innerWidth");
+            assert.ok(overflow<=1,`10k Chrome Library overflows horizontally by ${overflow}px`);
+            assert.equal(await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length"),200,"the 10k Library must keep rendering bounded after Select all");
+            await captureScreenshot(cdp,"chrome-library-10k");
+            console.log(JSON.stringify({browser:path.basename(chrome),environment:{platform:process.platform,node:process.version,viewport:"1366x768",mode:"headless Chrome with real FastAPI page and client-injected logical-track fixture"},tracks:chromeStressCount,initialRows:200,initialRenderMs,queryMs,scrollMs,selectAllMs,selected:chromeStressCount,overflow}));
+            return;
+        }
 
         const home = await cdp.evaluate(`(() => ({title:document.querySelector('#view_title')?.textContent.trim(), addedTracks:document.querySelectorAll('#home_added .home-song-row').length, width:document.body.scrollWidth, viewport:innerWidth}))()`);
         assert.equal(home.title, "Home");
