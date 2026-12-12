@@ -1,5 +1,12 @@
 # Project status
 
+## V2 account-scoped manual metadata editor — checkpoint `6bfac78` (2026-12-12)
+
+- The Library row menu now offers **Edit metadata** for account-scoped title, artist and album overrides. Blank values restore the shared catalog value; the editor is available at desktop and mobile widths and closes with Escape.
+- The API validates title, artist and album limits consistently at 200 characters. Overrides remain per user and do not rewrite shared catalog metadata or content-addressed audio.
+- Backend suite passed 96 tests with one environment-related Windows symlink-fixture skip; browser UI/audio suite passed 47/47; the isolated 120-track Chrome workflow passed through metadata save/reset and downstream playlist and playback checks. Desktop and mobile modal captures were inspected.
+- Commits `8a63a9d` and `6bfac78` are pushed to `origin/ui/website-shell`. Broader metadata format/duration coverage, bulk manual editing, Android cache propagation and other V2 gates remain open. No Android APK change or physical phone test was made.
+
 ## Android Download all visibility — checkpoint `664d0e9` (2026-12-12)
 
 - The online Android Library now shows a prominent **Download all songs** button directly below its summary, instead of after the search/filter controls. The Downloads screen bulk action remains available.

@@ -1,5 +1,13 @@
 # Verification plan: M4–M9
 
+## Account-scoped manual metadata editor checkpoint — 2026-12-12 (`6bfac78`)
+
+- At backend checkpoint `8a63a9d`, `$env:PYTHONPATH='tests'; $env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 96 passed; 1 environment-related Windows symlink-fixture skip. The API now enforces 200-character title overrides, consistent with artist and album validation.
+- At `6bfac78`, `node --test tests/test_ui_shell.js` — 47/47; `node --check tests/browser_smoke.cjs` and `git diff --check` passed.
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against isolated synthetic accounts and 120 generated tracks. The flow edits title/artist/album, verifies account API state, clears overrides back to shared metadata, closes/reopens with Escape, and continues the playlist/playback workflow; 0 JS exceptions and no measured horizontal overflow.
+- Desktop 1366×768 and mobile 390×844 captures for the editor were visually inspected in ignored `docs/V2_EVIDENCE/current/desktop-track-metadata-editor.png` and `mobile-track-metadata-editor.png`. No live database, music library, or phone was used. `6bfac78` is pushed to `origin/ui/website-shell`.
+- W07/D02 remain partial: multi-track manual override, broader ID3/FLAC/Ogg and independent duration coverage, and Android cache propagation are still open. This is not a V2 release candidate.
+
 ## Import storage preflight checkpoint — 2026-12-12 (`ca3e411`)
 
 - `$env:MODE='local'; $env:PYTHONPATH='tests'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 96 passed; 1 environment-related Windows symlink-fixture skip. API tests verify existing/repeated/new content byte estimates, duplicate reuse, account quota presentation and that regular users receive no global quota or filesystem totals.
