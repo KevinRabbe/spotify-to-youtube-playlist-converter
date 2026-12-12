@@ -12,6 +12,11 @@
 - `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed with 120 synthetic tracks, isolated accounts and 0 JavaScript exceptions. It verifies Library query/sort/filter/selection/scroll restoration after Global Search and current track/play state/queue/source-position continuity when navigating Home to Library.
 - No production code changed in this checkpoint; the check exercises existing navigation/playback owners. Android and physical-device coverage remain pending.
 
+## Library preferences — checkpoint `073c417` (2026-12-13)
+
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed with 120 synthetic tracks, isolated accounts and 0 JavaScript exceptions. It verifies Library sort and column visibility survive reload, Reset returns the default columns, and the second account receives independent sort/column defaults.
+- `node --check tests/browser_smoke.cjs`; `node --test tests/test_audio_tags.js tests/test_ui_shell.js` — 68/68; `git diff --check` passed.
+- No production code, backend, Android files or device changed in this checkpoint.
 ## Browser playback workspace — checkpoint `c2f27d9` (2026-12-12)
 
 - `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 54/54. The added reusable browser-shell test covers the Now Playing, Queue and Audio Studio views, persisted per-account tab selection, and exactly one active panel.
