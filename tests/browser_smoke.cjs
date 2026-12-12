@@ -357,6 +357,12 @@ async function main() {
         assert.ok(globalSearchArtist.tracks>0&&globalSearchArtist.artist,"global search should find the synthetic track and its artist");
         assert.ok(globalSearchArtist.overflow<=1,`Global Search overflows horizontally: ${JSON.stringify(globalSearchArtist)}`);
         await captureScreenshot(cdp,"desktop-global-search-results");
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(120);
+        const mobileGlobalSearch=await cdp.evaluate("(()=>({width:document.documentElement.scrollWidth,viewport:innerWidth,query:document.querySelector('#global_search_input')?.value,sections:[...document.querySelectorAll('.global-search-section-title strong')].map(item=>item.textContent),trackActionsVisible:[...document.querySelectorAll('.global-search-track-actions')].some(item=>item.getBoundingClientRect().width>0),bodyHeight:document.documentElement.scrollHeight}))()");
+        assert.ok(mobileGlobalSearch.width<=mobileGlobalSearch.viewport+1,`390px Global Search overflows horizontally: ${JSON.stringify(mobileGlobalSearch)}`);
+        assert.ok(mobileGlobalSearch.sections.includes("Tracks")&&mobileGlobalSearch.trackActionsVisible,`mobile Search should retain categorized results and track actions: ${JSON.stringify(mobileGlobalSearch)}`);
+        await captureScreenshot(cdp,"mobile-global-search-results");
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:1366,height:768,deviceScaleFactor:1,mobile:false});await sleep(120);
         await cdp.evaluate("document.querySelector('.global-search-group-actions button').click()");
         await waitFor("global-search collection Browse detail",async()=>await cdp.evaluate("!!document.querySelector('.global-search-back-results')&&document.querySelectorAll('#global_search_results .global-search-track').length>0"));
         await cdp.evaluate("document.querySelector('.global-search-back-results').click()");
