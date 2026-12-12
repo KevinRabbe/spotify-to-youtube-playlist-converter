@@ -1085,3 +1085,11 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Browser unit and source | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_ui_shell.js` — 50/50; `git diff --check`. |
 | Rendered Chrome/API | Pass | `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks, 0 JavaScript exceptions, no measured overflow; verifies website playback, playlist assignment/retry/security, import, metadata, statistics, settings and responsive layouts. |
 | Full Android instrumentation | Pass with harness assumptions | Guarded ADB invocation pinned to `emulator-5554` and verified `ro.kernel.qemu=1`; `am instrument -w -r` completed 41 cases with 0 failures. Dedicated HTTPS and 100-track batch cases require their explicit isolated backend arguments and are run separately by the guarded script. Physical Pixel untouched. |
+
+## 2026-12-12 — Offline Android Global Search (`f1acca0`)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| QA variant and instrumentation build | Pass | From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:assembleQa :app:assembleQaAndroidTest --offline --console=plain` — both QA APK variants assembled. |
+| Cached offline search UI | Pass | After guarded install on `emulator-5554`, `adb -s emulator-5554 shell am instrument -w -r -e class com.kevin.personalmusic.MainActivityUiTest#offlineShellBrowsesPopulated120TrackLibraryWithOverlappingPlaylistsAndTags com.kevin.personalmusic.qa.test/androidx.test.runner.AndroidJUnitRunner` — 1/1 passed in 65.682s. With only the account-scoped 120-track snapshot available, Global Search found a cached track and cached manual playlist; the existing flow continued through tag/artist collection browsing, scroll retention and overlapping playlists. |
+| Device scope | Pass | Explicit target was `emulator-5554`; `ro.kernel.qemu=1` was checked before APK installation. No physical phone, live library or network server was used. |
