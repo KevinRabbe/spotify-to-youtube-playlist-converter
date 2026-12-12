@@ -73,6 +73,13 @@ function wavFixture(seed) {
     return Buffer.concat([header, data]);
 }
 
+function id3PreviewFixture() {
+    const frame=(id,value)=>{const data=Buffer.concat([Buffer.from([3]),Buffer.from(value,"utf8")]);const header=Buffer.alloc(10);header.write(id,0,"ascii");header.writeUInt32BE(data.length,4);return Buffer.concat([header,data]);};
+    const body=Buffer.concat([frame("TIT2","Embedded preview title"),frame("TPE1","Embedded preview artist"),frame("TALB","Embedded preview album")]);
+    const header=Buffer.from([0x49,0x44,0x33,3,0,0,(body.length>>21)&0x7f,(body.length>>14)&0x7f,(body.length>>7)&0x7f,body.length&0x7f]);
+    return Buffer.concat([header,body]);
+}
+
 function fixtureFilename(index) {
     if (index < 2) return `Browser Fixture ${String(index + 1).padStart(2, "0")}.wav`;
     return `${fixtureTitles[(index - 2) % fixtureTitles.length]} ${String(index + 1).padStart(3, "0")}.wav`;
@@ -593,6 +600,16 @@ async function main() {
         const collectionScope = await cdp.evaluate("({options:document.querySelectorAll('#library_scope option').length,scope:document.querySelector('#library_scope').value,destinations:document.querySelectorAll('#import_destination option').length})");
         assert.equal(collectionScope.options, 3, "All music and both readable collections should be available scopes");
         assert.equal(collectionScope.destinations, 2, "both owned collections should be valid import destinations");
+        const embeddedPreviewFixture=Buffer.from(id3PreviewFixture()).toString("base64");
+        await cdp.evaluate(`(()=>{const bytes=Uint8Array.from(atob('${embeddedPreviewFixture}'),ch=>ch.charCodeAt(0)),file=new File([bytes],'Wrong filename.mp3',{type:'audio/mpeg'}),transfer=new DataTransfer();transfer.items.add(file);const input=document.querySelector('#import_music_files');Object.defineProperty(input,'files',{configurable:true,value:transfer.files});input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+        await waitFor("embedded ID3 tag preview",async()=>await cdp.evaluate("document.querySelector('#import_file_rows .import-file-preview')?.textContent.includes('Embedded preview album')&&document.querySelector('#import_file_rows .import-file-preview')?.textContent.includes('Embedded tags previewed')"));
+        const embeddedPreview=await cdp.evaluate("(()=>{const row=document.querySelector('#import_file_rows .import-file-row');return {preview:row.querySelector('.import-file-preview').textContent,titlePlaceholder:row.querySelector('[data-import-metadata-field=title]').placeholder,artistPlaceholder:row.querySelector('[data-import-metadata-field=artist]').placeholder}})()");
+        assert.match(embeddedPreview.preview,/Embedded preview title/);assert.match(embeddedPreview.preview,/Embedded preview artist/);assert.match(embeddedPreview.preview,/Embedded preview album/);assert.equal(embeddedPreview.titlePlaceholder,"Embedded preview title");assert.equal(embeddedPreview.artistPlaceholder,"Embedded preview artist");
+        const embeddedCaptureBounds=await cdp.evaluate("(()=>{const view=document.querySelector('#view_import'),row=document.querySelector('#import_file_rows .import-file-row'),desiredTop=view.getBoundingClientRect().top+175;view.scrollTop+=row.getBoundingClientRect().top-desiredTop;const rect=row.getBoundingClientRect();return {top:rect.top,bottom:rect.bottom,viewport:innerHeight}})()");
+        assert.ok(embeddedCaptureBounds.top>=100&&embeddedCaptureBounds.bottom<=embeddedCaptureBounds.viewport-100,`embedded tag review should be visible above the persistent player: ${JSON.stringify(embeddedCaptureBounds)}`);
+        await captureScreenshot(cdp,"desktop-import-embedded-tags");
+        await cdp.evaluate("document.querySelector('#import_clear_selection').click()");
+        await waitFor("embedded preview fixture cleared",async()=>await cdp.evaluate("document.querySelectorAll('#import_file_rows .import-file-row').length===0"));
         await cdp.evaluate("(()=>{const select=document.querySelector('#library_scope');select.value=select.options[1].value;select.dispatchEvent(new Event('change',{bubbles:true}))})()");
         assert.equal(await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length"), Math.min(fixtureCount, 200), "selecting the user's collection should render a bounded page of its authorized tracks");
         const linkedFixture = Buffer.from(wavFixture(0)).toString("base64");
@@ -602,7 +619,9 @@ async function main() {
         await waitFor("reviewable staged Import subset",async()=>await cdp.evaluate("!document.querySelector('#import_staged_review').hidden && document.querySelectorAll('#import_file_rows .import-file-row').length===3 && !document.querySelector('#import_start').disabled"));
         await waitFor("local staged audio duration preview",async()=>await cdp.evaluate("[...document.querySelectorAll('#import_file_rows .import-file-row')].some(row=>row.dataset.previewState==='readable'&&row.textContent.includes('Browser-read duration'))"));
         const localAudioPreview=await cdp.evaluate("document.querySelector('#import_file_rows .import-file-row').textContent");
-        assert.match(localAudioPreview,/Title suggestion: Linked existing track/);assert.match(localAudioPreview,/Browser-read duration: 0:03/);assert.match(localAudioPreview,/server will read embedded tags during import/);
+        assert.match(localAudioPreview,/Title suggestion: Linked existing track/);assert.match(localAudioPreview,/Browser-read duration: 0:03/);assert.match(localAudioPreview,/server verifies during import/);
+        await cdp.evaluate("(()=>{const rows=[...document.querySelectorAll('#import_file_rows .import-file-row')],target=rows.find(row=>row.querySelector('.import-file-meta strong')?.textContent==='Subset new track.wav');for(const [field,value] of [['title','Curated import title'],['artist','Curated import artist']]){const input=target.querySelector(`[data-import-metadata-field=${field}]`);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}))}})()");
+        assert.equal(await cdp.evaluate("document.querySelectorAll('#import_file_rows [data-import-metadata-field]').length"),6,"each staged file should expose editable title and artist overrides");
         await cdp.evaluate("document.querySelector('#import_analyze_storage').click()");
         await waitFor("exact-hash storage analysis",async()=>await cdp.evaluate("!document.querySelector('#import_storage_analysis').hidden && document.querySelector('#import_storage_analysis').textContent.includes('2 unique audio files') && !document.querySelector('#import_storage_analysis').textContent.includes('Hashing staged audio')"));
         const importStoragePreflight=await cdp.evaluate("({summary:document.querySelector('#import_storage_analysis').textContent.trim(),rows:[...document.querySelectorAll('#import_file_rows .import-file-meta span')].map(node=>node.textContent)})");
@@ -618,7 +637,7 @@ async function main() {
         await waitFor("second manual import playlist",async()=>await cdp.evaluate("[...document.querySelectorAll('#import_organization_playlists option')].some(option=>option.textContent==='Import subset B')"));
         await cdp.evaluate("(()=>{const select=document.querySelector('#import_organization_playlists');for(const option of select.options)option.selected=['Import subset A','Import subset B'].includes(option.textContent);document.querySelector('#import_organization_album').value='Subset Album';document.querySelector('#import_organization_tags').value='Import tag, subset';document.querySelector('#import_apply_organization').click()})()");
         for(const [index,checked] of [[0,false],[1,true],[2,true]])await cdp.evaluate(`(()=>{const box=document.querySelectorAll('#import_file_rows [data-import-select]')[${index}];box.checked=${checked};box.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-        await cdp.evaluate("(()=>{const select=document.querySelector('#import_organization_playlists');for(const option of select.options)option.selected=option.textContent==='Import subset B';document.querySelector('#import_organization_album').value='';document.querySelector('#import_organization_tags').value='';document.querySelector('#import_apply_organization').click()})()");
+        await cdp.evaluate("(()=>{const rows=[...document.querySelectorAll('#import_file_rows .import-file-row')],unselected=rows.find(row=>row.querySelector('.import-file-meta strong')?.textContent==='Repeated existing track.wav'),box=unselected.querySelector('[data-import-select]');box.checked=false;box.dispatchEvent(new Event('change',{bubbles:true}));const select=document.querySelector('#import_organization_playlists');for(const option of select.options)option.selected=option.textContent==='Import subset B';document.querySelector('#import_organization_album').value='';document.querySelector('#import_organization_tags').value='';document.querySelector('#import_apply_organization').click()})()");
         await sleep(3400);
         await cdp.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(150);
         const mobileImportReview=await cdp.evaluate("({width:document.body.scrollWidth,viewport:innerWidth,rows:document.querySelectorAll('#import_file_rows .import-file-row').length,actionsVisible:!!document.querySelector('#import_apply_organization')&&!document.querySelector('#import_apply_organization').disabled})");
@@ -655,6 +674,8 @@ async function main() {
         assert.equal(subsetPlaylistB[1].video_ids.length,2,"multiple playlist assignment and duplicate retries should not create repeated entries");
         const subsetNewTrackId=subsetNewTrackIds[0];
         assert.equal(destinationLibrary.songs[subsetNewTrackId].album,"","unselected album fields should retain the embedded/known value");
+        assert.equal(destinationLibrary.songs[subsetNewTrackId].title_override,"Curated import title","per-file title edits should save as an account-scoped override");
+        assert.equal(destinationLibrary.songs[subsetNewTrackId].artist_override,"Curated import artist","per-file artist edits should save as an account-scoped override");
         assert.deepEqual(destinationLibrary.track_tags?.[subsetNewTrackId]||[],[],"personal tags should apply only to the selected subset");
         assert.ok(subsetPlaylistB[1].video_ids.includes(subsetNewTrackId),"the second subset should be assigned to its selected playlist");
         assert.match(destinationImportSummary,/1 track imported/);

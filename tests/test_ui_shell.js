@@ -150,6 +150,15 @@ test("track actions reuse the shared token-owned action menu",()=>{
     assert.match(css,/\.action-menu \{[^}]*background:var\(--navigation\)/);
     assert.match(css,/\.action-menu \.menu-item \{[^}]*min-height:44px/);
 });
+test("website Import exposes per-file metadata override fields through shared styles",()=>{
+    const css=fs.readFileSync(path.join(__dirname,"../static/ui-shell.css"),"utf8");
+    assert.match(html,/<script src="\/static\/audio-tags\.js"><\/script>/);
+    assert.match(html,/Review filename suggestions, browser-readable duration and embedded MP3, WAV or FLAC tags/);
+    assert.match(html,/data-import-metadata-field="title"/);
+    assert.match(html,/data-import-metadata-field="artist"/);
+    assert.match(css,/\.import-file-edit-fields\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+    assert.ok(css.includes(".import-file-edit-fields{grid-template-columns:minmax(0,1fr)}"));
+});
 test("browser audio effects persist by account and keep optional processing off by default",async()=>{
     const a=createHarness(html,ui);await settle();
     assert.equal(a.get("settings_audio_eq_enabled").checked,false);

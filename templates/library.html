@@ -6,6 +6,7 @@
     <title>Personal Music Library</title>
     <link rel="stylesheet" href="/static/style.css">
     <link rel="stylesheet" href="/static/ui-shell.css">
+    <script src="/static/audio-tags.js"></script>
     <script src="/static/browser-audio.js"></script>
     <script src="/static/ui-shell.js"></script>
 </head>
@@ -139,7 +140,7 @@
             <section class="view page-frame import-workspace" id="view_import" hidden>
                 <div class="panel import-intro"><div><div class="panel-title">Bring music into your library</div><p>Choose audio files or a folder, review the selection and pick where each track belongs.</p><aside class="status-notice import-safety-note" aria-label="Import storage information"><span>Original files stay where they are. Identical audio is reused.</span><details><summary>How server storage works</summary><p>Import copies audio into this server’s managed storage. Removing from the library keeps the server copy by default; an administrator can separately choose permanent server-file deletion. The server verifies content, reads embedded tags and duration, and reuses identical audio already stored.</p></details></aside></div></div>
                 <section class="panel import-stage">
-                    <div class="panel-header"><div><div class="panel-title">1 · Choose music</div><div class="home-section-count">Review filename suggestions and browser-readable duration first. Embedded tags and definitive audio validity are checked by the server during import.</div></div><div class="panel-tools"><button class="btn btn-primary btn-sm" id="btn_import_music" type="button">Choose files</button><button class="btn btn-secondary btn-sm" id="btn_import_folder" type="button">Choose folder</button></div></div>
+                    <div class="panel-header"><div><div class="panel-title">1 · Choose music</div><div class="home-section-count">Review filename suggestions, browser-readable duration and embedded MP3, WAV or FLAC tags where supported. Optional title and artist edits stay on your account; leave them blank to keep source tags. The server verifies tags and audio validity during import.</div></div><div class="panel-tools"><button class="btn btn-primary btn-sm" id="btn_import_music" type="button">Choose files</button><button class="btn btn-secondary btn-sm" id="btn_import_folder" type="button">Choose folder</button></div></div>
                     <div class="import-destination-row"><label class="field">Add tracks to<select class="select" id="import_destination" aria-label="Import destination"></select></label><button class="btn btn-secondary btn-sm" id="btn_new_collection" type="button">New collection</button><label class="field import-server-root-wrap" id="import_server_root_wrap" hidden>Server folder<select class="select" id="import_server_root" aria-label="Configured server music folder"></select></label><button class="btn btn-secondary btn-sm" id="btn_scan_server_folder" type="button" hidden>Scan server folder</button></div>
                     <input id="import_music_files" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" multiple hidden>
                     <input id="import_music_folder" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" webkitdirectory directory multiple hidden>
@@ -1168,8 +1169,12 @@
                 const preview=item.localPreview||{phase:"checking"};
                 const titleGuess=preview.suggestedTitle?"Title suggestion: "+preview.suggestedTitle:"Title suggestion: "+String(item.file.name||"").replace(/\.[^.]+$/,"");
                 const artistGuess=preview.suggestedArtist?" · Artist suggestion: "+preview.suggestedArtist:"";
-                const audioStatus=preview.phase==="checking"?"Checking browser audio metadata…":preview.phase==="empty"?"Empty file · the server will reject it":preview.phase==="readable"?"Browser-read duration: "+(preview.durationSeconds>0?fmtDuration(preview.durationSeconds):"unknown")+" · server will read embedded tags during import":"Duration unavailable in this browser · server will verify this format";
-                return '<div class="import-file-row" data-import-file-row="'+escapeHtml(item.id)+'" data-preview-state="'+escapeHtml(preview.phase)+'"><label class="import-file-check" aria-label="Select '+escapeHtml(item.file.name)+' for organization"><input type="checkbox" data-import-select="'+escapeHtml(item.id)+'" '+(item.organizeSelected!==false?"checked":"")+'></label><div class="import-file-meta"><strong>'+escapeHtml(item.file.name)+'</strong><span>'+fmtBytes(item.file.size)+" · "+escapeHtml(item.file.type||"audio format will be checked on the server")+escapeHtml(analysisStatus)+'</span><span class="import-file-preview">'+escapeHtml(titleGuess+artistGuess)+" · "+escapeHtml(audioStatus)+'</span>'+(organization.length?'<span class="import-file-organization">'+escapeHtml(organization.join(" · "))+'</span>':'')+'</div><label class="import-file-destination"><span>Add to collection</span><select class="select select-sm" data-import-destination="'+escapeHtml(item.id)+'">'+options+'</select></label><button class="icon-btn icon-btn-xs" type="button" data-import-remove="'+escapeHtml(item.id)+'" aria-label="Remove '+escapeHtml(item.file.name)+' from import selection">'+MusicShell.icon("close")+'</button></div>';
+                const albumGuess=preview.suggestedAlbum?" · Album suggestion: "+preview.suggestedAlbum:"";
+                const tagStatus=Object.values(preview.embeddedTags||{}).some(Boolean)?"Embedded tags previewed; server verifies them during import":preview.embeddedTagPreviewSupported?"No embedded tags found in browser preview; server verifies during import":"Embedded tag preview unavailable for this format; server verifies during import";
+                const audioStatus=preview.phase==="checking"?"Checking browser audio metadata…":preview.phase==="empty"?"Empty file · the server will reject it":(preview.phase==="readable"?"Browser-read duration: "+(preview.durationSeconds>0?fmtDuration(preview.durationSeconds):"unknown"):"Duration unavailable in this browser")+" · "+tagStatus;
+                const titlePlaceholder=preview.suggestedTitle||String(item.file.name||"").replace(/\.[^.]+$/,'');
+                const artistPlaceholder=preview.suggestedArtist||"Keep embedded tag or filename fallback";
+                return '<div class="import-file-row" data-import-file-row="'+escapeHtml(item.id)+'" data-preview-state="'+escapeHtml(preview.phase)+'"><label class="import-file-check" aria-label="Select '+escapeHtml(item.file.name)+' for organization"><input type="checkbox" data-import-select="'+escapeHtml(item.id)+'" '+(item.organizeSelected!==false?"checked":"")+'></label><div class="import-file-meta"><strong>'+escapeHtml(item.file.name)+'</strong><span>'+fmtBytes(item.file.size)+" · "+escapeHtml(item.file.type||"audio format will be checked on the server")+escapeHtml(analysisStatus)+'</span><span class="import-file-preview">'+escapeHtml(titleGuess+artistGuess+albumGuess)+" · "+escapeHtml(audioStatus)+'</span><div class="import-file-edit-fields"><label>Title override<input class="input" type="text" maxlength="200" autocomplete="off" data-import-metadata-field="title" data-import-file-id="'+escapeHtml(item.id)+'" value="'+escapeHtml(item.titleOverride||"")+'" placeholder="'+escapeHtml(titlePlaceholder)+'"></label><label>Artist override<input class="input" type="text" maxlength="200" autocomplete="off" data-import-metadata-field="artist" data-import-file-id="'+escapeHtml(item.id)+'" value="'+escapeHtml(item.artistOverride||"")+'" placeholder="'+escapeHtml(artistPlaceholder)+'"></label></div>'+(organization.length?'<span class="import-file-organization">'+escapeHtml(organization.join(" · "))+'</span>':'')+'</div><label class="import-file-destination"><span>Add to collection</span><select class="select select-sm" data-import-destination="'+escapeHtml(item.id)+'">'+options+'</select></label><button class="icon-btn icon-btn-xs" type="button" data-import-remove="'+escapeHtml(item.id)+'" aria-label="Remove '+escapeHtml(item.file.name)+' from import selection">'+MusicShell.icon("close")+'</button></div>';
             }).join("");
             for(const select of rows.querySelectorAll("[data-import-destination]"))select.value=files.find(item=>item.id===select.dataset.importDestination)?.destinationId||state.importDestinationId;
             $("#import_start").disabled=state.importBusy||state.importStagedRunning||!collections.length||files.some(item=>!collections.some(collection=>String(collection.id)===String(item.destinationId||state.importDestinationId)));
@@ -1184,9 +1189,12 @@
             const title=artist?stem.slice(split+3).trim():stem;
             return {suggestedArtist:artist,suggestedTitle:title};
         }
-        function previewStagedAudio(file) {
+        async function previewStagedAudio(file) {
             const name=filenamePreview(file?.name);
             if(!Number(file?.size))return Promise.resolve({...name,phase:"empty",durationSeconds:0});
+            let embedded={supported:false,tags:{}};
+            try{embedded=await window.MusicAudioTags.read(file);}catch(_){}
+            const suggested={...name,suggestedTitle:embedded.tags?.title||name.suggestedTitle,suggestedArtist:embedded.tags?.artist||name.suggestedArtist,suggestedAlbum:embedded.tags?.album||"",embeddedTags:embedded.tags||{},embeddedTagPreviewSupported:!!embedded.supported};
             return new Promise(resolve=>{
                 const audio=new Audio();
                 const objectUrl=URL.createObjectURL(file);
@@ -1196,7 +1204,7 @@
                     if(finished)return;
                     finished=true;clearTimeout(timer);
                     audio.removeAttribute("src");audio.load();URL.revokeObjectURL(objectUrl);
-                    resolve({...name,...result});
+                    resolve({...suggested,...result});
                 };
                 audio.preload="metadata";
                 audio.addEventListener("loadedmetadata",()=>finish({phase:"readable",durationSeconds:Number.isFinite(audio.duration)?audio.duration:0}),{once:true});
@@ -1223,7 +1231,7 @@
             state.importAnalysis=null;for(const item of state.stagedImportFiles)item.analysis=null;
             const stamp=Date.now();
             const staged=[];
-            for(const [index,file] of Array.from(fileList).entries()){const item={id:"stage-"+stamp+"-"+index+"-"+Math.random().toString(36).slice(2,7),file,destinationId:state.importDestinationId,organizeSelected:true,albumOverride:"",personalTags:[],playlistIds:[],resultTrackId:null,organizationError:"",localPreview:{...filenamePreview(file?.name),phase:"checking",durationSeconds:0}};state.stagedImportFiles.push(item);staged.push(item);}
+            for(const [index,file] of Array.from(fileList).entries()){const item={id:"stage-"+stamp+"-"+index+"-"+Math.random().toString(36).slice(2,7),file,destinationId:state.importDestinationId,organizeSelected:true,titleOverride:"",artistOverride:"",albumOverride:"",personalTags:[],playlistIds:[],resultTrackId:null,organizationError:"",localPreview:{...filenamePreview(file?.name),phase:"checking",durationSeconds:0}};state.stagedImportFiles.push(item);staged.push(item);}
             renderImportStage();
             setView("import");
             previewStagedFiles(staged);
@@ -1277,9 +1285,13 @@
         }
         async function applyImportOrganization(item,trackId) {
             const errors=[];
-            if(item.albumOverride){
-                try{await apiSend("/api/songs/"+encodeURIComponent(trackId),"PATCH",{album_override:item.albumOverride});}
-                catch(error){errors.push("album: "+(error.message||error));}
+            const metadata={};
+            if(item.titleOverride?.trim())metadata.title_override=item.titleOverride.trim();
+            if(item.artistOverride?.trim())metadata.artist_override=item.artistOverride.trim();
+            if(item.albumOverride?.trim())metadata.album_override=item.albumOverride.trim();
+            if(Object.keys(metadata).length){
+                try{await apiSend("/api/songs/"+encodeURIComponent(trackId),"PATCH",metadata);}
+                catch(error){errors.push("metadata: "+(error.message||error));}
             }
             if(item.personalTags?.length){
                 try{
@@ -4342,6 +4354,12 @@
         $("#import_start").addEventListener("click",()=>startStagedMusicImport());
         $("#import_analyze_storage").addEventListener("click",analyzeStagedMusicImport);
         $("#import_clear_selection").addEventListener("click",()=>{if(state.importBusy)return;state.importAnalysis=null;state.stagedImportFiles=[];renderImportStage();});
+        $("#import_file_rows").addEventListener("input",event=>{
+            const input=event.target.closest("[data-import-metadata-field]");if(!input)return;
+            const item=state.stagedImportFiles.find(file=>file.id===input.dataset.importFileId);if(!item)return;
+            if(input.dataset.importMetadataField==="title")item.titleOverride=input.value;
+            else if(input.dataset.importMetadataField==="artist")item.artistOverride=input.value;
+        });
         $("#import_file_rows").addEventListener("change",event=>{
             const select=event.target.closest("[data-import-destination]");if(!select)return;
             const item=state.stagedImportFiles.find(file=>file.id===select.dataset.importDestination);if(!item)return;
