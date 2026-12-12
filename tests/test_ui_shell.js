@@ -107,6 +107,22 @@ test("approved Home row contract uses shared vertical track rows without horizon
     assert.match(css,/\.home-columns \{[^}]*grid-template-columns:repeat\(auto-fit/);
     assert.match(html,/MusicShell\.trackIdentity\(title,song\.artist\)/);
 });
+test("global Search track results reuse shared identity and artwork fallback",()=>{
+    assert.match(html,/row\.className="global-search-track track-row track-row--search"/);
+    assert.match(html,/main\.className="global-search-track-main track-row-main"/);
+    assert.match(html,/MusicShell\.trackArtworkFallback\(\)\+MusicShell\.trackIdentity\(getSongTitle\(track\.video_id\),track\.artist\)/);
+});
+test("desktop Library table reuses shared TrackIdentity while retaining its metadata hooks",()=>{
+    const shell=fs.readFileSync(path.join(__dirname,"../static/ui-shell.js"),"utf8");
+    assert.match(html,/MusicShell\.trackIdentity\(title,\(t\.artist\|\|"Unknown artist"\).*\{title:"t-title",artist:"t-sub"\}\)/);
+    assert.match(shell,/function trackIdentity\(title, artist, classAliases = \{\}\)/);
+});
+test("queue, playlist builder and track rankings reuse shared TrackIdentity",()=>{
+    assert.match(html,/MusicShell\.trackIdentity\(`\$\{idx\+1\}\. \$\{title\}`/);
+    assert.match(html,/MusicShell\.trackIdentity\(track\.title\|\|id,\(track\.artist\|\|"Unknown artist"\)/);
+    assert.match(html,/MusicShell\.trackIdentity\(name,detail/);
+    assert.match(html,/MusicShell\.trackIdentity\(row\.title,\(row\.artist\|\|"Unknown artist"\)/);
+});
 test("browser audio effects persist by account and keep optional processing off by default",async()=>{
     const a=createHarness(html,ui);await settle();
     assert.equal(a.get("settings_audio_eq_enabled").checked,false);

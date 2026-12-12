@@ -439,7 +439,7 @@ async function main() {
         await waitFor("dedicated Global Search screen",async()=>await cdp.evaluate("!document.querySelector('#view_search').hidden&&document.querySelector('#global_search_input')"));
         await cdp.evaluate("(()=>{const input=document.querySelector('#global_search_input');input.value='Northbound';input.dispatchEvent(new Event('input',{bubbles:true}))})()");
         await waitFor("Northbound track search result",async()=>await cdp.evaluate("[...document.querySelectorAll('.global-search-track-main strong')].some(item=>item.textContent.startsWith('Northbound'))"));
-        const searchedArtist=await cdp.evaluate("document.querySelector('.global-search-track-main span')?.textContent.trim()");
+        const searchedArtist=await cdp.evaluate("document.querySelector('.global-search-track-main .track-identity-artist')?.textContent.trim()");
         assert.ok(searchedArtist, "the synthetic Northbound track should expose its seeded artist");
         await cdp.evaluate(`(()=>{const input=document.querySelector('#global_search_input');input.value=${JSON.stringify(searchedArtist)};input.dispatchEvent(new Event('input',{bubbles:true}))})()`);
         try{await waitFor("categorized artist search results",async()=>await cdp.evaluate(`document.querySelector('#global_search_input').value===${JSON.stringify(searchedArtist)}&&[...document.querySelectorAll('.global-search-section-title strong')].some(item=>item.textContent==='Artists')&&[...document.querySelectorAll('.global-search-group-identity strong')].some(item=>item.textContent===${JSON.stringify(searchedArtist)})`));}
@@ -454,7 +454,16 @@ async function main() {
         assert.ok(mobileGlobalSearch.width<=mobileGlobalSearch.viewport+1,`390px Global Search overflows horizontally: ${JSON.stringify(mobileGlobalSearch)}`);
         assert.ok(mobileGlobalSearch.sections.includes("Tracks")&&mobileGlobalSearch.trackActionsVisible,`mobile Search should retain categorized results and track actions: ${JSON.stringify(mobileGlobalSearch)}`);
         await captureScreenshot(cdp,"mobile-global-search-results");
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:1920,height:1080,deviceScaleFactor:1,mobile:false});await sleep(120);
+        await cdp.evaluate("document.querySelector('#btn_toggle_inspector').click()");
+        await waitFor("wide Global Search",async()=>await cdp.evaluate("document.querySelector('#shell').dataset.layout==='wide' && document.querySelector('#inspector').hidden"));
+        const searchGrid=await cdp.evaluate("(()=>{const view=document.querySelector('#view_search').getBoundingClientRect(),contentX=view.left+parseFloat(getComputedStyle(document.querySelector('#view_search')).paddingLeft),title=document.querySelector('#view_title').getBoundingClientRect();return {contentX,titleX:title.left,overflow:document.documentElement.scrollWidth-innerWidth}})()");
+        assert.ok(Math.abs(searchGrid.contentX-searchGrid.titleX)<=1,`wide Search content should share the page header origin: ${JSON.stringify(searchGrid)}`);
+        assert.ok(searchGrid.overflow<=1,`wide Search should not overflow: ${JSON.stringify(searchGrid)}`);
+        await captureScreenshot(cdp,"desktop-global-search-wide-1920");
         await cdp.send("Emulation.setDeviceMetricsOverride",{width:1366,height:768,deviceScaleFactor:1,mobile:false});await sleep(120);
+        await cdp.evaluate("document.querySelector('#btn_toggle_inspector').click()");
+        await waitFor("Global Search panel restored",async()=>await cdp.evaluate("!document.querySelector('#inspector').hidden"));
         await cdp.evaluate("document.querySelector('.global-search-group-actions button').click()");
         await waitFor("global-search collection Browse detail",async()=>await cdp.evaluate("!!document.querySelector('.global-search-back-results')&&document.querySelectorAll('#global_search_results .global-search-track').length>0"));
         await cdp.evaluate("document.querySelector('.global-search-back-results').click()");
@@ -575,7 +584,7 @@ async function main() {
         assert.ok(Math.abs(importGrid.contentX-importGrid.titleX)<=1,`wide Import content should share the page header origin: ${JSON.stringify(importGrid)}`);
         assert.ok(importGrid.overflow<=1,`wide Import workspace should not overflow: ${JSON.stringify(importGrid)}`);
         await captureScreenshot(cdp,"desktop-import-wide-1920");
-        await cdp.send("Emulation.clearDeviceMetricsOverride",{});
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:1366,height:768,deviceScaleFactor:1,mobile:false});
         await cdp.evaluate("document.querySelector('#btn_toggle_inspector').click()");
         await waitFor("Import workspace panel restored",async()=>await cdp.evaluate("!document.querySelector('#inspector').hidden"));
         await cdp.evaluate("(()=>{window.prompt=()=> 'Smoke destination';document.querySelector('#btn_new_collection').click()})()");

@@ -2374,11 +2374,13 @@
             }
             const rank=(rows,artist=false)=>rows.map((row,i)=>{
                 const name=artist?row.artist:row.title,key=artist?row.artist:row.video_id;
-                return '<div class="stat-row"><span class="stat-rank">'+(i+1)+'</span><button type="button" class="stat-link" data-stat-kind="'+(artist?"artist":"track")+'" data-stat-value="'+escapeHtml(key)+'"><strong>'+escapeHtml(name)+'</strong><small>'+(!artist?escapeHtml(row.artist)+" · ":"")+MusicShell.statDuration(row.listened_ms)+' · '+row.plays+' plays · '+row.meaningful_plays+' meaningful</small></button>'+(!artist&&isPlayable(key)?'<button class="icon-btn icon-btn-xs" type="button" data-stat-play="'+escapeHtml(key)+'" aria-label="Play '+escapeHtml(name)+'">'+MusicShell.icon("play")+'</button>':"")+'</div>';
+                const detail=(!artist?(row.artist||"Unknown artist")+" · ":"")+MusicShell.statDuration(row.listened_ms)+' · '+row.plays+' plays · '+row.meaningful_plays+' meaningful';
+                const identity=artist?'<strong>'+escapeHtml(name)+'</strong><small>'+escapeHtml(detail)+'</small>':MusicShell.trackIdentity(name,detail,{title:"stat-track-title",artist:"stat-track-meta"});
+                return '<div class="stat-row"><span class="stat-rank">'+(i+1)+'</span><button type="button" class="stat-link" data-stat-kind="'+(artist?"artist":"track")+'" data-stat-value="'+escapeHtml(key)+'">'+identity+'</button>'+(!artist&&isPlayable(key)?'<button class="icon-btn icon-btn-xs" type="button" data-stat-play="'+escapeHtml(key)+'" aria-label="Play '+escapeHtml(name)+'">'+MusicShell.icon("play")+'</button>':"")+'</div>';
             }).join("")||'<div class="empty">'+(current?"No matching recorded activity.":"Activity unavailable.")+'</div>';
             $("#stat_top_songs").innerHTML=rank(current?.top_tracks?.[state.statsMetric]||[]);
             $("#stat_top_artists").innerHTML=rank(current?.top_artists?.[state.statsMetric]||[],true);
-            $("#stat_recent").innerHTML=(current?.recent||[]).map(row=>'<div class="stat-row"><button type="button" class="stat-link" data-stat-kind="track" data-stat-value="'+escapeHtml(row.video_id)+'"><strong>'+escapeHtml(row.title)+'</strong><small>'+escapeHtml(row.artist)+' · '+escapeHtml(row.last_played_at.slice(0,10))+'</small></button>'+(isPlayable(row.video_id)?'<button class="icon-btn icon-btn-xs" type="button" data-stat-play="'+escapeHtml(row.video_id)+'" aria-label="Play '+escapeHtml(row.title)+'">'+MusicShell.icon("play")+'</button>':"")+'</div>').join("")||'<div class="empty">No recently played tracks in this period.</div>';
+            $("#stat_recent").innerHTML=(current?.recent||[]).map(row=>'<div class="stat-row"><button type="button" class="stat-link" data-stat-kind="track" data-stat-value="'+escapeHtml(row.video_id)+'">'+MusicShell.trackIdentity(row.title,(row.artist||"Unknown artist")+" · "+row.last_played_at.slice(0,10),{title:"stat-track-title",artist:"stat-track-meta"})+'</button>'+(isPlayable(row.video_id)?'<button class="icon-btn icon-btn-xs" type="button" data-stat-play="'+escapeHtml(row.video_id)+'" aria-label="Play '+escapeHtml(row.title)+'">'+MusicShell.icon("play")+'</button>':"")+'</div>').join("")||'<div class="empty">No recently played tracks in this period.</div>';
         }
 
         function homeLabel(id) { return HOME_SECTIONS.find(([key]) => key === id)?.[1] || "Collection"; }
@@ -2752,8 +2754,7 @@
                 return `
                     <div class="queue-item${isActive ? " active" : ""}${isFlash ? " flash" : ""}" data-idx="${idx}" data-vid="${escapeHtml(vid)}" draggable="${idx>state.queueIndex?"true":"false"}"${idx>state.queueIndex?' aria-label="Drag to reorder upcoming track" title="Drag to reorder"':""}>
                         <button type="button" class="queue-main" title="Play">
-                            <div class="qi-title">${idx+1}. ${escapeHtml(title)}</div>
-                            <div class="qi-sub">${escapeHtml(artist || "")} · ${fmtDuration(state.library?.songs?.[vid]?.duration_seconds)}${idx<state.queueIndex?" · Played":isActive?" · Current":""}${isPlayable(vid)?"":" · Unavailable"}</div>
+                            ${MusicShell.trackIdentity(`${idx+1}. ${title}`,`${artist||"Unknown artist"} · ${fmtDuration(state.library?.songs?.[vid]?.duration_seconds)}${idx<state.queueIndex?" · Played":isActive?" · Current":""}${isPlayable(vid)?"":" · Unavailable"}`,{title:"qi-title",artist:"qi-sub"})}
                         </button>
                         <div class="queue-ops">
                             <button class="icon-btn icon-btn-xs" type="button" data-q="up" data-idx="${idx}" title="Move up" aria-label="Move up" ${upDisabled}>${MusicShell.icon("up")}</button>
@@ -2866,11 +2867,9 @@
             empty.append(title,copy);return empty;
         }
         function globalSearchTrackRow(container,track,allIds) {
-            const row=document.createElement("div");row.className="global-search-track";
-            const main=document.createElement("button");main.type="button";main.className="global-search-track-main";
-            const title=document.createElement("strong");title.textContent=getSongTitle(track.video_id);
-            const subtitle=document.createElement("span");subtitle.textContent=track.artist||"Unknown artist";
-            main.append(title,subtitle);
+            const row=document.createElement("div");row.className="global-search-track track-row track-row--search";
+            const main=document.createElement("button");main.type="button";main.className="global-search-track-main track-row-main";
+            main.innerHTML=MusicShell.trackArtworkFallback()+MusicShell.trackIdentity(getSongTitle(track.video_id),track.artist);
             main.addEventListener("click",()=>{
                 const playable=allIds.filter(isPlayable),index=playable.indexOf(track.video_id);
                 if(index<0)return toast("This track is unavailable.");
@@ -3305,7 +3304,7 @@
             $("#builder_available").innerHTML=available.map(track=>{
                 const id=String(track.video_id),included=currentIds.has(id),selected=state.builderSelectedTracks.has(id);
                 const canPreview=state.library?.songs?.[id]?.health_status==="ok";
-                return '<div class="builder-track-row"><label class="builder-track-select"><input type="checkbox" data-builder-select="'+escapeHtml(id)+'" '+(selected?"checked ":"")+(included||addLocked?"disabled ":"")+'aria-label="Select '+escapeHtml(track.title)+'"></label><span class="builder-track-meta"><strong>'+escapeHtml(track.title||id)+'</strong><small>'+escapeHtml(track.artist||"Unknown artist")+(included?' · Already included':'')+'</small></span><span class="builder-track-duration">'+fmtDuration(track.duration_seconds)+'</span><button class="icon-btn" type="button" data-builder-preview="'+escapeHtml(id)+'" aria-label="Preview track" '+(canPreview?"":"disabled")+'>'+MusicShell.icon("play")+'</button></div>';
+                return '<div class="builder-track-row"><label class="builder-track-select"><input type="checkbox" data-builder-select="'+escapeHtml(id)+'" '+(selected?"checked ":"")+(included||addLocked?"disabled ":"")+'aria-label="Select '+escapeHtml(track.title)+'"></label><span class="builder-track-meta">'+MusicShell.trackIdentity(track.title||id,(track.artist||"Unknown artist")+(included?' · Already included':''),{title:"builder-track-title",artist:"builder-track-artist"})+'</span><span class="builder-track-duration">'+fmtDuration(track.duration_seconds)+'</span><button class="icon-btn" type="button" data-builder-preview="'+escapeHtml(id)+'" aria-label="Preview track" '+(canPreview?"":"disabled")+'>'+MusicShell.icon("play")+'</button></div>';
             }).join("")||'<div class="empty">'+(state.builderFiltering?"Loading matching tracks…":"No tracks match this filter.")+'</div>';
             $("#builder_playlist_summary").textContent=MusicShell.countLabel(tracks.length,"track")+" · "+MusicShell.durationSummary(tracks).label+(rightQuery?" · "+MusicShell.countLabel(visibleRight.length,"match")+"; reorder disabled":"");
             $("#builder_current").innerHTML=visibleRight.map(({track,index})=>{
@@ -3695,8 +3694,7 @@
                                 <td class="library-play-column"><button class="icon-btn" data-action="play" data-index="${idx}" title="${t.health_status==="ok"?"Play":"Track unavailable"}" aria-label="Play" ${t.health_status==="ok"?"":"disabled"}>${MusicShell.icon("play")}</button></td>
                                 <td>
                                     <button class="library-title-play" data-action="play" data-index="${idx}" title="${t.health_status==="ok"?"Play":"Track unavailable"}" ${t.health_status==="ok"?"":"disabled"}>
-                                        <span class="t-title">${escapeHtml(title)}</span>
-                                        <span class="t-sub">${escapeHtml(t.artist || "")}${t.tags?.length ? " · " + escapeHtml(t.tags.join(", ")) : ""} ${songHealthBadge(t.video_id)}</span>
+                                        ${MusicShell.trackIdentity(title,(t.artist||"Unknown artist")+(t.tags?.length?" · "+t.tags.join(", "):""),{title:"t-title",artist:"t-sub"})} ${songHealthBadge(t.video_id)}
                                     </button>
                                 </td>
                                 <td class="library-album-column" data-library-column="album">${escapeHtml(t.album||"—")}</td><td class="library-plays-column" data-library-column="plays">${t.play_count||0}</td>

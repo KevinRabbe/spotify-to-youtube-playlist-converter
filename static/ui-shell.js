@@ -76,9 +76,11 @@
         return { totalSeconds, knownTracks, unknownTracks, totalTracks:knownTracks + unknownTracks,
             label:durationLabelFromCounts(totalSeconds, knownTracks, unknownTracks) };
     }
-    function trackIdentity(title, artist) {
+    function trackIdentity(title, artist, classAliases = {}) {
         const text = value => String(value || "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
-        return '<span class="track-identity"><strong class="track-identity-title">' + text(title || "Untitled track") + '</strong><small class="track-identity-artist">' + text(artist || "Unknown artist") + '</small></span>';
+        const aliases = value => String(value || "").split(/\s+/).filter(name => /^[a-zA-Z0-9_-]+$/.test(name)).join(" ");
+        const titleAlias = aliases(classAliases.title), artistAlias = aliases(classAliases.artist);
+        return '<span class="track-identity"><strong class="track-identity-title' + (titleAlias ? " " + titleAlias : "") + '">' + text(title || "Untitled track") + '</strong><small class="track-identity-artist' + (artistAlias ? " " + artistAlias : "") + '">' + text(artist || "Unknown artist") + '</small></span>';
     }
     function trackArtworkFallback() {
         return '<span class="track-art-fallback" aria-hidden="true"></span>';
