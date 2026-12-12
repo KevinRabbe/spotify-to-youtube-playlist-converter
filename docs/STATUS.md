@@ -1,5 +1,10 @@
 # Project status
 
+## Owner-approved unified PC/Android design — active V2 correction (2026-12-12)
+
+- The owner stopped Codex after rejecting the inconsistent production visual design and approved the new interactive visual reference. The reference and component system are now versioned under `docs/design/`; `AGENTS.md` mandates component-first production migration and U01–U04 in V2_ACCEPTANCE.md. Preserve all prior V2 functionality and valid functional evidence; previous visual approvals do not satisfy the new unified design gate.
+- Next: synchronize safely, inventory and implement shared tokens/components/shell, migrate all actual screens, inspect cross-page and PC/native Android paired captures and close remaining original V2 gates. Do not recreate the prototype's mock data or alter backend/playback architecture. No implementation, testing, physical phone changes, or production data modifications in this approval commit.
+
 ## Android playlist snapshot downloads — checkpoint `b5a7a7a` (2026-12-12)
 
 - Scoped bulk Download is also available on manual playlist details and resolved smart/Home collection snapshots. The same safe preflight reports the exact snapshot and eligible/local counts before starting.

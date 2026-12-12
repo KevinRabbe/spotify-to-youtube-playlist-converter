@@ -1,5 +1,7 @@
 # V2 UX & QoL implementation evidence
 
+**Owner approval, 2026-12-12:** The interactive PC/Android visual reference and unified component system in docs/design/ are approved. Current production visual execution is not approved. U01–U04 are mandatory; retain historical functional evidence below but do not treat any prior per-screen screenshot pass as unified visual acceptance. Start with shared component ownership and then migrate actual production screens. No implementation or tests were performed in this documentation commit.
+
 **Owner review, 2026-12-12:** Website Home visual acceptance is rejected and W01 reopened. See the mandatory W01 correction in V2_ACCEPTANCE.md. Existing functional tests remain useful; they do not prove the revised layout. This documentation update does not claim that a fix has been implemented or tested. Review the current source/runtime before making changes.
 
 Updated: 2026-12-12  
@@ -10,6 +12,10 @@ Statuses: `uninspected`, `missing`, `partial`, `implemented`, `automatically ver
 
 | ID | Production implementation paths | V2 gap to assess / close | Status | Test command and current result | Screenshot / runtime evidence | Source SHA |
 | --- | --- | --- | --- | --- | --- | --- |
+| U01 | Browser shared theme/components; Android shared theme/view factories | Inventory and implement one authoritative component family per platform, record production consumers | uninspected | Not yet inspected against approved reference. | Source inventory and component checks pending. | `83de9bc` |
+| U02 | Production page frame and all screen compositions | Migrate screens to aligned shared frame/components; inspect cross-page sequences and layout metrics | uninspected | No unified-design verification yet. | Before/after contact sheets and metrics pending. | `83de9bc` |
+| U03 | Browser and native Android production screens | Compare equivalent PC/Android states, all specified viewports, real native rendering and accessibility | uninspected | Approved browser prototype is not production evidence. | Paired actual screenshots pending. | `83de9bc` |
+| U04 | Unified design plus existing V2 implementation/regression gates | Preserve functionality, close U/C/A/W/D/G gates, prepare consolidated candidate | uninspected | No implementation or tests in approval commit. | Complete evidence and candidate pending. | `83de9bc` |
 | C01 | `static/style.css`, `static/ui-shell.css`, Android `AndroidUi.kt` | Verify both clients' palette, hierarchy, legibility and restrained use of cards/artwork. | uninspected | Not run against V2. | Pending named production captures. | `89847d1` |
 | C02 | Android `MainActivity.kt`, playback `PlaybackService.kt` | Verify nav order, header/profile/search, mini-player behavior, playback persistence and honest states. | uninspected | Not run against V2. | Pending portrait/landscape captures. | `89847d1` |
 | C03 | `templates/library.html`, `static/ui-shell.css`, `static/ui-shell.js` | Verify desktop shell, remembered resizable panels, sidebar playlist shortcuts and full bottom-player controls. | uninspected | Not run against V2. | Pending 1366×768 and 1920×1080 captures. | `89847d1` |
