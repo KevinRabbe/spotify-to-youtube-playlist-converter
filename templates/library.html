@@ -159,7 +159,7 @@
                     <div class="import-destination-row"><label class="field">Add tracks to<select class="select" id="import_destination" aria-label="Import destination"></select></label><button class="btn btn-secondary btn-sm" id="btn_new_collection" type="button">New collection</button><label class="field import-server-root-wrap" id="import_server_root_wrap" hidden>Server folder<select class="select" id="import_server_root" aria-label="Configured server music folder"></select></label><button class="btn btn-secondary btn-sm" id="btn_scan_server_folder" type="button" hidden>Scan server folder</button></div>
                     <input id="import_music_files" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" multiple hidden>
                     <input id="import_music_folder" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff,.wma" webkitdirectory directory multiple hidden>
-                    <div class="import-staged-empty" id="import_staged_empty"><strong>No files selected yet</strong><span>Supported audio files are checked and deduplicated by content on the server.</span></div>
+                    <div class="import-staged-empty" id="import_staged_empty" role="group" aria-label="Drop audio files here or choose files or a folder"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3z"/></svg><strong>Drop audio files here</strong><span>Or choose files or a folder. Supported audio is checked and deduplicated by content on the server.</span></div>
                     <div class="import-staged-review" id="import_staged_review" hidden>
                         <div class="import-review-summary" id="import_review_summary"></div>
                         <div class="import-storage-analysis" id="import_storage_analysis" role="status" aria-live="polite" hidden></div>
@@ -4441,6 +4441,10 @@
         $("#import_music_folder").addEventListener("change", event => {
             stageMusicFiles(event.target.files);event.target.value = "";
         });
+        const importDropZone=$("#import_staged_empty");
+        for(const type of ["dragenter","dragover"]){importDropZone.addEventListener(type,event=>{event.preventDefault();if(event.dataTransfer)event.dataTransfer.dropEffect="copy";importDropZone.classList.add("is-dragging");});}
+        importDropZone.addEventListener("dragleave",event=>{if(!event.relatedTarget||!importDropZone.contains(event.relatedTarget))importDropZone.classList.remove("is-dragging");});
+        importDropZone.addEventListener("drop",event=>{event.preventDefault();importDropZone.classList.remove("is-dragging");stageMusicFiles(event.dataTransfer?.files);});
         $("#import_start").addEventListener("click",()=>startStagedMusicImport());
         $("#import_analyze_storage").addEventListener("click",analyzeStagedMusicImport);
         $("#import_clear_selection").addEventListener("click",()=>{if(state.importBusy)return;state.importAnalysis=null;state.stagedImportFiles=[];renderImportStage();});

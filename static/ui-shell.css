@@ -375,7 +375,9 @@ body.app-console[data-density=compact] .builder-track-row{min-height:40px;paddin
 .app-console .import-stage{padding:14px 16px}
 .app-console .import-destination-row{display:flex;align-items:end;gap:8px;flex-wrap:wrap;padding:6px 0 12px}
 .app-console .import-destination-row .field{min-width:min(100%,240px);margin:0}
-.app-console .import-staged-empty{display:flex;flex-direction:column;gap:4px;padding:24px 12px;border:1px dashed var(--panel-border);border-radius:8px;color:var(--text-secondary)}
+.app-console .import-staged-empty{display:flex;flex-direction:column;align-items:center;gap:4px;padding:24px 12px;border:1px dashed var(--panel-border);border-radius:8px;color:var(--text-secondary);text-align:center;transition:border-color .15s,background-color .15s}
+.app-console .import-staged-empty>.ui-icon{width:24px;height:24px;margin-bottom:4px;color:var(--art-fallback-fg)}
+.app-console .import-staged-empty.is-dragging{border-color:var(--accent);background:var(--selected)}
 .app-console .import-staged-empty strong{color:var(--text-primary)}
 .app-console .import-staged-review{display:grid;gap:10px}
 .app-console .import-review-summary{color:var(--text-secondary);font-size:13px}
