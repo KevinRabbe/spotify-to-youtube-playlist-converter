@@ -1043,3 +1043,11 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Visual review | Pass for captured states | `docs/V2_EVIDENCE/current/desktop-global-search-results.png` and `mobile-global-search-results.png` were inspected at 1366×768 and 390×844. The mobile assertion retains category and track actions without horizontal overflow. Captures are ignored synthetic evidence. |
 | Scope | Pass | All server state and WAVs were disposable. Android code was unchanged. No ADB commands or physical-device interaction occurred. |
 
+## 2026-12-12 — Compact Android track rows (`bfdd4a0`)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Android JVM/build regression | Pass | From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:testQaUnitTest :app:compileQaAndroidTestKotlin :app:assembleDebug --offline --console=plain` — 89 QA JVM tests passed, 0 failures/skips; instrumentation source compiled; debug APK assembled. |
+| HTTPS/UI Automator workflow | Pass | `pwsh.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\android\scripts\verify_fastapi_android_integration.ps1 -SkipCoreIntegration` — `AndroidLibrarySwipeIntegrationTest.downloadsScreenDownloadsAllAndLibraryRemovalKeepsServerAudio` passed 1/1 on `emulator-5554` with isolated synthetic HTTPS server. It verifies compact row labels/overflow, long-press selection, reversible favorite action, whole-library Download all preflight, selected download, playlist snapshot download, local removal, left-swipe confirmation and server-audio preservation. |
+| Visual review | Pass for captured state | `docs/V2_EVIDENCE/current/android-library-compact-rows.png` captured in the authenticated synthetic Library at Android 17 `Pixel_9_Pro_XL` and visually inspected. One-track fixture only; long-title and dense populated-list visual review remain open. |
+| Device safety and scope | Pass | All installs and UI actions used the runner's pinned `emulator-5554`; it checks `ro.kernel.qemu` and refuses a physical device. No physical phone was contacted or changed. Website C04, large text and long-title cases remain unverified. |
