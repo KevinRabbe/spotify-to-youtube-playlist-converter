@@ -81,6 +81,37 @@ class AndroidLibrarySwipeIntegrationTest {
         val title = checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 10_000L)) {
             "The Library did not render the synthetic track."
         }
+        onElement { textAsString() == "Search" }.click()
+        val globalSearch = checkNotNull(device.wait(Until.findObjects(By.clazz(EditText::class.java)), 5_000L)?.singleOrNull()) {
+            "Global Search did not show its search field."
+        }
+        globalSearch.text = "AVD FastAPI fixture"
+        device.waitForIdle()
+        Thread.sleep(800L)
+        globalSearch.text = ""
+        checkNotNull(device.wait(Until.findObject(By.text("AVD FastAPI fixture")), 5_000L)) {
+            "The completed search was not saved to recent searches."
+        }
+        checkNotNull(device.findObject(By.text("AVD FastAPI fixture"))).click()
+        assertEquals("Tapping a recent query should restore it", "AVD FastAPI fixture", globalSearch.text)
+        globalSearch.text = "no matching synthetic query"
+        device.waitForIdle()
+        Thread.sleep(800L)
+        globalSearch.text = ""
+        checkNotNull(device.wait(Until.findObject(By.desc("Remove recent search AVD FastAPI fixture")), 5_000L)) {
+            "Recent searches did not expose an individual clear action."
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("no matching synthetic query")), 5_000L)) {
+            "Removing one recent search should retain the other saved queries."
+        }
+        checkNotNull(device.findObject(By.text("Clear all"))).click()
+        checkNotNull(device.wait(Until.findObject(By.text("Search your music")), 5_000L)) {
+            "Clear all did not empty recent searches."
+        }
+        onElement { contentDescription == "Library" }.click()
+        checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 5_000L)) {
+            "Returning from Global Search did not restore the synthetic Library track."
+        }
         val libraryDownloadAll = checkNotNull(device.wait(Until.findObject(By.text("Download all songs · 1")), 5_000L)) {
             "The Library did not show the prominent Download all songs action near its summary."
         }

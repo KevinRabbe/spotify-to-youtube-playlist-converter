@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executor
 import java.util.Locale
+import org.json.JSONArray
 import org.json.JSONObject
 
 @UnstableApi
@@ -127,6 +128,7 @@ class MainActivity : ComponentActivity() {
     private var renderedDestination: String? = null
     private var audioSettingsReturnDestination = "now_playing"
     private var globalSearchQuery = ""
+    private var recentSearchSaveRunnable: Runnable? = null
     private var appStatusMessage = "Connected"
     private var statisticsAccountId = ""
     private var statisticsServerUrl = ""
@@ -1083,6 +1085,7 @@ class MainActivity : ComponentActivity() {
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     globalSearchQuery = s?.toString().orEmpty()
                     renderGlobalSearchResults()
+                    scheduleRecentSearchSave(globalSearchQuery)
                 }
                 override fun afterTextChanged(s: Editable?) = Unit
             })
@@ -1100,7 +1103,24 @@ class MainActivity : ComponentActivity() {
         globalSearchResults.removeAllViews()
         val query = globalSearchQuery.trim()
         if (query.isBlank()) {
-            globalSearchResults.addView(emptyState("Search your music", "Find tracks, artists, albums and saved playlists."))
+            val recent = readRecentSearches()
+            if (recent.isEmpty()) {
+                globalSearchResults.addView(emptyState("Search your music", "Find tracks, artists, albums and saved playlists."))
+            } else {
+                val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                heading.addView(AndroidUi.label(this, "Recent searches", 15f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                heading.addView(AndroidUi.action(this, "Clear all") { clearRecentSearches() })
+                globalSearchResults.addView(heading)
+                recent.forEach { recentQuery ->
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    row.addView(AndroidUi.action(this, recentQuery) { globalSearchInput.setText(recentQuery); globalSearchInput.setSelection(recentQuery.length) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    row.addView(AndroidUi.action(this, "×") { removeRecentSearch(recentQuery) }.apply {
+                        contentDescription = "Remove recent search $recentQuery"
+                        minWidth = 48.dp
+                    })
+                    globalSearchResults.addView(row)
+                }
+            }
             return
         }
         val matchingTracks = GlobalSearchModel.tracks(tracks, query)
@@ -1168,6 +1188,52 @@ class MainActivity : ComponentActivity() {
         })
         globalSearchResults.addView(row)
         globalSearchResults.addView(AndroidUi.divider(this))
+    }
+
+    private fun recentSearchPreferenceKey(): String = "global_search:${api.serverUrl().trim()}:$accountId"
+
+    private fun readRecentSearches(): List<String> {
+        if (accountId.isBlank()) return emptyList()
+        val encoded = getSharedPreferences("personal_music_searches", MODE_PRIVATE)
+            .getString(recentSearchPreferenceKey(), "[]") ?: "[]"
+        return runCatching {
+            val values = JSONArray(encoded)
+            RecentSearchPolicy.add((0 until values.length()).mapNotNull { values.optString(it).takeIf(String::isNotBlank) }, "")
+        }.getOrDefault(emptyList())
+    }
+
+    private fun writeRecentSearches(queries: List<String>) {
+        if (accountId.isBlank()) return
+        val json = JSONArray().apply { queries.forEach(::put) }.toString()
+        getSharedPreferences("personal_music_searches", MODE_PRIVATE).edit()
+            .putString(recentSearchPreferenceKey(), json).apply()
+    }
+
+    private fun scheduleRecentSearchSave(query: String) {
+        recentSearchSaveRunnable?.let(uiHandler::removeCallbacks)
+        recentSearchSaveRunnable = null
+        if (accountId.isBlank() || query.isBlank()) return
+        val owner = accountId
+        val server = api.serverUrl()
+        lateinit var pending: Runnable
+        pending = Runnable {
+            if (owner == accountId && server == api.serverUrl()) {
+                writeRecentSearches(RecentSearchPolicy.add(readRecentSearches(), query))
+            }
+            if (recentSearchSaveRunnable === pending) recentSearchSaveRunnable = null
+        }
+        recentSearchSaveRunnable = pending
+        uiHandler.postDelayed(pending, 700L)
+    }
+
+    private fun removeRecentSearch(query: String) {
+        writeRecentSearches(RecentSearchPolicy.remove(readRecentSearches(), query))
+        renderGlobalSearchResults()
+    }
+
+    private fun clearRecentSearches() {
+        writeRecentSearches(emptyList())
+        renderGlobalSearchResults()
     }
 
     private fun renderPlaylists(body: LinearLayout) {
@@ -3726,6 +3792,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         uiHandler.removeCallbacks(playbackTicker)
+        recentSearchSaveRunnable?.let(uiHandler::removeCallbacks)
         controller?.release()
         super.onDestroy()
     }
