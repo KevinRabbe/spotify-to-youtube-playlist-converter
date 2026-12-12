@@ -172,6 +172,21 @@ class AndroidLibrarySwipeIntegrationTest {
             "Could not cancel the playlist download preflight."
         }.click()
 
+        checkNotNull(device.wait(Until.findObject(By.text("Download 1 track")), 5_000L)) {
+            "The playlist's one-off download action was not available after cancelling its preflight."
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.textContains("Download 1 track from playlist AVD bulk download fixture?")), 5_000L)) {
+            "The playlist download preflight did not reopen for confirmation."
+        }
+        checkNotNull(device.findObjects(By.clazz(Button::class.java)).firstOrNull {
+            it.text?.equals("Download", ignoreCase = true) == true
+        }) { "Could not confirm the one-off playlist download." }.click()
+        checkNotNull(device.wait(Until.findObject(By.textContains("Saved 1 track for offline playback")), 30_000L)) {
+            "The playlist's one-off snapshot did not download its selected track."
+        }
+        val offlineStore = OfflineStore(context)
+        assertTrue("A one-off playlist download should create a direct manual download reference", offlineStore.isManuallyDownloaded(api.savedAccountId(), fixture.id))
+
         onElement { contentDescription == "Downloads" }.click()
         checkNotNull(device.wait(Until.findObject(By.textContains("free in app storage")), 5_000L)) {
             "The Downloads screen did not show actual free app-storage space separately from downloaded music."
@@ -207,7 +222,6 @@ class AndroidLibrarySwipeIntegrationTest {
                 device.findObjects(By.clazz(TextView::class.java)).mapNotNull { it.text?.toString()?.takeIf(String::isNotBlank) }.joinToString(" | ")
         }
         fixture = api.loadLibrary().tracks.single()
-        val offlineStore = OfflineStore(context)
         try {
             assertNotNull(
                 "Download all should publish a hash-verified manual offline reference",
@@ -283,11 +297,21 @@ class AndroidLibrarySwipeIntegrationTest {
 
             onElement { contentDescription == "Library" }.click()
             val removableTrack = checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 5_000L))
+            var swipeState = "unavailable"
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().single()
+                val destination = MainActivity::class.java.getDeclaredField("activeDestination").apply { isAccessible = true }.get(activity)
+                val offline = MainActivity::class.java.getDeclaredField("offlineMode").apply { isAccessible = true }.getBoolean(activity)
+                val selected = MainActivity::class.java.getDeclaredField("selectedTrackIds").apply { isAccessible = true }.get(activity) as Set<*>
+                swipeState = "destination=$destination, offline=$offline, selection=${selected.size}"
+            }
             val swipeBounds = removableTrack.visibleBounds
             assertTrue("The track title must have room for a deliberate left swipe", swipeBounds.width() >= 160)
-            device.swipe(swipeBounds.right - 12, swipeBounds.centerY(), swipeBounds.left + 12, swipeBounds.centerY(), 10)
+            device.swipe(swipeBounds.right - 12, swipeBounds.centerY(), swipeBounds.left + 12, swipeBounds.centerY(), 5)
             checkNotNull(device.wait(Until.findObject(By.textContains("Remove AVD FastAPI fixture from your library?")), 5_000L)) {
-                "Swiping left on a Library track did not ask for confirmation before removing it."
+                "Swiping left on a Library track did not ask for confirmation before removing it ($swipeState, bounds=$swipeBounds). Visible text: " +
+                    device.findObjects(By.pkg(context.packageName)).mapNotNull { it.text }.joinToString(" | ")
             }
             assertTrue("Removal confirmation must state that server audio is kept", device.findObjects(By.textContains("server’s audio file is kept")).isNotEmpty())
             val removeButton = device.findObjects(By.clazz(Button::class.java))
