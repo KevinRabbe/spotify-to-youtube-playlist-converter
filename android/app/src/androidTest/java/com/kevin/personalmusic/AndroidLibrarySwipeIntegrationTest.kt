@@ -6,6 +6,8 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import androidx.test.uiautomator.onElement
@@ -160,6 +162,41 @@ class AndroidLibrarySwipeIntegrationTest {
             )
 
             onElement { contentDescription == "Downloads" }.click()
+            val playlistId = api.createManualPlaylist("AVD offline-reference fixture")
+            api.addTrackToPlaylist(playlistId, fixture.id)
+            val playlistSnapshot = api.loadLibrary()
+            val playlist = checkNotNull(playlistSnapshot.playlists.singleOrNull { it.id == playlistId })
+            offlineStore.setPlaylistSync(api.savedAccountId(), playlist, true)
+            offlineStore.download(api, api.savedAccountId(), fixture, "playlist", playlist.id)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().single()
+                MainActivity::class.java.getDeclaredField("playlists").apply { isAccessible = true }.set(activity, playlistSnapshot.playlists)
+                MainActivity::class.java.getDeclaredMethod("renderDestination", String::class.java).apply { isAccessible = true }
+                    .invoke(activity, "downloads")
+            }
+            checkNotNull(device.wait(Until.findObject(By.text("Stop keeping offline")), 5_000L)) {
+                "A selected offline playlist did not expose Stop keeping offline on Downloads."
+            }.click()
+            checkNotNull(device.wait(Until.findObject(By.textContains("Stop keeping AVD offline-reference fixture offline?")), 5_000L)) {
+                "Stopping playlist sync did not explain its local-only effect."
+            }
+            checkNotNull(device.findObject(By.textContains("server music stay unchanged"))) {
+                "The confirmation did not say that server music is preserved."
+            }
+            checkNotNull(device.findObjects(By.clazz(Button::class.java))
+                .firstOrNull { it.text?.equals("Stop keeping offline", ignoreCase = true) == true }) {
+                "Could not find the positive Stop keeping offline confirmation."
+            }.click()
+            checkNotNull(device.wait(Until.findObject(By.textContains("Stopped keeping AVD offline-reference fixture offline on this device")), 10_000L)) {
+                "The offline playlist selection was not removed."
+            }
+            assertTrue("Stopping playlist sync must keep the account selection disabled", !offlineStore.isPlaylistSyncEnabled(api.savedAccountId(), playlist.id))
+            assertNotNull(
+                "Stopping playlist sync must preserve the separate direct download",
+                offlineStore.localFile(api.savedAccountId(), fixture.id, fixture.contentSha256, fixture.byteSize),
+            )
+
             val downloadSearch = checkNotNull(device.wait(Until.findObject(By.desc("Search downloaded music")), 5_000L)) {
                 "Downloads did not show a search field for saved tracks."
             }
