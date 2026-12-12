@@ -6,6 +6,8 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import androidx.test.uiautomator.uiAutomator
@@ -92,6 +94,25 @@ class AndroidBulkDownloadIntegrationTest {
         checkNotNull(device.wait(Until.findObject(By.textContains("Signed in · $expectedCount tracks")), 30_000L)) {
             "The app did not load the complete synthetic bulk library."
         }
+        val api = ServerApiProvider.create(context)
+        val realTracks = api.loadLibrary().tracks.sortedBy { it.title.lowercase() }
+        assertEquals("The API should expose all synthetic tracks", expectedCount, realTracks.size)
+        val alreadySaved = realTracks.first()
+        val missingManifest = realTracks.last()
+        val scopedTracks = realTracks.map { track ->
+            if (track.id == missingManifest.id) track.copy(contentSha256 = "", byteSize = 0L) else track
+        }
+        val offlineStore = OfflineStore(context)
+        // Seed an existing verified download before the controlled network
+        // gate is used by the app's first new bulk-transfer request.
+        firstDownloadHeld.set(true)
+        offlineStore.download(api, api.savedAccountId(), alreadySaved)
+        firstDownloadHeld.set(false)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            MainActivity::class.java.getDeclaredField("tracks").apply { isAccessible = true }.set(activity, scopedTracks)
+        }
         checkNotNull(device.wait(Until.findObject(By.desc("Downloads")), 10_000L)) {
             "The app did not expose its Downloads destination."
         }.click()
@@ -105,6 +126,15 @@ class AndroidBulkDownloadIntegrationTest {
         }
         checkNotNull(device.findObject(By.textContains("Selected: $expectedCount tracks"))) {
             "The bulk preflight did not report the complete track count."
+        }
+        checkNotNull(device.findObject(By.textContains("eligible: ${expectedCount - 1} tracks"))) {
+            "The bulk preflight did not exclude the missing-manifest track."
+        }
+        checkNotNull(device.findObject(By.textContains("already verified: 1 track"))) {
+            "The bulk preflight did not recognize the existing verified local track."
+        }
+        checkNotNull(device.findObject(By.textContains("skipped without verified manifest: 1 track"))) {
+            "The bulk preflight did not disclose the missing-manifest item."
         }
         checkNotNull(device.findObjects(By.clazz(Button::class.java)).firstOrNull {
             it.text?.equals("Download all", ignoreCase = true) == true
@@ -120,8 +150,8 @@ class AndroidBulkDownloadIntegrationTest {
                 device.findObjects(By.clazz(TextView::class.java)).mapNotNull { it.text?.toString()?.takeIf(String::isNotBlank) }.joinToString(" | ")
         }
         assertTrue(
-            "The first track should be committed before the stop completes",
-            stopped.text.toString().contains("saved 1 track of $expectedCount tracks"),
+            "The preexisting and current track should be committed before the stop completes",
+            stopped.text.toString().contains("saved 2 tracks of $expectedCount tracks"),
         )
 
         checkNotNull(device.wait(Until.findObject(By.text("Download all songs · $expectedCount")), 10_000L)) {
@@ -131,21 +161,49 @@ class AndroidBulkDownloadIntegrationTest {
         checkNotNull(device.findObjects(By.clazz(Button::class.java)).firstOrNull {
             it.text?.equals("Download all", ignoreCase = true) == true
         }) { "Could not resume Download all." }.click()
-        checkNotNull(device.wait(Until.findObject(By.textContains("Saved $expectedCount tracks for offline playback")), 120_000L)) {
-            "Resumed Download all did not finish. UI: " +
+        val partialSaved = checkNotNull(device.wait(Until.findObject(By.textContains("Saved ${expectedCount - 1} tracks of $expectedCount tracks in library")), 180_000L)) {
+            "Download all did not complete eligible tracks while disclosing the missing manifest. UI: " +
                 device.findObjects(By.clazz(TextView::class.java)).mapNotNull { it.text?.toString()?.takeIf(String::isNotBlank) }.joinToString(" | ")
         }
+        assertTrue("The missing manifest should be reported as skipped", partialSaved.text.toString().contains("skipped because the server has no verified audio manifest"))
 
-        val api = ServerApiProvider.create(context)
         val library = api.loadLibrary()
         assertEquals("The backend should still have every imported logical track", expectedCount, library.tracks.size)
-        val offlineStore = OfflineStore(context)
         try {
             val accountId = api.savedAccountId()
             val missing = library.tracks.filter { track ->
                 offlineStore.localFile(accountId, track.id, track.contentSha256, track.byteSize) == null
             }
-            assertTrue("Every downloaded file must have matching size/hash and a manual reference; missing: ${missing.size}", missing.isEmpty())
+            assertEquals("Only the missing-manifest item should not yet be offline", listOf(missingManifest.id), missing.map { it.id })
+            assertNotNull("The existing local track must remain verified", offlineStore.localFile(accountId, alreadySaved.id, alreadySaved.contentSha256, alreadySaved.byteSize))
+
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>().single()
+                MainActivity::class.java.getDeclaredField("tracks").apply { isAccessible = true }.set(activity, realTracks)
+                MainActivity::class.java.getDeclaredMethod("renderDestination", String::class.java).apply { isAccessible = true }
+                    .invoke(activity, "downloads")
+            }
+            checkNotNull(device.wait(Until.findObject(By.text("Download all songs · $expectedCount")), 10_000L)) {
+                "Download all was unavailable after the manifest list was refreshed."
+            }.click()
+            checkNotNull(device.wait(Until.findObject(By.textContains("Download all library tracks?")), 5_000L))
+            checkNotNull(device.findObject(By.textContains("already verified: ${expectedCount - 1} tracks"))) {
+                "The refreshed preflight did not recognize the completed local files."
+            }
+            checkNotNull(device.findObjects(By.clazz(Button::class.java)).firstOrNull {
+                it.text?.equals("Download all", ignoreCase = true) == true
+            }) { "Could not start the final retry for the missing-manifest track." }.click()
+            checkNotNull(device.wait(Until.findObject(By.textContains("Saved $expectedCount tracks for offline playback")), 60_000L)) {
+                "The final retry did not save the now-valid track. UI: " +
+                    device.findObjects(By.clazz(TextView::class.java)).mapNotNull { it.text?.toString()?.takeIf(String::isNotBlank) }.joinToString(" | ")
+            }
+
+            val finalLibrary = api.loadLibrary()
+            val stillMissing = finalLibrary.tracks.filter { track ->
+                offlineStore.localFile(accountId, track.id, track.contentSha256, track.byteSize) == null
+            }
+            assertTrue("Every downloaded file must match its hash and size and have a manual reference; missing: ${stillMissing.size}", stillMissing.isEmpty())
             val blobFiles = File(context.filesDir, "offline-audio").listFiles().orEmpty().filter { it.extension != "part" }
             assertEquals("Unique audio blobs should deduplicate by verified content", expectedCount, blobFiles.size)
         } finally {
