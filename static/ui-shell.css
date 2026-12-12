@@ -17,11 +17,15 @@ body.app-console {
 .app-console .panel { padding:12px;box-shadow:none;backdrop-filter:none;border-radius:7px; }
 .app-console .panel-header { gap:8px;margin-bottom:8px;flex-wrap:wrap; }
 .app-console .panel-title { font-weight:650;font-size:15px; }
+.app-console .admin-workspace,.app-console .admin-workspace .settings-layout,.app-console .admin-workspace .settings-content,.app-console .admin-workspace .settings-panel { min-width:0;max-width:100%; }
+.app-console .admin-workspace .account-row>div { min-width:0;max-width:100%; }
+.app-console .admin-workspace .account-row small { overflow-wrap:anywhere;word-break:break-word; }
 .app-console .panel-tools { gap:5px;flex-wrap:wrap; }
 .app-console .btn { border-radius:5px;font-weight:600;background:#28323d;border:1px solid #455361;padding:7px 11px;font-size:13px; }
 .app-console .btn:hover,.app-console .icon-btn:hover { background:#33414c; }
 .app-console .btn-primary { background:#93c5b7;color:#182622;border-color:#93c5b7; }
 .app-console .btn-primary:hover { background:#b3d9cf;color:#182622;border-color:#b3d9cf; }
+.app-console .btn:disabled { opacity:.48;filter:saturate(.35);cursor:not-allowed;box-shadow:none; }
 .app-console .btn-danger { color:#ffb5c4;background:#3a232b;border-color:#6a3945; }
 .app-console .icon-btn { width:34px;height:34px;min-width:34px;display:inline-grid;place-items:center;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--text-primary); }
 .app-console .icon-btn.active { color:var(--accent);background:#364e4b;border-color:#58766e; }

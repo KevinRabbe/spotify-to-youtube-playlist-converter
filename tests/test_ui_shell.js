@@ -69,13 +69,18 @@ test("connection states distinguish unavailability from a real empty library",()
 test("actual inline browser script parses and IDs remain unique",()=>{
     const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
     assert.doesNotThrow(()=>new Function(script));
-    const ids=[...html.matchAll(/\bid=["']([^"']+)["']/g)].map(m=>m[1]);
+    const ids=[...html.matchAll(/\sid=["']([^"']+)["']/g)].map(m=>m[1]);
     assert.equal(ids.length,new Set(ids).size);
     for(const m of html.matchAll(/(?:\$|querySelector(?:All)?)\(\s*["']#([A-Za-z][\w-]*)["']/g)) assert.ok(m[1].endsWith("_")?ids.some(id=>id.startsWith(m[1])):ids.includes(m[1]),m[1]);
     assert.equal((html.match(/<audio id="audio"/g)||[]).length,1);
 });
 test("approved shell bindings and distinct playlist search are present",()=>{
-    for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_open_audio_studio","btn_close_inspector","inspector_tab_now","inspector_tab_queue","inspector_tab_audio","inspector_view_now","inspector_view_queue","inspector_view_audio","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search","library_scope","library_column_album","library_column_plays","library_column_duration","library_columns_reset","settings_tab_connection","settings_panel_connection","settings_connection_server","settings_connection_transport","settings_connection_status","settings_connection_message","settings_connection_last_success","settings_connection_retry","settings_connection_retry_status","settings_density","settings_audio_eq_enabled","settings_audio_normalization","settings_audio_reset","settings_audio_band_60","settings_audio_band_250","settings_audio_band_1000","settings_audio_band_4000","settings_audio_band_16000","account_storage_usage","server_storage_summary","server_storage_global_limit","server_storage_accounts","server_storage_save"]) assert.match(html,new RegExp('id="'+id+'"'));
+    for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_open_audio_studio","btn_close_inspector","inspector_tab_now","inspector_tab_queue","inspector_tab_audio","inspector_view_now","inspector_view_queue","inspector_view_audio","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search","library_scope","library_column_album","library_column_plays","library_column_duration","library_columns_reset","settings_tab_connection","settings_panel_connection","settings_connection_server","settings_connection_transport","settings_connection_status","settings_connection_message","settings_connection_last_success","settings_connection_retry","settings_connection_retry_status","settings_density","settings_audio_eq_enabled","settings_audio_normalization","settings_audio_reset","settings_audio_band_60","settings_audio_band_250","settings_audio_band_1000","settings_audio_band_4000","settings_audio_band_16000","account_open_admin","view_admin","admin_tab_overview","admin_tab_storage","admin_tab_users","admin_tab_sharing","admin_tab_backups","admin_tab_diagnostics","admin_panel_overview","admin_panel_storage","admin_panel_users","admin_panel_sharing","admin_panel_backups","admin_panel_diagnostics","admin_run_diagnostics","admin_diagnostics_results","admin_share_submit","admin_share_user_select","account_share_submit","account_storage_usage","server_storage_summary","server_storage_global_limit","server_storage_accounts","server_storage_save"]) assert.match(html,new RegExp('id="'+id+'"'));
+    assert.match(html,/<section class="view admin-workspace" id="view_admin"[\s\S]*?<form id="create_user_form"/);
+    const accountStart=html.indexOf('id="settings_panel_account"'),adminStart=html.indexOf('id="view_admin"');
+    assert.ok(accountStart>=0&&adminStart>accountStart);
+    assert.doesNotMatch(html.slice(accountStart,adminStart),/create_user_form|server_storage|server_backup/);
+    assert.doesNotMatch(html,/id="settings_tab_server"/);
     assert.match(html,/Your storage allowance/);
     assert.match(html,/unique music files first contributed/);
     assert.ok(html.includes('playPlaylistRows(data,rows,rows[idx].video_id)'));
@@ -168,7 +173,7 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     const document={
         getElementById:get, createElement:()=>new Element(),
         querySelector:s=>get(s.startsWith("#")?s.slice(1):s),
-        querySelectorAll:s=>s==="[data-icon]"?iconNodes:s===".rail-nav .rail-item"?navIds.map(get):s==="[data-home-section]"?sections:s==="[data-audio-preset]"?audioPresetButtons:[],
+        querySelectorAll:s=>s==="[data-icon]"?iconNodes:s===".rail-nav .rail-item"?navIds.map(get):s===".settings-layout"?[get(".settings-layout"),get("admin_layout")]:s==="[data-home-section]"?sections:s==="[data-audio-preset]"?audioPresetButtons:[],
         addEventListener(){}
     };
     const storage=new Map();
@@ -707,14 +712,14 @@ test("canceling a device revocation leaves the device and playback untouched",as
     assert.equal(a.app.state.queue.length,1);
 });
 
-test("Settings tabs expose device-local layout, account access, and no server admin panel to regular users",async()=>{
+test("Settings expose personal account controls without server administration to regular users",async()=>{
     const a=createHarness(html,ui);await settle();
     a.get("nav_account").emit("click");await settle();
     assert.equal(a.get("settings_panel_account").hidden,false);
     assert.match(a.get("account_collections").innerHTML,/My collection/);
     assert.equal(a.get("share_collection_panel").hidden,false);
     assert.match(a.get("share_user_select").innerHTML,/Guest/);
-    assert.equal(a.get("settings_tab_server").hidden,true);
+    assert.equal(a.get("account_open_admin").hidden,true);
     a.get("settings_tab_connection").emit("click");
     assert.equal(a.get("settings_panel_connection").hidden,false);
     assert.equal(a.get("settings_connection_server").textContent,"https://music.example");
@@ -734,16 +739,27 @@ test("Settings tabs expose device-local layout, account access, and no server ad
     assert.equal(a.get("settings_panel_connection").hidden,false,"the connection popover should open the Connection settings tab");
 });
 
-test("administrator Settings load read-only host details and collection grants",async()=>{
+test("administrators enter a separate server workspace with role-gated sections",async()=>{
     const a=createHarness(html,ui);await settle();
     a.app.state.library.context.role="admin";
     a.app.setView("account");await settle();
-    assert.equal(a.get("settings_tab_server").hidden,false);
-    assert.match(a.get("collection_members").innerHTML,/Guest/);
+    assert.equal(a.get("account_open_admin").hidden,false);
+    assert.equal(a.get("settings_panel_account").hidden,false);
+    assert.doesNotMatch(a.get("settings_panel_account").innerHTML,/Create account|Global managed music limit/);
+    a.get("account_open_admin").emit("click");await settle();
+    assert.equal(a.get("view_admin").hidden,false);
+    assert.equal(a.get("view_title").textContent,"Administration");
+    assert.match(a.get("admin_collection_members").innerHTML,/Guest/);
     assert.match(a.get("server_status").innerHTML,/127\.0\.0\.1/);
     assert.match(a.get("server_import_roots").innerHTML,/Music root/);
-    a.get("settings_tab_server").emit("click");
-    assert.equal(a.get("settings_panel_server").hidden,false);
+    assert.match(a.get("account_users").innerHTML,/Test/);
+    a.get("admin_tab_storage").emit("click");
+    assert.equal(a.get("admin_panel_storage").hidden,false);
+    assert.equal(a.get("admin_panel_overview").hidden,true);
+    a.get("admin_tab_diagnostics").emit("click");
+    a.get("admin_run_diagnostics").emit("click");await settle();
+    assert.match(a.get("admin_diagnostics_results").innerHTML,/System information/);
+    assert.match(a.get("admin_diagnostics_results").innerHTML,/Available/);
 });
 
 test("server restore creates a safety backup before restoring the selected library backup",async()=>{

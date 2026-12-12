@@ -249,7 +249,6 @@
                         <button class="settings-tab" id="settings_tab_account" type="button" role="tab" aria-controls="settings_panel_account" aria-selected="false" data-settings-tab="account">Account</button>
                         <button class="settings-tab" id="settings_tab_devices" type="button" role="tab" aria-controls="settings_panel_devices" aria-selected="false" data-settings-tab="devices">Devices</button>
                         <button class="settings-tab" id="settings_tab_library" type="button" role="tab" aria-controls="settings_panel_library" aria-selected="false" data-settings-tab="library">Library &amp; sharing</button>
-                        <button class="settings-tab" id="settings_tab_server" type="button" role="tab" aria-controls="settings_panel_server" aria-selected="false" data-settings-tab="server" hidden>Server</button>
                     </nav>
                     <div class="settings-content">
                         <section class="panel settings-panel" id="settings_panel_playback" role="tabpanel" aria-labelledby="settings_tab_playback">
@@ -285,22 +284,12 @@
                         <section class="panel settings-panel" id="settings_panel_account" role="tabpanel" aria-labelledby="settings_tab_account" hidden>
                             <div class="panel-header"><div class="panel-title">Signed-in account</div></div>
                             <div id="account_identity" class="account-identity"></div>
+                            <button class="btn btn-secondary btn-sm" id="account_open_admin" type="button" hidden>Open server administration</button>
                             <section class="settings-subpanel" aria-labelledby="account_storage_title">
                                 <div class="panel-title" id="account_storage_title">Your storage allowance</div>
                                 <div id="account_storage_usage" class="account-list"></div>
                             </section>
                             <button class="btn btn-secondary btn-sm" id="btn_logout" type="button">Sign out</button>
-                            <section class="settings-subpanel" id="admin_accounts_panel" hidden>
-                                <div class="panel-header"><div class="panel-title">Manage accounts</div></div>
-                                <form id="create_user_form" class="account-form">
-                                    <label>Username<input name="username" required minlength="3" maxlength="64" autocomplete="off"></label>
-                                    <label>Temporary password<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
-                                    <label>Confirm temporary password<input name="confirm_password" type="password" required minlength="12" autocomplete="new-password"></label>
-                                    <label>Role<select name="role" class="select"><option value="user">Regular user</option><option value="admin">Administrator</option></select></label>
-                                    <button class="btn btn-primary btn-sm" type="submit">Create account</button>
-                                </form>
-                                <div id="account_users" class="account-list"></div>
-                            </section>
                         </section>
                         <section class="panel settings-panel" id="settings_panel_devices" role="tabpanel" aria-labelledby="settings_tab_devices" hidden>
                             <div class="panel-header"><div class="panel-title">This browser and other devices</div></div>
@@ -316,31 +305,72 @@
                                 <form id="share_collection_form" class="account-form">
                                     <label>Collection<select name="collection_id" id="share_collection_select" class="select" required></select></label>
                                     <label>Account<select name="user_id" id="share_user_select" class="select" required></select></label>
-                                    <button class="btn btn-primary btn-sm" type="submit">Grant read access</button>
+                                    <button class="btn btn-primary btn-sm" id="account_share_submit" type="submit">Grant read access</button>
                                 </form>
                                 <div id="collection_members" class="account-list"></div>
                             </section>
                         </section>
-                        <section class="panel settings-panel" id="settings_panel_server" role="tabpanel" aria-labelledby="settings_tab_server" hidden>
-                <div class="panel-header"><div class="panel-title">Server status · administrator only</div></div>
-                <p class="stat-sub">Host paths and configured import folders are read-only here. Manage music storage limits below. No credentials are shown here.</p>
+                    </div>
+                </div>
+            </section>
+
+            <section class="view admin-workspace" id="view_admin" hidden>
+                <div class="panel-header"><div><h2 class="cmd-title">Server administration</h2><div class="stat-sub">Restricted tools for this server. Your personal player settings stay in Settings.</div></div></div>
+                <div class="settings-layout">
+                    <nav class="settings-nav admin-nav" aria-label="Server administration sections" role="tablist">
+                        <button class="settings-tab active" id="admin_tab_overview" type="button" role="tab" aria-controls="admin_panel_overview" aria-selected="true">Overview</button>
+                        <button class="settings-tab" id="admin_tab_storage" type="button" role="tab" aria-controls="admin_panel_storage" aria-selected="false">Storage</button>
+                        <button class="settings-tab" id="admin_tab_users" type="button" role="tab" aria-controls="admin_panel_users" aria-selected="false">Users</button>
+                        <button class="settings-tab" id="admin_tab_sharing" type="button" role="tab" aria-controls="admin_panel_sharing" aria-selected="false">Sharing</button>
+                        <button class="settings-tab" id="admin_tab_backups" type="button" role="tab" aria-controls="admin_panel_backups" aria-selected="false">Backups</button>
+                        <button class="settings-tab" id="admin_tab_diagnostics" type="button" role="tab" aria-controls="admin_panel_diagnostics" aria-selected="false">Diagnostics</button>
+                    </nav>
+                    <div class="settings-content admin-content" id="admin_workspace">
+                        <section class="panel settings-panel" id="admin_panel_overview" role="tabpanel" aria-labelledby="admin_tab_overview">
+                            <div class="panel-header"><div class="panel-title">Server overview</div><button class="btn btn-secondary btn-sm" id="admin_refresh" type="button">Refresh overview</button></div>
                             <div id="server_status" class="account-list"></div>
-                            <section class="settings-subpanel" aria-labelledby="server_storage_title">
-                                <div class="panel-header"><div><div class="panel-title" id="server_storage_title">Music storage limits</div><div class="stat-sub">Account quotas count unique music files first contributed by that account. Linking shared or identical files adds no quota use. Blank limits mean unlimited; the global limit and physical disk capacity still apply.</div></div></div>
-                                <div id="server_storage_summary" class="account-list"></div>
-                                <label>Global managed music limit (GiB; blank for unlimited)<input class="input" id="server_storage_global_limit" type="number" min="0" step="0.01" inputmode="decimal"></label>
-                                <div class="panel-header"><div class="panel-title">Per-account attributed storage</div></div>
-                                <div id="server_storage_accounts" class="account-list"></div>
-                                <button class="btn btn-primary btn-sm" id="server_storage_save" type="button">Save storage limits</button>
-                                <p id="server_storage_status" class="stat-sub" role="status"></p>
-                            </section>
                             <div class="panel-header"><div class="panel-title">Configured import folders</div></div>
                             <div id="server_import_roots" class="account-list"></div>
-                            <div class="panel-header"><div><div class="panel-title">Library backups</div><div class="stat-sub">Includes library and playlist data, not audio files.</div></div></div>
+                        </section>
+                        <section class="panel settings-panel" id="admin_panel_storage" role="tabpanel" aria-labelledby="admin_tab_storage" hidden>
+                            <div class="panel-header"><div><div class="panel-title">Music storage limits</div><div class="stat-sub">Account quotas count unique music files first contributed by that account. Linking shared or identical files adds no quota use. Blank limits mean unlimited; the global limit and physical disk capacity still apply.</div></div></div>
+                            <div id="server_storage_summary" class="account-list"></div>
+                            <label>Global managed music limit (GiB; blank for unlimited)<input class="input" id="server_storage_global_limit" type="number" min="0" step="0.01" inputmode="decimal"></label>
+                            <div class="panel-header"><div class="panel-title">Per-account attributed storage</div></div>
+                            <div id="server_storage_accounts" class="account-list"></div>
+                            <button class="btn btn-primary btn-sm" id="server_storage_save" type="button">Save storage limits</button>
+                            <p id="server_storage_status" class="stat-sub" role="status"></p>
+                        </section>
+                        <section class="panel settings-panel" id="admin_panel_users" role="tabpanel" aria-labelledby="admin_tab_users" hidden>
+                            <div class="panel-header"><div class="panel-title">User accounts</div></div>
+                            <form id="create_user_form" class="account-form">
+                                <label>Username<input name="username" required minlength="3" maxlength="64" autocomplete="off"></label>
+                                <label>Temporary password<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+                                <label>Confirm temporary password<input name="confirm_password" type="password" required minlength="12" autocomplete="new-password"></label>
+                                <label>Role<select name="role" class="select"><option value="user">Regular user</option><option value="admin">Administrator</option></select></label>
+                                <button class="btn btn-primary btn-sm" type="submit">Create account</button>
+                            </form>
+                            <div id="account_users" class="account-list"></div>
+                        </section>
+                        <section class="panel settings-panel" id="admin_panel_sharing" role="tabpanel" aria-labelledby="admin_tab_sharing" hidden>
+                            <div class="panel-header"><div><div class="panel-title">Collection access</div><div class="stat-sub">Grant or revoke read access to an existing collection. Account ownership and server authorization remain enforced.</div></div></div>
+                            <form id="admin_share_collection_form" class="account-form">
+                                <label>Collection<select name="collection_id" id="admin_share_collection_select" class="select" required></select></label>
+                                <label>Account<select name="user_id" id="admin_share_user_select" class="select" required></select></label>
+                                <button class="btn btn-primary btn-sm" id="admin_share_submit" type="submit">Grant read access</button>
+                            </form>
+                            <div id="admin_collection_members" class="account-list"></div>
+                        </section>
+                        <section class="panel settings-panel" id="admin_panel_backups" role="tabpanel" aria-labelledby="admin_tab_backups" hidden>
+                            <div class="panel-header"><div><div class="panel-title">Library backups</div><div class="stat-sub">Backups include library and playlist data, not audio files.</div></div></div>
                             <div class="settings-actions"><button class="btn btn-secondary btn-sm" id="server_backup_create" type="button">Create backup</button><button class="btn btn-secondary btn-sm" id="server_backup_refresh" type="button">Refresh backup list</button></div>
                             <label>Available backups<select id="server_backup_select" class="select"></select></label>
                             <button class="btn btn-secondary btn-sm" id="server_backup_restore" type="button" disabled>Restore selected backup</button>
                             <p id="server_backup_status" class="stat-sub" role="status"></p>
+                        </section>
+                        <section class="panel settings-panel" id="admin_panel_diagnostics" role="tabpanel" aria-labelledby="admin_tab_diagnostics" hidden>
+                            <div class="panel-header"><div><div class="panel-title">Service diagnostics</div><div class="stat-sub">Checks the authenticated system, storage and backup endpoints. No credentials or music filenames are included.</div></div><button class="btn btn-secondary btn-sm" id="admin_run_diagnostics" type="button">Run checks</button></div>
+                            <div id="admin_diagnostics_results" class="account-list" role="status" aria-live="polite"><div class="empty">Run checks to inspect service availability.</div></div>
                         </section>
                     </div>
                 </div>
@@ -692,7 +722,8 @@
         ];
 
         const state = {
-            view: "library", // home | library | import | playlists | stats | account
+            view: "library", // home | library | import | playlists | stats | account | admin
+            adminSection: "overview",
             library: null,
             playlists: [],
             smartPlaylists: [],
@@ -1993,6 +2024,7 @@
         }
 
         function setView(view) {
+            if (view === "admin" && state.library?.context?.role !== "admin") { toast("Administrator access is required."); return; }
             if (view !== state.view) {state.homeRequest++;state.libraryRuleRequest++;state.playlistRequest++;state.playlistPlayRequest++;state.statsRequest++;}
             state.view = view;
             $("#nav_home").classList.toggle("active", view === "home");
@@ -2008,6 +2040,7 @@
             $("#view_playlists").hidden = view !== "playlists";
             $("#view_stats").hidden = view !== "stats";
             $("#view_account").hidden = view !== "account";
+            $("#view_admin").hidden = view !== "admin";
             $("#library_controls").hidden = view !== "library";
             for (const button of $$(".rail-nav .rail-item")) {
                 if (button.classList.contains("active")) button.setAttribute("aria-current", "page");
@@ -2039,6 +2072,10 @@
                 setText($("#view_title"), "Statistics");
                 renderStats();
                 loadStatsActivity();
+            } else if (view === "admin") {
+                setText($("#view_title"), "Administration");
+                setText($("#view_status"), "Restricted server workspace");
+                renderAdmin().catch(err => toast(err.message || err));
             } else {
                 setText($("#view_title"), "Settings");
                 setText($("#view_status"), "Playback, appearance, account and access controls");
@@ -2455,8 +2492,8 @@
         }
 
         function switchSettingsTab(name) {
-            const sections = ["playback", "connection", "appearance", "home", "account", "devices", "library", "server"];
-            if (!sections.includes(name) || (name === "server" && state.library?.context?.role !== "admin")) return;
+            const sections = ["playback", "connection", "appearance", "home", "account", "devices", "library"];
+            if (!sections.includes(name)) return;
             for (const section of sections) {
                 const button = $("#settings_tab_" + section);
                 const panel = $("#settings_panel_" + section);
@@ -2512,11 +2549,11 @@
             if (!Number.isFinite(gib) || gib < 0 || gib > Number.MAX_SAFE_INTEGER / BYTES_PER_GIB) throw new Error(`${label} must be a non-negative GiB value or blank for unlimited.`);
             return Math.round(gib * BYTES_PER_GIB);
         }
-        function renderStorage(storage) {
+        function renderStorage(storage, includeServer = true) {
             const own = storage.account || {};
             setText($("#account_storage_usage"), `Attributed physical music: ${fmtBytes(own.attributed_bytes)} · ${own.unlimited ? "Unlimited account allowance" : `${fmtBytes(own.remaining_bytes)} remaining of ${fmtBytes(own.limit_bytes)}`}. Identical files already stored and shared-library access use no additional account quota.`);
             const server = storage.server;
-            if (!server) {
+            if (!includeServer || !server) {
                 $("#server_storage_summary").innerHTML = "";
                 $("#server_storage_accounts").innerHTML = "";
                 $("#server_storage_global_limit").value = "";
@@ -2554,11 +2591,26 @@
             }
         }
 
+        function switchAdminTab(name) {
+            const sections = ["overview", "storage", "users", "sharing", "backups", "diagnostics"];
+            if (!sections.includes(name)) return;
+            state.adminSection = name;
+            for (const section of sections) {
+                const button = $("#admin_tab_" + section);
+                const panel = $("#admin_panel_" + section);
+                button.classList.toggle("active", section === name);
+                button.setAttribute("aria-selected", String(section === name));
+                panel.hidden = section !== name;
+            }
+        }
+
         async function renderAccount() {
             const context = state.library?.context || {};
+            const isAdmin = context.role === "admin";
             setText($("#account_identity"), `${context.username || context.user_id || "Account"} · ${context.role || "user"}`);
+            $("#account_open_admin").hidden = !isAdmin;
             const [deviceResult, sessionResult, collectionResult, storageResult] = await Promise.all([apiGet("/api/devices"), apiGet("/auth/sessions"), apiGet("/api/collections"), apiGet("/api/storage")]);
-            renderStorage(storageResult);
+            renderStorage(storageResult, false);
             state.currentAuthSessionId = sessionResult.current_session_id || "";
             $("#account_devices").innerHTML = (deviceResult.devices || []).map(device => `
                 <div class="account-row"><div><strong>${escapeHtml(device.name)}</strong><small>${device.revoked_at ? "Revoked" : "Active"}${device.id === state.playbackDeviceId ? " · This browser" : ""}</small></div>
@@ -2569,30 +2621,25 @@
                 <div class="account-row"><div><strong>${session.id === sessionResult.current_session_id ? "This session" : `Session ${escapeHtml(session.id.slice(0, 8))}`}</strong><small>${session.device_id ? escapeHtml(deviceNames.get(session.device_id) || "Registered device") + " · " : ""}Last active ${escapeHtml(session.last_seen_at || session.created_at || "")}${session.revoked_at ? " · Revoked" : ""}</small></div>
                 ${session.revoked_at ? "" : `<button class="btn btn-secondary btn-sm" type="button" data-account-action="revoke-session" data-id="${escapeHtml(session.id)}">Revoke</button>`}</div>
             `).join("") || `<div class="empty">No sessions found.</div>`;
-            const isAdmin = context.role === "admin";
-            $("#admin_accounts_panel").hidden = !isAdmin;
-            $("#settings_tab_server").hidden = !isAdmin;
-            const manageableCollections = (collectionResult.collections || []).filter(collection => isAdmin || collection.owner_user_id === context.user_id);
-            $("#share_collection_panel").hidden = manageableCollections.length === 0;
-            $("#account_collections").innerHTML = (collectionResult.collections || []).map(collection => `
+            const collections = collectionResult.collections || [];
+            const manageableCollections = collections.filter(collection => collection.owner_user_id === context.user_id);
+            $("#share_collection_panel").hidden = isAdmin || manageableCollections.length === 0;
+            $("#account_collections").innerHTML = collections.map(collection => `
                 <div class="account-row"><div><strong>${escapeHtml(collection.name)}</strong><small>${escapeHtml(collection.visibility)} · ${collection.owner_user_id === context.user_id ? "Owned by you" : `Shared by ${escapeHtml(collection.owner_username || "another account")}`}</small></div></div>
             `).join("") || `<div class="empty">No accessible collections.</div>`;
-            const [memberResults, shareTargetResult] = manageableCollections.length ? await Promise.all([
+            const [memberResults, shareTargetResult] = manageableCollections.length && !isAdmin ? await Promise.all([
                 Promise.all(manageableCollections.map(collection => apiGet(`/api/collections/${encodeURIComponent(collection.id)}/members`))),
-                isAdmin ? Promise.resolve(null) : apiGet(`/api/collections/${encodeURIComponent(manageableCollections[0].id)}/share-targets`)
+                apiGet(`/api/collections/${encodeURIComponent(manageableCollections[0].id)}/share-targets`)
             ]) : [[], null];
-            let shareUsers = shareTargetResult?.users || [];
-            if (isAdmin) {
-                const [result, health, roots] = await Promise.all([apiGet("/api/users"), apiGet("/api/system/info"), apiGet("/api/library/import-roots")]);
-                shareUsers = result.users || [];
-                $("#account_users").innerHTML = (result.users || []).map(user => `
-                    <div class="account-row"><div><strong>${escapeHtml(user.username)}</strong><small>${escapeHtml(user.role)} · ${user.active ? "Active" : "Disabled"}</small></div>
-                    ${(user.id !== context.user_id || user.role !== "admin") ? `<button class="btn btn-secondary btn-sm" type="button" data-account-action="toggle-user" data-id="${escapeHtml(user.id)}" data-active="${user.active ? "1" : "0"}">${user.active ? "Disable" : "Enable"}</button>` : ""}</div>
-                `).join("") || `<div class="empty">No accounts found.</div>`;
-                $("#server_status").innerHTML = `<div class="account-row"><div><strong>${health.mode === "remote" ? "Remote mode · HTTPS enforced" : "Local mode"}</strong><small>Bind ${escapeHtml(health.bind_host)} · port ${escapeHtml(health.port)} · range streaming ${health.capabilities?.range_streaming ? "on" : "off"}</small></div></div><div class="account-row"><div><strong>Media transcoding support</strong><small>${health.has_ffmpeg ? "FFmpeg available" : "FFmpeg not installed"}</small></div></div><div class="account-row"><div><strong>Storage root</strong><small>${escapeHtml(health.paths?.media_root || "Unavailable")}</small></div></div>`;
-                $("#server_import_roots").innerHTML = (roots.roots || []).map(root => `<div class="account-row"><div><strong>${escapeHtml(root.name)}</strong><small>Configured on host · read-only</small></div></div>`).join("") || `<div class="empty">No configured import folders.</div>`;
-                await loadServerBackups();
-            } else {
+            $("#share_collection_select").innerHTML = manageableCollections.map(collection => `<option value="${escapeHtml(collection.id)}">${escapeHtml(collection.name)} · you</option>`).join("");
+            const shareTargets = (shareTargetResult?.users || []).filter(user => user.active !== false && user.id !== context.user_id);
+            $("#share_user_select").innerHTML = shareTargets.map(user => `<option value="${escapeHtml(user.id)}">${escapeHtml(user.username)}</option>`).join("") || `<option value="">No other active accounts</option>`;
+            $("#account_share_submit").disabled = !manageableCollections.length || !shareTargets.length;
+            $("#collection_members").innerHTML = manageableCollections.map((collection, index) => {
+                const members = memberResults[index]?.members || [];
+                return `<div class="account-group"><strong>${escapeHtml(collection.name)}</strong>${members.map(member => `<div class="account-row"><div><span>${escapeHtml(member.username)}</span><small>${member.active ? "Can read" : "Account disabled"}</small></div><button class="btn btn-secondary btn-sm" type="button" data-account-action="revoke-member" data-id="${escapeHtml(member.user_id)}" data-collection="${escapeHtml(collection.id)}">Revoke access</button></div>`).join("") || `<div class="empty">No shared accounts.</div>`}</div>`;
+            }).join("") || "";
+            if (!isAdmin) {
                 $("#account_users").innerHTML = "";
                 $("#server_status").innerHTML = "";
                 $("#server_import_roots").innerHTML = "";
@@ -2600,12 +2647,48 @@
                 $("#server_backup_restore").disabled = true;
                 $("#server_backup_status").textContent = "";
             }
-            $("#share_collection_select").innerHTML = manageableCollections.map(collection => `<option value="${escapeHtml(collection.id)}">${escapeHtml(collection.name)} · ${escapeHtml(collection.owner_username || "you")}</option>`).join("");
-            $("#share_user_select").innerHTML = shareUsers.filter(user => user.active !== false && user.id !== context.user_id).map(user => `<option value="${escapeHtml(user.id)}">${escapeHtml(user.username)}</option>`).join("");
-            $("#collection_members").innerHTML = manageableCollections.map((collection, index) => {
-                    const members = memberResults[index]?.members || [];
-                    return `<div class="account-group"><strong>${escapeHtml(collection.name)}</strong>${members.map(member => `<div class="account-row"><div><span>${escapeHtml(member.username)}</span><small>${member.active ? "Can read" : "Account disabled"}</small></div><button class="btn btn-secondary btn-sm" type="button" data-account-action="revoke-member" data-id="${escapeHtml(member.user_id)}" data-collection="${escapeHtml(collection.id)}">Revoke access</button></div>`).join("") || `<div class="empty">No shared accounts.</div>`}</div>`;
-                }).join("") || "";
+        }
+
+        async function renderAdmin() {
+            if (state.library?.context?.role !== "admin") { setView("account"); toast("Administrator access is required."); return; }
+            const context = state.library.context;
+            const [userResult, health, roots, storage, collectionResult] = await Promise.all([
+                apiGet("/api/users"), apiGet("/api/system/info"), apiGet("/api/library/import-roots"), apiGet("/api/storage"), apiGet("/api/collections")
+            ]);
+            renderStorage(storage, true);
+            $("#account_users").innerHTML = (userResult.users || []).map(user => `
+                <div class="account-row"><div><strong>${escapeHtml(user.username)}</strong><small>${escapeHtml(user.role)} · ${user.active ? "Active" : "Disabled"}</small></div>
+                ${(user.id !== context.user_id || user.role !== "admin") ? `<button class="btn btn-secondary btn-sm" type="button" data-account-action="toggle-user" data-id="${escapeHtml(user.id)}" data-active="${user.active ? "1" : "0"}">${user.active ? "Disable" : "Enable"}</button>` : ""}</div>
+            `).join("") || `<div class="empty">No accounts found.</div>`;
+            $("#server_status").innerHTML = `<div class="account-row"><div><strong>${health.mode === "remote" ? "Remote mode · HTTPS enforced" : "Local mode"}</strong><small>Bind ${escapeHtml(health.bind_host)} · port ${escapeHtml(health.port)} · range streaming ${health.capabilities?.range_streaming ? "on" : "off"}</small></div></div><div class="account-row"><div><strong>Media transcoding support</strong><small>${health.has_ffmpeg ? "FFmpeg available" : "FFmpeg not installed"}</small></div></div><div class="account-row"><div><strong>Storage root</strong><small>${escapeHtml(health.paths?.media_root || "Unavailable")}</small></div></div>`;
+            $("#server_import_roots").innerHTML = (roots.roots || []).map(root => `<div class="account-row"><div><strong>${escapeHtml(root.name)}</strong><small>Configured on host · read-only</small></div></div>`).join("") || `<div class="empty">No configured import folders.</div>`;
+            const collections = collectionResult.collections || [];
+            const users = userResult.users || [];
+            $("#admin_share_collection_select").innerHTML = collections.map(collection => `<option value="${escapeHtml(collection.id)}">${escapeHtml(collection.name)} · ${escapeHtml(collection.owner_username || "unknown owner")}</option>`).join("") || `<option value="">No collections available</option>`;
+            const shareTargets = users.filter(user => user.active && user.id !== context.user_id);
+            $("#admin_share_user_select").innerHTML = shareTargets.map(user => `<option value="${escapeHtml(user.id)}">${escapeHtml(user.username)}</option>`).join("") || `<option value="">Create or enable another account first</option>`;
+            $("#admin_share_submit").disabled = !collections.length || !shareTargets.length;
+            const memberResults = await Promise.all(collections.map(collection => apiGet(`/api/collections/${encodeURIComponent(collection.id)}/members`)));
+            $("#admin_collection_members").innerHTML = collections.map((collection, index) => {
+                const members = memberResults[index]?.members || [];
+                return `<div class="account-group"><strong>${escapeHtml(collection.name)} · ${escapeHtml(collection.owner_username || "unknown owner")}</strong>${members.map(member => `<div class="account-row"><div><span>${escapeHtml(member.username)}</span><small>${member.active ? "Can read" : "Account disabled"}</small></div><button class="btn btn-secondary btn-sm" type="button" data-account-action="admin-revoke-member" data-id="${escapeHtml(member.user_id)}" data-collection="${escapeHtml(collection.id)}">Revoke access</button></div>`).join("") || `<div class="empty">No shared accounts.</div>`}</div>`;
+            }).join("") || `<div class="empty">No collections are available to share.</div>`;
+            await loadServerBackups();
+            switchAdminTab(state.adminSection);
+        }
+
+        async function runAdminDiagnostics() {
+            if (state.library?.context?.role !== "admin") { toast("Administrator access is required."); return; }
+            const results = $("#admin_diagnostics_results");
+            setText(results, "Checking system information, storage accounting and backup index…");
+            const checks = [
+                ["System information", "/api/system/info"], ["Storage accounting", "/api/storage"], ["Backup index", "/api/backups"]
+            ];
+            const settled = await Promise.all(checks.map(async ([name, url]) => {
+                try { await apiGet(url); return {name, ok:true}; }
+                catch (error) { return {name, ok:false, status:error.status === 401 ? "Sign-in required" : error.status === 403 ? "Administrator access denied" : error.network ? "Server unreachable" : `Request failed${error.status ? ` (${error.status})` : ""}`}; }
+            }));
+            results.innerHTML = settled.map(row => `<div class="account-row"><div><strong>${escapeHtml(row.name)}</strong><small>${row.ok ? "Available · authenticated response received" : escapeHtml(row.status)}</small></div></div>`).join("");
         }
 
         function renderQueue() {
@@ -3899,6 +3982,7 @@
         $("#btn_logout").addEventListener("click", async () => {
             await signOutCurrentBrowser();
         });
+        $("#account_open_admin").addEventListener("click", () => setView("admin"));
         $("#create_user_form").addEventListener("submit", async event => {
             event.preventDefault();
             const form = event.currentTarget;
@@ -3908,7 +3992,7 @@
             try {
                 await apiSend("/api/users", "POST", data);
                 form.reset();
-                await renderAccount();
+                await renderAdmin();
                 toast("Account created");
             } catch (err) { toast(err.message || err); }
         });
@@ -3923,7 +4007,19 @@
                 await renderAccount();
             } catch (err) { toast(err.message || err); }
         });
-        document.querySelector(".settings-layout").addEventListener("click", async event => {
+        $("#admin_share_collection_form").addEventListener("submit", async event => {
+            event.preventDefault();
+            const collectionId = $("#admin_share_collection_select").value;
+            const userId = $("#admin_share_user_select").value;
+            if (!collectionId || !userId) return;
+            try {
+                await apiSend(`/api/collections/${encodeURIComponent(collectionId)}/members`, "POST", { user_id: userId });
+                toast("Collection access granted");
+                await renderAdmin();
+                switchAdminTab("sharing");
+            } catch (err) { toast(err.message || err); }
+        });
+        document.querySelectorAll(".settings-layout").forEach(layout => layout.addEventListener("click", async event => {
             const button = event.target.closest("button[data-account-action]");
             if (!button) return;
             const id = button.dataset.id;
@@ -3944,16 +4040,26 @@
                     const collectionId = button.dataset.collection;
                     if (!window.confirm("Remove this account's access to the selected collection?")) return;
                     await apiSend(`/api/collections/${encodeURIComponent(collectionId)}/members/${encodeURIComponent(id)}`, "DELETE", null);
+                } else if (button.dataset.accountAction === "admin-revoke-member") {
+                    const collectionId = button.dataset.collection;
+                    if (!window.confirm("Remove this account's access to the selected collection?")) return;
+                    await apiSend(`/api/collections/${encodeURIComponent(collectionId)}/members/${encodeURIComponent(id)}`, "DELETE", null);
                 }
-                await renderAccount();
+                if (state.view === "admin") await renderAdmin();
+                else await renderAccount();
             } catch (err) {
                 toast(err.message || err);
                 if (String(err.message || err).includes("authentication_required")) window.location.href = "/auth/login";
             }
-        });
-        for (const section of ["playback", "connection", "appearance", "home", "account", "devices", "library", "server"]) {
+        }));
+        for (const section of ["playback", "connection", "appearance", "home", "account", "devices", "library"]) {
             $("#settings_tab_" + section).addEventListener("click", () => switchSettingsTab(section));
         }
+        for (const section of ["overview", "storage", "users", "sharing", "backups", "diagnostics"]) {
+            $("#admin_tab_" + section).addEventListener("click", () => switchAdminTab(section));
+        }
+        $("#admin_refresh").addEventListener("click", () => renderAdmin().catch(err => toast(err.message || err)));
+        $("#admin_run_diagnostics").addEventListener("click", () => runAdminDiagnostics().catch(err => toast(err.message || err)));
         $("#settings_connection_retry").addEventListener("click", async () => {
             const button = $("#settings_connection_retry");
             const status = $("#settings_connection_retry_status");
