@@ -1,5 +1,12 @@
 # Project status
 
+## V2 stabilization — checkpoint `692fdb6` (2026-12-12)
+
+- A disposable legacy database reproduced a listening-history defect: the default admin could see and stream a catalog track while its event was rejected because normalized library links were absent. Event writes now honor that same admin-only compatibility view when there are no normalized links. The new regression checks actual advertised hash/size against streamed bytes, idempotent retry, and rejection for another account.
+- Verification at `692fdb6`: Python 99 tests, 0 failures, 1 environment-related skip; browser UI 49/49; the 120-track Chrome/API workflow passed with no JavaScript exceptions or horizontal overflow. Existing Android JVM/instrumentation results are from `23381db`; the focused Android HTTPS rerun could not start because ADB had no connected emulator.
+- This confirms a server compatibility defect consistent with the previously observed rejected-event symptom, but the phone's already-pending event IDs/payloads were not inspected, so their exact cause is unconfirmed. The Pixel was not accessed.
+- Latest debug APK: Android source `23381db`, [app-debug.apk](../android/app/build/outputs/apk/debug/app-debug.apk), SHA-256 `40ECC392EE0BEC0AB580E60FB2C6B67F000CC8531F80B0C1F26DE3379FDE0B9E`. No Android source changed in `692fdb6`.
+
 ## V2 browser playback workspace — checkpoint `c2f27d9` (2026-12-12)
 
 - The desktop playback panel now has per-account **Now**, **Queue** and **Audio Studio** views. The bottom player's Audio button opens Audio Studio directly; Settings retains an Audio Studio shortcut and the separate smart-shuffle controls.
