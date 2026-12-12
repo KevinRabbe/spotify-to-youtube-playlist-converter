@@ -282,13 +282,12 @@ class AndroidLibrarySwipeIntegrationTest {
             assertEquals("Removing a download must not delete its server library track", 1, api.loadLibrary().tracks.size)
 
             onElement { contentDescription == "Library" }.click()
-            checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 5_000L))
-            onElement { textAsString() == "More" }.click()
-            checkNotNull(device.wait(Until.findObject(By.text("Remove from library")), 5_000L)) {
-                "Track context actions did not expose library removal."
-            }.click()
+            val removableTrack = checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 5_000L))
+            val swipeBounds = removableTrack.visibleBounds
+            assertTrue("The track title must have room for a deliberate left swipe", swipeBounds.width() >= 160)
+            device.swipe(swipeBounds.right - 12, swipeBounds.centerY(), swipeBounds.left + 12, swipeBounds.centerY(), 10)
             checkNotNull(device.wait(Until.findObject(By.textContains("Remove AVD FastAPI fixture from your library?")), 5_000L)) {
-                "Library removal did not ask for confirmation."
+                "Swiping left on a Library track did not ask for confirmation before removing it."
             }
             assertTrue("Removal confirmation must state that server audio is kept", device.findObjects(By.textContains("server’s audio file is kept")).isNotEmpty())
             val removeButton = device.findObjects(By.clazz(Button::class.java))
