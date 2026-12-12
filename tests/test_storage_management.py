@@ -99,6 +99,53 @@ class StorageManagementTests(unittest.TestCase):
         self.assertEqual(other_account.json()["songs"], {})
         self.assertEqual(self.user.get("/library/song/legacy").status_code, 404)
 
+    def test_legacy_admin_catalog_without_library_items_accepts_listening_events(self):
+        # The legacy admin library remains visible when this older database
+        # has no normalized library links. Listening writes must honor that
+        # same compatibility scope instead of leaving valid offline events
+        # permanently rejected on the device.
+        track_id = "abcDEF12345"
+        audio = b"legacy audio for listening-event compatibility"
+        with open(os.path.join(main.SONGS_DIR, f"{track_id}.mp3"), "wb") as stream:
+            stream.write(audio)
+        state = database.load_state(main._database_path())
+        state["catalog"]["songs"][track_id] = {
+            "title": "Legacy compatibility track",
+            "filename": f"{track_id}.mp3",
+        }
+        state["user_libraries"][main.DEFAULT_USER_ID] = []
+        database.save_state(main._database_path(), state, main.SONGS_DIR, main.DEFAULT_USER_ID)
+        with database.connection(main._database_path()) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM library_items").fetchone()[0], 0)
+
+        library = self.admin.get("/api/library").json()
+        self.assertIn(track_id, library["songs"])
+        self.assertEqual(library["songs"][track_id]["content_sha256"], hashlib.sha256(audio).hexdigest())
+        self.assertEqual(library["songs"][track_id]["byte_size"], len(audio))
+        self.assertEqual(self.admin.get(f"/library/song/{track_id}").content, audio)
+        event = {
+            "id": "f" * 32,
+            "track_id": track_id,
+            "event_type": "played",
+            "listened_ms": 45000,
+            "occurred_at": "2026-12-12T12:00:00Z",
+        }
+        response = self.admin.post("/api/listening-events", json={"events": [event]})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["accepted"], [event["id"]])
+        self.assertEqual(response.json()["rejected"], [])
+        retried = self.admin.post("/api/listening-events", json={"events": [event]})
+        self.assertEqual(retried.json()["accepted"], [event["id"]])
+        with database.connection(main._database_path()) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM listening_events WHERE id=?", (event["id"],)).fetchone()[0], 1)
+
+        # The admin's compatibility access must not transfer to a normal
+        # account that has no collection membership.
+        denied = self.user.post("/api/listening-events", json={"events": [event]})
+        self.assertEqual(denied.status_code, 200, denied.text)
+        self.assertEqual(denied.json()["accepted"], [])
+        self.assertEqual(denied.json()["rejected"], [event["id"]])
+
     def test_import_preserves_legacy_admin_catalog_when_library_items_are_empty(self):
         # Importing into a legacy catalog with no normalized collection links
         # must migrate the existing visible tracks as well as the new track.

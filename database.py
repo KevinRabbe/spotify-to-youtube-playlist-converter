@@ -812,6 +812,7 @@ def record_listening_event(
     listened_ms: int = 0,
     event_id: str | None = None,
     event_type: str = "played",
+    allow_legacy_admin_fallback: bool = False,
 ) -> bool:
     initialize(path)
     event_type = str(event_type or "played")
@@ -828,6 +829,40 @@ def record_listening_event(
             "AND (collections.owner_user_id=? OR collection_members.user_id=?)",
             (legacy_track_id, user_id, user_id),
         ).fetchone()
+        if row is None and allow_legacy_admin_fallback:
+            # The original single-user admin library has a compatibility view
+            # when its normalized collection projection is empty. Keep event
+            # authorization consistent with that view, but only for the
+            # explicitly designated default-admin caller. Never use this path
+            # once any normalized library links exist.
+            account = conn.execute(
+                "SELECT role, active FROM users WHERE id=?", (user_id,)
+            ).fetchone()
+            normalized_access = conn.execute(
+                "SELECT 1 FROM library_items "
+                "JOIN collections ON collections.id=library_items.collection_id "
+                "LEFT JOIN collection_members ON collection_members.collection_id=collections.id "
+                "WHERE collections.owner_user_id=? OR collection_members.user_id=? LIMIT 1",
+                (user_id, user_id),
+            ).fetchone()
+            legacy = conn.execute("SELECT state_json FROM legacy_state WHERE id=1").fetchone()
+            legacy_visible = False
+            if account and str(account["role"]) == "admin" and int(account["active"]) == 1 and not normalized_access and legacy:
+                try:
+                    state = json.loads(str(legacy["state_json"]))
+                    catalog_songs = ((state.get("catalog") or {}).get("songs") or {})
+                    exclusions = state.get("legacy_catalog_exclusions")
+                    excluded = set(exclusions.get(user_id) or []) if isinstance(exclusions, dict) else set()
+                    legacy_visible = isinstance(catalog_songs, dict) and legacy_track_id in catalog_songs and legacy_track_id not in excluded
+                except (AttributeError, TypeError, ValueError):
+                    legacy_visible = False
+            if legacy_visible:
+                row = conn.execute(
+                    "SELECT tracks.id AS track_id FROM track_source_ids "
+                    "JOIN tracks ON tracks.id=track_source_ids.track_id "
+                    "WHERE track_source_ids.source='legacy' AND track_source_ids.source_id=?",
+                    (legacy_track_id,),
+                ).fetchone()
         if row is None:
             return False
         event_id = str(event_id or uuid.uuid4().hex)

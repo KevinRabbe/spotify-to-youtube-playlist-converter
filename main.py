@@ -1023,6 +1023,7 @@ async def api_sync_listening_events(request: Request):
         saved = database.record_listening_event(
             _database_path(), user_id, track_id, occurred_at, listened_ms,
             event_id=event_id, event_type=event_type,
+            allow_legacy_admin_fallback=(user_id == DEFAULT_USER_ID),
         )
         (accepted if saved else rejected).append(event_id)
     return JSONResponse({"ok": True, "accepted": accepted, "rejected": rejected})
