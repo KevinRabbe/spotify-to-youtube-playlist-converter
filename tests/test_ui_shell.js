@@ -65,7 +65,7 @@ test("actual inline browser script parses and IDs remain unique",()=>{
     assert.equal((html.match(/<audio id="audio"/g)||[]).length,1);
 });
 test("approved shell bindings and distinct playlist search are present",()=>{
-    for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_close_inspector","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search","library_scope","library_column_album","library_column_plays","library_column_duration","library_columns_reset","settings_density","settings_audio_eq_enabled","settings_audio_normalization","settings_audio_reset","settings_audio_band_60","settings_audio_band_250","settings_audio_band_1000","settings_audio_band_4000","settings_audio_band_16000","account_storage_usage","server_storage_summary","server_storage_global_limit","server_storage_accounts","server_storage_save"]) assert.match(html,new RegExp('id="'+id+'"'));
+    for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_open_audio_studio","btn_close_inspector","inspector_tab_now","inspector_tab_queue","inspector_tab_audio","inspector_view_now","inspector_view_queue","inspector_view_audio","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search","library_scope","library_column_album","library_column_plays","library_column_duration","library_columns_reset","settings_density","settings_audio_eq_enabled","settings_audio_normalization","settings_audio_reset","settings_audio_band_60","settings_audio_band_250","settings_audio_band_1000","settings_audio_band_4000","settings_audio_band_16000","account_storage_usage","server_storage_summary","server_storage_global_limit","server_storage_accounts","server_storage_save"]) assert.match(html,new RegExp('id="'+id+'"'));
     assert.match(html,/Your storage allowance/);
     assert.match(html,/unique music files first contributed/);
     assert.ok(html.includes('playPlaylistRows(data,rows,rows[idx].video_id)'));
@@ -93,6 +93,21 @@ test("browser audio effects persist by account and keep optional processing off 
     assert.deepEqual(a.app.getBrowserAudioSettings(),{equalizerEnabled:true,bands:[-2,-1,3,2,-1],normalizationEnabled:true});
     a.app.resetBrowserAudioSettings();
     assert.deepEqual(a.app.getBrowserAudioSettings(),{equalizerEnabled:false,bands:[0,0,0,0,0],normalizationEnabled:false});
+});
+test("playback workspace tabs persist and keep one view active",async()=>{
+    const a=createHarness(html,ui);await settle();
+    assert.equal(a.app.state.playbackPanelView,"now");
+    assert.equal(a.get("inspector_view_now").hidden,false);
+    assert.equal(a.get("inspector_view_queue").hidden,true);
+    a.get("inspector_tab_audio").emit("click");
+    assert.equal(a.app.state.playbackPanelView,"audio");
+    assert.equal(a.get("inspector_view_audio").hidden,false);
+    assert.equal(a.get("inspector_tab_audio").getAttribute("aria-selected"),"true");
+    assert.equal(a.storage.get("playback_panel_view:test-user"),"audio");
+    a.get("inspector_tab_queue").emit("click");
+    assert.equal(a.get("inspector_view_audio").hidden,true);
+    assert.equal(a.get("inspector_view_queue").hidden,false);
+    assert.equal(a.storage.get("playback_panel_view:test-user"),"queue");
 });
 test("library collection scope filters rows and column choices persist by account",async()=>{
     const a=createHarness(html,ui);await settle();

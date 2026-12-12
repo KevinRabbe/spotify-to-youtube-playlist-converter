@@ -253,23 +253,9 @@
                     <div class="settings-content">
                         <section class="panel settings-panel" id="settings_panel_playback" role="tabpanel" aria-labelledby="settings_tab_playback">
                             <div class="panel-header"><div class="panel-title">Playback</div></div>
-                            <p class="stat-sub">Use the persistent player for play, pause, skip, shuffle, repeat, seek and volume. Equalizer and normalization settings apply in this browser on this device.</p>
+                            <p class="stat-sub">Use the persistent player for play, pause, skip, shuffle, repeat, seek and volume. Open Audio Studio from the player for this browser's equalizer, normalization and crossfade settings.</p>
                             <fieldset class="settings-smart-shuffle"><legend>Smart shuffle</legend><label><input id="settings_shuffle_artist" type="checkbox" checked> Avoid consecutive tracks by the same artist where possible</label><label><input id="settings_shuffle_favorites" type="checkbox"> Favor favorites</label><label><input id="settings_shuffle_discovery" type="checkbox"> Surface less-played and long-unheard tracks</label><label><input id="settings_shuffle_skips" type="checkbox"> Down-rank frequently skipped tracks</label></fieldset>
-                            <fieldset class="settings-audio-controls"><legend>Equalizer and volume</legend>
-                                <label><input id="settings_audio_eq_enabled" type="checkbox"> Enable five-band equalizer</label>
-                                <div class="settings-actions" aria-label="Equalizer presets"><button class="btn btn-secondary btn-sm" type="button" data-audio-preset="Flat">Flat</button><button class="btn btn-secondary btn-sm" type="button" data-audio-preset="Bass">Bass</button><button class="btn btn-secondary btn-sm" type="button" data-audio-preset="Vocal">Vocal</button><button class="btn btn-secondary btn-sm" type="button" data-audio-preset="Treble">Treble</button><button class="btn btn-secondary btn-sm" type="button" id="settings_audio_reset">Reset</button></div>
-                                <div class="audio-band-settings">
-                                    <label for="settings_audio_band_60">Bass · 60 Hz</label><input id="settings_audio_band_60" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_60_value">0 dB</output>
-                                    <label for="settings_audio_band_250">Low mid · 250 Hz</label><input id="settings_audio_band_250" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_250_value">0 dB</output>
-                                    <label for="settings_audio_band_1000">Mid · 1 kHz</label><input id="settings_audio_band_1000" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_1000_value">0 dB</output>
-                                    <label for="settings_audio_band_4000">Upper mid · 4 kHz</label><input id="settings_audio_band_4000" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_4000_value">0 dB</output>
-                                    <label for="settings_audio_band_16000">Treble · 16 kHz</label><input id="settings_audio_band_16000" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_16000_value">0 dB</output>
-                                </div>
-                                <label><input id="settings_audio_normalization" type="checkbox"> Normalize track loudness (target −18 dBFS)</label>
-                                <p id="settings_audio_status" class="stat-sub" role="status">Effects are off by default. Audio effects start after you press Play.</p>
-                            </fieldset>
-                            <label class="field" for="settings_crossfade_seconds">Crossfade<input id="settings_crossfade_seconds" type="range" min="0" max="8" step="1" value="0"><output id="settings_crossfade_value">Off</output></label>
-                            <p class="stat-sub">Crossfade overlaps the next queued stream without saving it offline. Set it to Off for natural transitions.</p>
+                            <button class="btn btn-secondary" id="settings_open_audio_studio" type="button">Open Audio Studio</button>
                         </section>
                         <section class="panel settings-panel" id="settings_panel_appearance" role="tabpanel" aria-labelledby="settings_tab_appearance" hidden>
                             <div class="panel-header"><div class="panel-title">Appearance and layout</div></div>
@@ -347,10 +333,15 @@
             </section>
         </main>
 
-        <!-- Inspector: Now Playing + Queue -->
-        <aside class="inspector" id="inspector" aria-label="Now playing and queue">
-             <div class="panel-resize" id="queue_resize" role="separator" aria-label="Resize queue" aria-orientation="vertical" aria-valuemin="260" aria-valuemax="440" tabindex="0"></div>
-             <div class="inspector-heading"><span>Playback</span><button class="icon-btn" id="btn_close_inspector" type="button" aria-label="Close playback panel" title="Close playback panel" data-icon="close"></button></div>
+        <!-- Playback workspace: Now Playing, Queue and Audio Studio -->
+        <aside class="inspector" id="inspector" aria-label="Playback workspace">
+            <div class="panel-resize" id="queue_resize" role="separator" aria-label="Resize playback panel" aria-orientation="vertical" aria-valuemin="260" aria-valuemax="440" tabindex="0"></div>
+            <div class="inspector-heading"><div class="inspector-tabs" role="tablist" aria-label="Playback workspace">
+                <button class="inspector-tab active" id="inspector_tab_now" type="button" role="tab" aria-controls="inspector_view_now" aria-selected="true" aria-label="Now Playing" data-inspector-tab="now">Now</button>
+                <button class="inspector-tab" id="inspector_tab_queue" type="button" role="tab" aria-controls="inspector_view_queue" aria-selected="false" data-inspector-tab="queue">Queue</button>
+                <button class="inspector-tab" id="inspector_tab_audio" type="button" role="tab" aria-controls="inspector_view_audio" aria-selected="false" aria-label="Audio Studio" data-inspector-tab="audio">Audio</button>
+            </div><button class="icon-btn" id="btn_close_inspector" type="button" aria-label="Close playback panel" title="Close playback panel" data-icon="close"></button></div>
+            <section class="inspector-view" id="inspector_view_now" role="tabpanel" aria-labelledby="inspector_tab_now">
             <section class="panel panel-compact np-card">
                 <div class="np-row">
                     <div class="np-art" id="np_art"></div>
@@ -376,7 +367,8 @@
                 </div>
                 <div class="recent-list" id="recent_list"></div>
             </section>
-
+            </section>
+            <section class="inspector-view" id="inspector_view_queue" role="tabpanel" aria-labelledby="inspector_tab_queue" hidden>
             <section class="panel queue-card">
                 <div class="panel-header">
                     <div class="panel-title">Queue</div>
@@ -387,6 +379,25 @@
                     </div>
                 </div>
                 <div class="playback-actions"><span id="listening_sync_status" role="status"></span><button class="btn btn-secondary btn-sm" id="btn_retry_audio" type="button" hidden>Retry current track</button></div><div class="queue-list" id="queue_list"></div>
+            </section>
+            </section>
+            <section class="inspector-view inspector-audio-view" id="inspector_view_audio" role="tabpanel" aria-labelledby="inspector_tab_audio" hidden>
+                <div class="panel-header"><div><div class="panel-title">Audio Studio</div><div class="stat-sub">Changes apply in this browser on this device. Current volume stays in the player bar.</div></div></div>
+                <fieldset class="settings-audio-controls"><legend>Equalizer and normalization</legend>
+                    <label><input id="settings_audio_eq_enabled" type="checkbox"> Enable five-band equalizer</label>
+                    <div class="settings-actions" aria-label="Equalizer presets"><button class="btn btn-secondary btn-sm" type="button" data-audio-preset="Flat">Flat</button><button class="btn btn-secondary btn-sm" type="button" data-audio-preset="Bass">Bass</button><button class="btn btn-secondary btn-sm" type="button" data-audio-preset="Vocal">Vocal</button><button class="btn btn-secondary btn-sm" type="button" data-audio-preset="Treble">Treble</button><button class="btn btn-secondary btn-sm" type="button" id="settings_audio_reset">Reset</button></div>
+                    <div class="audio-band-settings">
+                        <label for="settings_audio_band_60">Bass · 60 Hz</label><input id="settings_audio_band_60" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_60_value">0 dB</output>
+                        <label for="settings_audio_band_250">Low mid · 250 Hz</label><input id="settings_audio_band_250" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_250_value">0 dB</output>
+                        <label for="settings_audio_band_1000">Mid · 1 kHz</label><input id="settings_audio_band_1000" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_1000_value">0 dB</output>
+                        <label for="settings_audio_band_4000">Upper mid · 4 kHz</label><input id="settings_audio_band_4000" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_4000_value">0 dB</output>
+                        <label for="settings_audio_band_16000">Treble · 16 kHz</label><input id="settings_audio_band_16000" type="range" min="-12" max="12" step="1" value="0"><output id="settings_audio_band_16000_value">0 dB</output>
+                    </div>
+                    <label><input id="settings_audio_normalization" type="checkbox"> Normalize track loudness (target −18 dBFS)</label>
+                    <p id="settings_audio_status" class="stat-sub" role="status">Effects are off by default. Audio effects start after you press Play.</p>
+                </fieldset>
+                <label class="field" for="settings_crossfade_seconds">Crossfade<input id="settings_crossfade_seconds" type="range" min="0" max="8" step="1" value="0"><output id="settings_crossfade_value">Off</output></label>
+                <p class="stat-sub">Crossfade overlaps the next queued stream without saving it offline. Set it to Off for natural transitions. With crossfade off, gapless continuity depends on the source encoding and browser decoder.</p>
             </section>
         </aside>
         <button class="panel-scrim" id="panel_scrim" type="button" aria-label="Close panel" hidden></button>
@@ -497,6 +508,7 @@
         <div class="p-vol">
             <button class="icon-btn" id="btn_mute" type="button" aria-label="Mute" title="Mute" data-icon="volume"></button>
             <input class="range" id="p_vol" aria-label="Volume" type="range" min="0" max="1000" value="220">
+            <button class="btn btn-secondary btn-sm" id="btn_open_audio_studio" type="button" aria-label="Open Audio Studio" title="Open Audio Studio">Audio</button>
             <button class="icon-btn" id="btn_toggle_inspector" type="button" title="Toggle queue" aria-label="Toggle queue" aria-controls="inspector" data-icon="queue"></button>
              <div class="audio-wrap">
                 <audio id="audio" preload="metadata"></audio>
@@ -742,6 +754,7 @@
             metadataEditorMode: "single",
             metadataRepairRows: [],
             inspectorHidden: false,
+            playbackPanelView: "now",
             catalogReady: false,
             playbackSessionInitialized: false,
             connectionPhase: "loading",
@@ -1828,6 +1841,19 @@
             return `${name}:${userId}`;
         }
 
+        function setPlaybackPanelView(view, persist = true) {
+            const allowed = new Set(["now", "queue", "audio"]);
+            state.playbackPanelView = allowed.has(view) ? view : "now";
+            for (const name of allowed) {
+                const active = name === state.playbackPanelView;
+                const tab = $("#inspector_tab_" + name);
+                const panel = $("#inspector_view_" + name);
+                if (tab) { tab.classList.toggle("active", active); tab.setAttribute("aria-selected", String(active)); tab.tabIndex = active ? 0 : -1; }
+                if (panel) panel.hidden = !active;
+            }
+            if (persist) { try { localStorage.setItem(userScopedStorageKey("playback_panel_view"), state.playbackPanelView); } catch (_) {} }
+        }
+
         function queueStorageKey() { return userScopedStorageKey("music_queue"); }
         function deviceStorageKey() { return userScopedStorageKey("music_device"); }
 
@@ -2051,6 +2077,9 @@
             ]);
             if (generation !== refreshGeneration) return;
             state.library = library;
+            let savedPlaybackView = "now";
+            try { savedPlaybackView = localStorage.getItem(userScopedStorageKey("playback_panel_view")) || "now"; } catch (_) {}
+            setPlaybackPanelView(savedPlaybackView, false);
             loadBrowserAudioSettings();
             const userId = String(library.context?.user_id || "anonymous");
             const densityKey = `sp_lite_density:${userId}`;
@@ -3749,6 +3778,10 @@
         // Wire up events
         $$("[data-icon]").forEach(element => MusicShell.setIcon(element, element.dataset.icon));
         const shellLayout = MusicShell.createLayout(document, window, layout => { state.inspectorHidden = !layout.queueVisible; });
+        for (const name of ["now", "queue", "audio"]) $("#inspector_tab_" + name).addEventListener("click", () => setPlaybackPanelView(name));
+        $("#btn_open_audio_studio").addEventListener("click", () => { setPlaybackPanelView("audio"); shellLayout.setQueueOpen(true); });
+        $("#settings_open_audio_studio").addEventListener("click", () => { setPlaybackPanelView("audio"); shellLayout.setQueueOpen(true); });
+        $("#btn_toggle_inspector").addEventListener("click", () => setPlaybackPanelView("queue"));
         $("#nav_favorites").addEventListener("click", () => {
             state.homeCollection = null;clearLibraryRule();state.importedFilterIds=null;state.statsFocus=null;
             $("#search").value = ""; $("#song_filter").value = "favorites"; state.filterMode = "favorites"; state.lastClickedIndex = null;
@@ -3899,7 +3932,7 @@
             $("#settings_tab_" + section).addEventListener("click", () => switchSettingsTab(section));
         }
         $("#settings_toggle_navigation").addEventListener("click", () => shellLayout.toggleRail());
-        $("#settings_toggle_queue").addEventListener("click", () => shellLayout.setQueueOpen(!shellLayout.model().queueVisible));
+        $("#settings_toggle_queue").addEventListener("click", () => { setPlaybackPanelView("queue"); shellLayout.setQueueOpen(!shellLayout.model().queueVisible); });
         $("#server_backup_create").addEventListener("click", () => createServerBackup().catch(err => toast(err.message || err)));
         $("#server_backup_refresh").addEventListener("click", () => loadServerBackups().catch(err => toast(err.message || err)));
         $("#server_backup_restore").addEventListener("click", () => restoreServerBackup().catch(err => toast(err.message || err)));

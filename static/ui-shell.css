@@ -126,7 +126,17 @@ body.app-console {
 .app-console .list-item.active { background:#364e4b;border-color:#58766e; }
 .app-console .li-title { font-weight:600;overflow-wrap:anywhere; }
 .app-console .list-row { grid-template-columns:minmax(0,1fr) 34px; }
-.app-console .inspector-heading { display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:650; }
+.app-console .inspector-heading { display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:32px;font-size:16px;font-weight:650; }
+.app-console .inspector-tabs { display:flex;align-items:center;gap:3px;min-width:0; }
+.app-console .inspector-tab { min-width:0;padding:6px 8px;border:1px solid transparent;border-radius:5px;background:transparent;color:#94a3b8;font-size:12px;cursor:pointer; }
+.app-console .inspector-tab:hover,.app-console .inspector-tab.active { border-color:#364451;background:#28323d;color:#e2e8f0; }
+.app-console .inspector-tab.active { color:#93c5b7; }
+.app-console .inspector-view { display:flex;flex-direction:column;flex:1;min-height:0;gap:10px;overflow:auto;overscroll-behavior:contain; }
+.app-console .inspector-audio-view { padding:2px; }
+.app-console .inspector-audio-view .settings-audio-controls { gap:8px;padding:8px; }
+.app-console .inspector-audio-view .audio-band-settings { grid-template-columns:minmax(0,1fr) minmax(72px,1.3fr) 40px;gap:6px;font-size:11px; }
+.app-console .inspector-audio-view .settings-actions { gap:4px; }
+.app-console .inspector-audio-view .settings-actions .btn { padding:5px 7px;font-size:11px; }
 .app-console .inspector .np-card { flex:none;padding:10px; }
 .app-console .np-card .np-row { grid-template-columns:44px minmax(0,1fr);gap:9px; }
 .app-console .np-art,.app-console .thumb { width:44px;height:44px;border-radius:5px; }
@@ -144,7 +154,7 @@ body.app-console {
 .app-console .queue-ops { gap:0; }
 .app-console .qi-title { font-size:13px;font-weight:550; }
 .app-console .qi-sub { font-size:11px; }
-.app-console .playerbar { height:var(--player-height);background:#28323d;backdrop-filter:none;display:grid;grid-template-columns:minmax(160px,1fr) minmax(270px,1.3fr) minmax(145px,1fr);gap:12px;padding:8px 16px; }
+.app-console .playerbar { height:var(--player-height);background:#28323d;backdrop-filter:none;display:grid;grid-template-columns:minmax(160px,1fr) minmax(270px,1.3fr) minmax(205px,1fr);gap:12px;padding:8px 16px; }
 .app-console .p-now { gap:9px; }
 .app-console .p-now .thumb { flex:none; }
 .app-console .np-title { font-weight:650;font-size:14px; }
@@ -155,6 +165,7 @@ body.app-console {
 .app-console .p-progress { grid-template-columns:45px minmax(0,1fr) 45px;gap:6px; }
 .app-console .p-time { font-variant-numeric:tabular-nums;font-size:12px; }
 .app-console .p-vol { gap:6px;min-width:0; }
+.app-console #btn_open_audio_studio { flex:none;padding:6px 8px; }
 .app-console .p-vol #p_vol { width:clamp(50px,10vw,145px); }
 .app-console .toast { bottom:calc(var(--player-height) + 10px); }
 .app-console .modal { max-height:calc(100dvh - 24px);overflow:auto;background:#1e252e;border-radius:8px; }

@@ -791,6 +791,18 @@ async function main() {
         assert.match(smartShuffle.saved, /"favorFavorites":true/);
         assert.equal(smartShuffle.order.some((artist,index)=>index>0&&artist.trim().toLowerCase()===smartShuffle.order[index-1].trim().toLowerCase()), false, "smart shuffle should space artists whenever a valid ordering exists");
 
+        await cdp.evaluate("document.querySelector('#btn_open_audio_studio').click()");
+        await waitFor("Audio Studio playback workspace",async()=>await cdp.evaluate("!document.querySelector('#inspector_view_audio').hidden&&document.querySelector('#inspector_tab_audio').getAttribute('aria-selected')==='true'"));
+        const playbackBeforePanelSwitch=await cdp.evaluate("({title:document.querySelector('#np_title').textContent.trim(),paused:document.querySelector('#audio').paused,position:document.querySelector('#audio').currentTime,queue:document.querySelectorAll('#queue_list .queue-item').length})");
+        await captureScreenshot(cdp,"desktop-audio-studio");
+        await cdp.evaluate("document.querySelector('#inspector_tab_queue').click();document.querySelector('#inspector_tab_now').click()");
+        const playbackAfterPanelSwitch=await cdp.evaluate("(()=>{const key=Object.keys(localStorage).find(value=>value.startsWith('playback_panel_view:'));return {title:document.querySelector('#np_title').textContent.trim(),paused:document.querySelector('#audio').paused,position:document.querySelector('#audio').currentTime,queue:document.querySelectorAll('#queue_list .queue-item').length,view:localStorage.getItem(key)}})()");
+        assert.equal(playbackAfterPanelSwitch.title,playbackBeforePanelSwitch.title,"switching playback panel views should keep the active track");
+        assert.equal(playbackAfterPanelSwitch.paused,playbackBeforePanelSwitch.paused,"switching playback panel views should preserve play/pause state");
+        assert.ok(playbackAfterPanelSwitch.position>=playbackBeforePanelSwitch.position,"switching playback panel views should not restart playback");
+        assert.equal(playbackAfterPanelSwitch.queue,playbackBeforePanelSwitch.queue,"switching playback panel views should preserve the queue");
+        assert.equal(playbackAfterPanelSwitch.view,"now","playback panel selection should persist for this account");
+        await cdp.evaluate("document.querySelector('#inspector_tab_audio').click()");
         const browserEffectsSaved = await cdp.evaluate(`(()=>{const eq=document.querySelector('#settings_audio_eq_enabled'),bass=document.querySelector('#settings_audio_band_60'),normalization=document.querySelector('#settings_audio_normalization'),crossfade=document.querySelector('#settings_crossfade_seconds');eq.checked=true;eq.dispatchEvent(new Event('change',{bubbles:true}));bass.value='6';bass.dispatchEvent(new Event('input',{bubbles:true}));normalization.checked=true;normalization.dispatchEvent(new Event('change',{bubbles:true}));crossfade.value='1';crossfade.dispatchEvent(new Event('input',{bubbles:true}));const key=Object.keys(localStorage).find(value=>value.startsWith('browser_audio_settings:')),fadeKey=Object.keys(localStorage).find(value=>value.startsWith('browser_crossfade_seconds:'));return {key,settings:JSON.parse(localStorage.getItem(key)),fadeKey,fadeValue:localStorage.getItem(fadeKey),fadeLabel:document.querySelector('#settings_crossfade_value').textContent.trim()}})()`);
         assert.ok(browserEffectsSaved.key?.startsWith("browser_audio_settings:"), "browser audio preferences should be account-scoped");
         assert.deepEqual(browserEffectsSaved.settings, { equalizerEnabled: true, bands: [6, 0, 0, 0, 0], normalizationEnabled: true });
@@ -973,9 +985,12 @@ async function main() {
         await cdp.evaluate("document.querySelector('#nav_account').click()");
         await waitFor("mobile Account settings", async () => await cdp.evaluate("!document.querySelector('#view_account').hidden && !document.querySelector('#settings_tab_playback').hidden"));
         await cdp.evaluate("document.querySelector('#settings_tab_playback').click()");
-        await waitFor("mobile Playback settings", async () => await cdp.evaluate("!document.querySelector('#settings_panel_playback').hidden && document.querySelector('#settings_audio_band_16000')"));
-        const mobileAudioSettings = await cdp.evaluate("({width:document.body.scrollWidth,viewport:innerWidth,bands:document.querySelector('#settings_panel_playback').scrollWidth})");
+        await cdp.evaluate("document.querySelector('#btn_open_audio_studio').click()");
+        await waitFor("mobile Audio Studio overlay", async () => await cdp.evaluate("!document.querySelector('#inspector_view_audio').hidden && document.querySelector('#inspector_tab_audio').getAttribute('aria-selected')==='true'"));
+        const mobileAudioSettings = await cdp.evaluate("(()=>{const panel=document.querySelector('#inspector_view_audio'),rect=panel.getBoundingClientRect();return {width:document.documentElement.scrollWidth,viewport:innerWidth,panelWidth:rect.width,panelScrollWidth:panel.scrollWidth,bands:document.querySelector('#settings_audio_band_16000').getBoundingClientRect().width,overlayVisible:rect.width>0}})()");
         assert.ok(mobileAudioSettings.width <= mobileAudioSettings.viewport + 1, `mobile audio settings overflow: ${JSON.stringify(mobileAudioSettings)}`);
+        assert.equal(mobileAudioSettings.overlayVisible,true,"bottom-bar Audio Studio should open on a narrow viewport");
+        await captureScreenshot(cdp,"mobile-audio-studio");
         await captureScreenshot(cdp, "mobile-settings-playback");
         await cdp.evaluate("document.querySelector('#nav_library').click()");
         await waitFor("Library before reversible removal",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
