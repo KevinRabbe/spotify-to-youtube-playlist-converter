@@ -345,9 +345,14 @@ body.app-console {
 .app-console .library-title-play { display:grid;gap:2px;width:100%;min-width:0;padding:2px 3px;text-align:left;border:0;background:transparent;color:inherit;cursor:pointer; }
 .app-console .library-title-select[aria-pressed=true] { color:var(--accent); }
 .app-console .library-inline-play { opacity:0;transition:opacity 120ms ease; }
+.app-console .track-play-affordance { opacity:0;transition:opacity 120ms ease; }
 .app-console .library-actions { min-width:84px; }
 .app-console tbody tr:hover .library-inline-play,.app-console tbody tr:focus-within .library-inline-play { opacity:1;pointer-events:auto; }
 .app-console tbody tr:not(:hover):not(:focus-within) .library-inline-play { pointer-events:none; }
+.app-console tbody tr:hover .track-play-affordance,.app-console tbody tr:focus-within .track-play-affordance,.app-console .builder-track-row:hover .track-play-affordance,.app-console .builder-track-row:focus-within .track-play-affordance { opacity:1;pointer-events:auto; }
+.app-console tbody tr:not(:hover):not(:focus-within) .track-play-affordance,.app-console .builder-track-row:not(:hover):not(:focus-within) .track-play-affordance { pointer-events:none; }
+.app-console .playlist-track-identity { display:inline-grid;vertical-align:middle;min-width:0;max-width:calc(100% - 38px); }
+.app-console .playlist-track-identity .track-identity-title,.app-console .playlist-track-identity .track-identity-artist { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .app-console .library-title-play:disabled { opacity:.65;cursor:not-allowed; }
 .app-console .library-title-play .t-title,.app-console .library-title-play .t-sub { display:block;min-width:0; }
 .app-console .library-plays-column{width:58px;text-align:right;font-variant-numeric:tabular-nums;color:var(--text-secondary)}
@@ -482,6 +487,8 @@ body.app-console[data-density=compact] .builder-track-row{min-height:40px;paddin
 .app-console .smart-rule-template-tools .field{display:grid;gap:var(--space-1);min-width:0;margin:0;color:var(--secondary-text);font-size:12px}
 .app-console .smart-rule-template-tools small{grid-column:1/-1;color:var(--secondary-text);line-height:1.4}
 @media(max-width:850px){
+.app-console .track-play-affordance { opacity:1;pointer-events:auto; }
+.app-console tbody tr:not(:hover):not(:focus-within) .track-play-affordance,.app-console .builder-track-row:not(:hover):not(:focus-within) .track-play-affordance { opacity:1;pointer-events:auto; }
 .app-console .builder-tabs{display:flex}
 .app-console .smart-rule-template-tools{grid-template-columns:minmax(0,1fr)}
 .app-console .smart-rule-template-tools small{grid-column:auto}

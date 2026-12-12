@@ -1566,6 +1566,14 @@ async function main() {
         await cdp.evaluate(`(()=>document.querySelector('#playlist_list [data-playlist-id="${ownerPlaylistId}"] .list-item')?.click())()`);
         await waitFor("read-only shared playlist detail",async()=>await cdp.evaluate(`document.querySelector('#playlist_title')?.textContent.trim()==='V2 assignment A' && document.querySelector('#playlist_detail_summary')?.textContent.includes('Shared by browser-test') && document.querySelector('#btn_build_playlist').hidden && document.querySelector('#btn_delete_playlist').hidden && document.querySelector('#btn_toggle_playlist_visibility').hidden`));
         await captureScreenshot(cdp,"desktop-playlist-shared-listener");
+        const playlistRowPattern=await cdp.evaluate("(()=>{const table=document.querySelector('#playlist_content table'),rows=[...table.querySelectorAll('tbody tr[data-index]')];return {playColumn:!!table.querySelector('.library-play-column'),rowCount:rows.length,playButtons:table.querySelectorAll('button.track-play-affordance').length}})()");
+        assert.equal(playlistRowPattern.playColumn,false,"playlist details should not repeat a dedicated Play column");
+        assert.equal(playlistRowPattern.playButtons,playlistRowPattern.rowCount,"each playlist row should retain an explicit Play action");
+        const playlistContextMenu=await cdp.evaluate("(()=>{const row=document.querySelector('#playlist_content tbody tr[data-index]');row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2}));const menu=document.querySelector('#row_menu');return {open:!menu.hidden,remove:[...menu.querySelectorAll('[data-act]')].some(item=>item.dataset.act==='rm_pl'),video:menu.dataset.video}})()");
+        assert.equal(playlistContextMenu.open,true,"right-clicking a playlist track should open shared track actions");
+        assert.equal(playlistContextMenu.remove,false,"shared listener row context actions must not offer membership removal");
+        await captureScreenshot(cdp,"desktop-playlist-row-context-menu");
+        await cdp.evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
         const rowMenu=await cdp.evaluate("(()=>{const button=document.querySelector('#playlist_content button[data-action=more]');if(!button)return {missing:true};button.click();return {remove:[...document.querySelectorAll('#row_menu [data-act]')].some(item=>item.dataset.act==='rm_pl'),menu:!document.querySelector('#row_menu').hidden}})()");
         assert.equal(rowMenu.remove,false,"shared listener row actions must not offer membership removal");
         await cdp.evaluate(`(()=>document.querySelector('#playlist_list [data-playlist-id="${ownerPlaylistId}"] .list-item')?.click())()`);

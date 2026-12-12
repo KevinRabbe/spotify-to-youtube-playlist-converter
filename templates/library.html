@@ -3180,7 +3180,6 @@
                     <thead>
                         <tr>
                             <th style="width: 54px;">Fav</th>
-                            <th class="library-play-column" style="width: 56px;">Play</th>
                             <th>Title</th>
                             <th style="width: 76px; text-align:right;">Dur</th>
                             <th style="width: 64px;">Actions</th>
@@ -3195,9 +3194,9 @@
                             return `
                                 <tr data-index="${idx}">
                                     <td><button class="icon-btn ${fav ? "active" : ""}" data-action="fav" data-video="${escapeHtml(t.video_id)}" title="${fav ? "Unfavorite" : "Favorite"}">${MusicShell.icon(fav ? "heartFilled" : "heart")}</button></td>
-                                    <td><button class="icon-btn" data-action="play" data-index="${idx}" title="Play" aria-label="Play">${MusicShell.icon("play")}</button></td>
                                     <td>
-                                        ${MusicShell.trackIdentity(title,t.artist||"Unknown artist",{title:"t-title",artist:"t-sub"})} ${songHealthBadge(t.video_id)}
+                                        <span class="playlist-track-identity">${MusicShell.trackIdentity(title,t.artist||"Unknown artist",{title:"t-title",artist:"t-sub"})} ${songHealthBadge(t.video_id)}</span>
+                                        <button class="icon-btn library-inline-play track-play-affordance" data-action="play" data-index="${idx}" title="Play" aria-label="Play" ${isPlayable(t.video_id)?"":"disabled"}>${MusicShell.icon("play")}</button>
                                     </td>
                                     <td class="dur">${escapeHtml(dur)}</td>
                                     <td class="actions">
@@ -3229,6 +3228,9 @@
             });
 
             content.querySelectorAll("tbody tr[data-index]").forEach(row => {
+                row.addEventListener("contextmenu",event=>{
+                    const id=rows[Number(row.dataset.index)]?.video_id;if(!id)return;event.preventDefault();openRowMenu(row,id,{context:"playlist"});
+                });
                 row.addEventListener("dblclick", event => {
                         if (event.target.closest("button,input")) return;
                     const idx = Number(row.getAttribute("data-index"));
@@ -3378,14 +3380,14 @@
             $("#builder_available").innerHTML=available.map(track=>{
                 const id=String(track.video_id),included=currentIds.has(id),selected=state.builderSelectedTracks.has(id);
                 const canPreview=state.library?.songs?.[id]?.health_status==="ok";
-                return '<div class="builder-track-row"><label class="builder-track-select"><input type="checkbox" data-builder-select="'+escapeHtml(id)+'" '+(selected?"checked ":"")+(included||addLocked?"disabled ":"")+'aria-label="Select '+escapeHtml(track.title)+'"></label><span class="builder-track-meta">'+MusicShell.trackIdentity(track.title||id,(track.artist||"Unknown artist")+(included?' · Already included':''),{title:"builder-track-title",artist:"builder-track-artist"})+'</span><span class="builder-track-duration">'+fmtDuration(track.duration_seconds)+'</span><button class="icon-btn" type="button" data-builder-preview="'+escapeHtml(id)+'" aria-label="Preview track" '+(canPreview?"":"disabled")+'>'+MusicShell.icon("play")+'</button></div>';
+                return '<div class="builder-track-row"><label class="builder-track-select"><input type="checkbox" data-builder-select="'+escapeHtml(id)+'" '+(selected?"checked ":"")+(included||addLocked?"disabled ":"")+'aria-label="Select '+escapeHtml(track.title)+'"></label><span class="builder-track-meta">'+MusicShell.trackIdentity(track.title||id,(track.artist||"Unknown artist")+(included?' · Already included':''),{title:"builder-track-title",artist:"builder-track-artist"})+'</span><span class="builder-track-duration">'+fmtDuration(track.duration_seconds)+'</span><button class="icon-btn track-play-affordance" type="button" data-builder-preview="'+escapeHtml(id)+'" aria-label="Preview track" '+(canPreview?"":"disabled")+'>'+MusicShell.icon("play")+'</button></div>';
             }).join("")||'<div class="empty">'+(state.builderFiltering?"Loading matching tracks…":"No tracks match this filter.")+'</div>';
             $("#builder_playlist_summary").textContent=MusicShell.countLabel(tracks.length,"track")+" · "+MusicShell.durationSummary(tracks).label+(rightQuery?" · "+MusicShell.countLabel(visibleRight.length,"match")+"; reorder disabled":"");
             $("#builder_current").innerHTML=visibleRight.map(({track,index})=>{
                 const id=String(track.video_id),canPreview=state.library?.songs?.[id]?.health_status==="ok";
                 const check='<input type="checkbox" data-builder-right-select="'+escapeHtml(id)+'" aria-label="Select '+escapeHtml(track.title||id)+'" '+(state.builderRightSelected.has(id)?"checked ":"")+(locked?"disabled":"")+'>';
-                const button=(attrs,icon,label,disabled)=>'<button class="icon-btn" type="button" '+attrs+' aria-label="'+label+'" title="'+label+'" '+(disabled?"disabled":"")+'>'+MusicShell.icon(icon)+'</button>';
-                return '<div class="builder-track-row builder-current-row" data-builder-row="'+index+'" draggable="'+(!locked&&!rightQuery)+'"><span class="builder-track-position">'+check+' '+(index+1)+'</span><span class="builder-track-meta">'+MusicShell.trackIdentity(track.title||id,track.artist||"Unknown artist",{title:"builder-track-title",artist:"builder-track-artist"})+'</span><span class="builder-track-duration">'+fmtDuration(track.duration_seconds)+'</span><div class="builder-track-actions">'+button('data-builder-preview="'+escapeHtml(id)+'"',"play","Preview track",!canPreview)+button('data-builder-move="up" data-builder-index="'+index+'"',"up","Move up",locked||!!rightQuery||index===0)+button('data-builder-move="down" data-builder-index="'+index+'"',"down","Move down",locked||!!rightQuery||index===tracks.length-1)+button('data-builder-remove="'+escapeHtml(id)+'"',"close","Remove from playlist",locked)+'</div></div>';
+                const button=(attrs,icon,label,disabled,extraClass="")=>'<button class="icon-btn '+extraClass+'" type="button" '+attrs+' aria-label="'+label+'" title="'+label+'" '+(disabled?"disabled":"")+'>'+MusicShell.icon(icon)+'</button>';
+                return '<div class="builder-track-row builder-current-row" data-builder-row="'+index+'" draggable="'+(!locked&&!rightQuery)+'"><span class="builder-track-position">'+check+' '+(index+1)+'</span><span class="builder-track-meta">'+MusicShell.trackIdentity(track.title||id,track.artist||"Unknown artist",{title:"builder-track-title",artist:"builder-track-artist"})+'</span><span class="builder-track-duration">'+fmtDuration(track.duration_seconds)+'</span><div class="builder-track-actions">'+button('data-builder-preview="'+escapeHtml(id)+'"',"play","Preview track",!canPreview,"track-play-affordance")+button('data-builder-move="up" data-builder-index="'+index+'"',"up","Move up",locked||!!rightQuery||index===0)+button('data-builder-move="down" data-builder-index="'+index+'"',"down","Move down",locked||!!rightQuery||index===tracks.length-1)+button('data-builder-remove="'+escapeHtml(id)+'"',"close","Remove from playlist",locked)+'</div></div>';
             }).join("")||'<div class="empty">'+(rightQuery?"No matching tracks.":"This playlist is empty. Add tracks from Available music.")+'</div>';
         }
         function closePlaylistBuilder(){
