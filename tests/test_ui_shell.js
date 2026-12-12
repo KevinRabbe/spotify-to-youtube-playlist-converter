@@ -75,7 +75,7 @@ test("actual inline browser script parses and IDs remain unique",()=>{
     assert.equal((html.match(/<audio id="audio"/g)||[]).length,1);
 });
 test("approved shell bindings and distinct playlist search are present",()=>{
-    for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_open_audio_studio","btn_close_inspector","inspector_tab_now","inspector_tab_queue","inspector_tab_audio","inspector_view_now","inspector_view_queue","inspector_view_audio","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search","library_scope","library_column_album","library_column_plays","library_column_duration","library_columns_reset","settings_density","settings_audio_eq_enabled","settings_audio_normalization","settings_audio_reset","settings_audio_band_60","settings_audio_band_250","settings_audio_band_1000","settings_audio_band_4000","settings_audio_band_16000","account_storage_usage","server_storage_summary","server_storage_global_limit","server_storage_accounts","server_storage_save"]) assert.match(html,new RegExp('id="'+id+'"'));
+    for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_open_audio_studio","btn_close_inspector","inspector_tab_now","inspector_tab_queue","inspector_tab_audio","inspector_view_now","inspector_view_queue","inspector_view_audio","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search","library_scope","library_column_album","library_column_plays","library_column_duration","library_columns_reset","settings_tab_connection","settings_panel_connection","settings_connection_server","settings_connection_transport","settings_connection_status","settings_connection_message","settings_connection_last_success","settings_connection_retry","settings_connection_retry_status","settings_density","settings_audio_eq_enabled","settings_audio_normalization","settings_audio_reset","settings_audio_band_60","settings_audio_band_250","settings_audio_band_1000","settings_audio_band_4000","settings_audio_band_16000","account_storage_usage","server_storage_summary","server_storage_global_limit","server_storage_accounts","server_storage_save"]) assert.match(html,new RegExp('id="'+id+'"'));
     assert.match(html,/Your storage allowance/);
     assert.match(html,/unique music files first contributed/);
     assert.ok(html.includes('playPlaylistRows(data,rows,rows[idx].video_id)'));
@@ -174,7 +174,7 @@ function createHarness(html, ui, width=1366, initialFailure=false) {
     const storage=new Map();
     const localStorage={get length(){return storage.size;},key:i=>[...storage.keys()][i]??null,getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)};
     const winEvents={};
-    const window={innerWidth:width,localStorage,location:{href:"/"},confirm:()=>true,addEventListener:(name,fn)=>{(winEvents[name]??=[]).push(fn);}};
+    const window={innerWidth:width,localStorage,location:{href:"/",origin:"https://music.example",protocol:"https:"},confirm:()=>true,addEventListener:(name,fn)=>{(winEvents[name]??=[]).push(fn);}};
     const resize=w=>{window.innerWidth=w;(winEvents.resize||[]).forEach(fn=>fn());};
     const xhrRequests=[];
     class FakeXHR {
@@ -715,6 +715,13 @@ test("Settings tabs expose device-local layout, account access, and no server ad
     assert.equal(a.get("share_collection_panel").hidden,false);
     assert.match(a.get("share_user_select").innerHTML,/Guest/);
     assert.equal(a.get("settings_tab_server").hidden,true);
+    a.get("settings_tab_connection").emit("click");
+    assert.equal(a.get("settings_panel_connection").hidden,false);
+    assert.equal(a.get("settings_connection_server").textContent,"https://music.example");
+    assert.equal(a.get("settings_connection_transport").textContent,"HTTPS · encrypted in transit");
+    assert.match(a.get("settings_connection_status").textContent,/connected/i);
+    a.get("settings_connection_retry").emit("click");await settle();
+    assert.equal(a.get("settings_connection_retry_status").textContent,"Connection refreshed.");
     a.get("settings_tab_appearance").emit("click");
     assert.equal(a.get("settings_panel_appearance").hidden,false);
     a.get("settings_toggle_navigation").emit("click");
@@ -722,6 +729,9 @@ test("Settings tabs expose device-local layout, account access, and no server ad
     a.get("settings_tab_devices").emit("click");
     assert.equal(a.get("settings_panel_devices").hidden,false);
     assert.equal(a.get("settings_panel_appearance").hidden,true);
+    a.get("connection_settings").emit("click");await settle();
+    assert.equal(a.get("view_account").hidden,false);
+    assert.equal(a.get("settings_panel_connection").hidden,false,"the connection popover should open the Connection settings tab");
 });
 
 test("administrator Settings load read-only host details and collection grants",async()=>{

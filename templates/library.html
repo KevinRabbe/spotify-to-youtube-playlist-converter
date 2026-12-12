@@ -54,7 +54,7 @@
                     <form class="cmd-search" id="cmd_search_wrap" role="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Search your music..." aria-label="Search your music"></form>
                     <details class="connection" id="connection_details" data-phase="loading">
                         <summary><span class="connection-dot" aria-hidden="true"></span><span id="connection_label">Connecting</span></summary>
-                        <div class="connection-popover"><p id="connection_message">Loading your music library…</p><p id="connection_last_success"></p><button class="btn btn-secondary btn-sm" id="btn_refresh" type="button">Retry / refresh</button><button class="btn btn-secondary btn-sm" id="connection_settings" type="button">Connection and account</button></div>
+                        <div class="connection-popover"><p id="connection_message">Loading your music library…</p><p id="connection_last_success"></p><button class="btn btn-secondary btn-sm" id="btn_refresh" type="button">Retry / refresh</button><button class="btn btn-secondary btn-sm" id="connection_settings" type="button">Connection settings</button></div>
                     </details>
                 </div>
                 <div class="cmd-heading"><h1 class="cmd-title" id="view_title">Home</h1><div class="cmd-status" id="view_status">Loading…</div></div>
@@ -243,6 +243,7 @@
                 <div class="settings-layout">
                     <nav class="settings-nav" aria-label="Settings sections" role="tablist">
                         <button class="settings-tab active" id="settings_tab_playback" type="button" role="tab" aria-controls="settings_panel_playback" aria-selected="true" data-settings-tab="playback">Playback</button>
+                        <button class="settings-tab" id="settings_tab_connection" type="button" role="tab" aria-controls="settings_panel_connection" aria-selected="false" data-settings-tab="connection">Connection</button>
                         <button class="settings-tab" id="settings_tab_appearance" type="button" role="tab" aria-controls="settings_panel_appearance" aria-selected="false" data-settings-tab="appearance">Appearance</button>
                         <button class="settings-tab" id="settings_tab_home" type="button" role="tab" aria-controls="settings_panel_home" aria-selected="false" data-settings-tab="home">Home</button>
                         <button class="settings-tab" id="settings_tab_account" type="button" role="tab" aria-controls="settings_panel_account" aria-selected="false" data-settings-tab="account">Account</button>
@@ -256,6 +257,19 @@
                             <p class="stat-sub">Use the persistent player for play, pause, skip, shuffle, repeat, seek and volume. Open Audio Studio from the player for this browser's equalizer, normalization and crossfade settings.</p>
                             <fieldset class="settings-smart-shuffle"><legend>Smart shuffle</legend><label><input id="settings_shuffle_artist" type="checkbox" checked> Avoid consecutive tracks by the same artist where possible</label><label><input id="settings_shuffle_favorites" type="checkbox"> Favor favorites</label><label><input id="settings_shuffle_discovery" type="checkbox"> Surface less-played and long-unheard tracks</label><label><input id="settings_shuffle_skips" type="checkbox"> Down-rank frequently skipped tracks</label></fieldset>
                             <button class="btn btn-secondary" id="settings_open_audio_studio" type="button">Open Audio Studio</button>
+                        </section>
+                        <section class="panel settings-panel" id="settings_panel_connection" role="tabpanel" aria-labelledby="settings_tab_connection" hidden>
+                            <div class="panel-header"><div class="panel-title">Connection</div></div>
+                            <p class="stat-sub">This browser connects to the server address shown below. Remote connections should use HTTPS through your private VPN. No password or session credential is displayed here.</p>
+                            <div class="account-list">
+                                <div class="account-row"><div><strong>Server address</strong><small id="settings_connection_server">Current site</small></div></div>
+                                <div class="account-row"><div><strong>Transport</strong><small id="settings_connection_transport">Checking</small></div></div>
+                                <div class="account-row"><div><strong>Status</strong><small id="settings_connection_status">Connecting</small></div></div>
+                                <div class="account-row"><div><strong>Details</strong><small id="settings_connection_message">Loading connection details.</small></div></div>
+                                <div class="account-row"><div><strong>Last successful refresh</strong><small id="settings_connection_last_success">No successful refresh yet.</small></div></div>
+                            </div>
+                            <button class="btn btn-secondary btn-sm" id="settings_connection_retry" type="button">Retry connection</button>
+                            <p id="settings_connection_retry_status" class="stat-sub" role="status" aria-live="polite"></p>
                         </section>
                         <section class="panel settings-panel" id="settings_panel_appearance" role="tabpanel" aria-labelledby="settings_tab_appearance" hidden>
                             <div class="panel-header"><div class="panel-title">Appearance and layout</div></div>
@@ -1447,10 +1461,18 @@
             state.connectionPhase = phase;
             const ready = state.catalogReady;
             const [label, message] = MusicShell.connectionPresentation(phase, ready);
+            const origin = window.location.origin || "Current site";
+            const transport = window.location.protocol === "https:" ? "HTTPS · encrypted in transit" : window.location.protocol === "http:" ? "HTTP · not encrypted in transit" : "Unavailable";
             $("#connection_details").dataset.phase = phase;
             setText($("#connection_label"), label);
             setText($("#connection_message"), message);
-            setText($("#connection_last_success"), state.lastSuccessfulRefresh ? "Last refresh: " + state.lastSuccessfulRefresh.toLocaleTimeString() : "No successful refresh yet.");
+            const lastSuccess = state.lastSuccessfulRefresh ? "Last refresh: " + state.lastSuccessfulRefresh.toLocaleTimeString() : "No successful refresh yet.";
+            setText($("#connection_last_success"), lastSuccess);
+            setText($("#settings_connection_server"), origin);
+            setText($("#settings_connection_transport"), transport);
+            setText($("#settings_connection_status"), label);
+            setText($("#settings_connection_message"), message);
+            setText($("#settings_connection_last_success"), lastSuccess);
             $("#shell").dataset.libraryReady = String(ready);
             const panel = $("#library_state_panel");
             panel.hidden = phase === "ready" || phase === "refreshing" && ready;
@@ -2433,7 +2455,7 @@
         }
 
         function switchSettingsTab(name) {
-            const sections = ["playback", "appearance", "home", "account", "devices", "library", "server"];
+            const sections = ["playback", "connection", "appearance", "home", "account", "devices", "library", "server"];
             if (!sections.includes(name) || (name === "server" && state.library?.context?.role !== "admin")) return;
             for (const section of sections) {
                 const button = $("#settings_tab_" + section);
@@ -3788,7 +3810,7 @@
             $("#search").value = ""; $("#song_filter").value = "favorites"; state.filterMode = "favorites"; state.lastClickedIndex = null;
             setView("library");
         });
-        $("#connection_settings").addEventListener("click", () => { $("#connection_details").open = false; setView("account"); switchSettingsTab("account"); });
+        $("#connection_settings").addEventListener("click", () => { $("#connection_details").open = false; setView("account"); switchSettingsTab("connection"); });
         $("#cmd_search_wrap").addEventListener("submit", event => {
             event.preventDefault();
             if (state.view !== "library" || state.homeCollection) { $("#song_filter").value = "all"; state.filterMode = "all"; clearLibraryRule();state.importedFilterIds=null; }
@@ -3929,9 +3951,23 @@
                 if (String(err.message || err).includes("authentication_required")) window.location.href = "/auth/login";
             }
         });
-        for (const section of ["playback", "appearance", "home", "account", "devices", "library", "server"]) {
+        for (const section of ["playback", "connection", "appearance", "home", "account", "devices", "library", "server"]) {
             $("#settings_tab_" + section).addEventListener("click", () => switchSettingsTab(section));
         }
+        $("#settings_connection_retry").addEventListener("click", async () => {
+            const button = $("#settings_connection_retry");
+            const status = $("#settings_connection_retry_status");
+            button.disabled = true;
+            setText(status, "Refreshing the library connection…");
+            try {
+                await refreshAndConnect();
+                setText(status, "Connection refreshed.");
+            } catch (error) {
+                setText(status, `Connection refresh failed: ${error.message || error}`);
+            } finally {
+                button.disabled = false;
+            }
+        });
         $("#settings_toggle_navigation").addEventListener("click", () => shellLayout.toggleRail());
         $("#settings_toggle_queue").addEventListener("click", () => { setPlaybackPanelView("queue"); shellLayout.setQueueOpen(!shellLayout.model().queueVisible); });
         $("#server_backup_create").addEventListener("click", () => createServerBackup().catch(err => toast(err.message || err)));

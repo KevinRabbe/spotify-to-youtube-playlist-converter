@@ -767,6 +767,18 @@ async function main() {
         assert.equal(adminSettings.title, "Settings");
         assert.equal(adminSettings.serverHidden, false, "administrators should see server settings");
         assert.equal(adminSettings.adminPanelHidden, false, "administrators should see account administration");
+        await cdp.evaluate("document.querySelector('#settings_tab_connection').click()");
+        await waitFor("Connection settings", async () => await cdp.evaluate("!document.querySelector('#settings_panel_connection').hidden && document.querySelector('#settings_connection_status').textContent==='Connected'"));
+        const browserConnection = await cdp.evaluate(`(()=>({address:document.querySelector('#settings_connection_server').textContent,transport:document.querySelector('#settings_connection_transport').textContent,status:document.querySelector('#settings_connection_status').textContent,details:document.querySelector('#settings_connection_message').textContent,lastSuccess:document.querySelector('#settings_connection_last_success').textContent,overflow:document.documentElement.scrollWidth-innerWidth}))()`);
+        assert.equal(browserConnection.address,new URL(base).origin,"Connection settings should show the exact current server origin without credentials");
+        assert.equal(browserConnection.transport,"HTTP · not encrypted in transit","the local test server's actual transport should be disclosed accurately");
+        assert.equal(browserConnection.status,"Connected");
+        assert.match(browserConnection.details,/up to date/i);
+        assert.match(browserConnection.lastSuccess,/Last refresh:/);
+        assert.ok(browserConnection.overflow<=1,`Connection Settings overflow: ${JSON.stringify(browserConnection)}`);
+        await captureScreenshot(cdp,"desktop-settings-connection");
+        await cdp.evaluate("document.querySelector('#settings_connection_retry').click()");
+        await waitFor("Connection settings retry",async()=>await cdp.evaluate("document.querySelector('#settings_connection_retry_status').textContent==='Connection refreshed.'"));
         await cdp.evaluate(`(()=>{document.querySelector('#server_storage_global_limit').value='128';document.querySelector('[data-storage-user-limit]').value='64';document.querySelector('#server_storage_save').click()})()`);
         await waitFor("administrator storage limits saved", async () => await cdp.evaluate("document.querySelector('#server_storage_status')?.textContent.includes('Storage limits saved') && document.querySelector('#server_storage_summary')?.textContent.includes('Managed music on server')"));
         const adminStorage = await cdp.evaluate(`(()=>({summary:document.querySelector('#server_storage_summary').textContent,globalLimit:document.querySelector('#server_storage_global_limit').value,accountRows:document.querySelectorAll('#server_storage_accounts [data-storage-user-limit]').length,accountLimit:document.querySelector('[data-storage-user-limit]')?.value}))()`);
