@@ -2448,7 +2448,7 @@ class MainActivity : ComponentActivity() {
         } else if (offlineStore.isManuallyDownloaded(accountId, track.id)) {
             actions += "Remove offline copy"
         }
-        AlertDialog.Builder(this).setTitle(track.title).setItems(actions.toTypedArray()) { _, index ->
+        showContextActionSheet(track.title.ifBlank { "Untitled track" }, actions, track.artist.ifBlank { "Unknown artist" }) { index ->
             when (actions[index]) {
                 "Play now" -> onPlay()
                 "Play next" -> enqueueTrack(track, playNext = true)
@@ -2461,7 +2461,71 @@ class MainActivity : ComponentActivity() {
                 "Download for offline", "Remove offline copy" -> downloadTrack(track)
                 "Remove from library" -> confirmRemoveTrackFromLibrary(track)
             }
-        }.setNegativeButton("Close", null).show()
+        }
+    }
+
+    private fun showContextActionSheet(title: String, actions: List<String>, subtitle: String = "", onAction: (Int) -> Unit) {
+        val dialog = android.app.Dialog(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16.dp, 16.dp, 16.dp, 10.dp)
+            background = AndroidUi.rounded(AndroidUi.NAV_PANEL, 20.dp.toFloat())
+        }
+        content.addView(AndroidUi.label(this, title, 19f, bold = true).apply {
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        if (subtitle.isNotBlank()) content.addView(AndroidUi.label(this, subtitle, 13f, AndroidUi.SECONDARY_TEXT).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, 3.dp, 0, 8.dp)
+        })
+        val actionList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = true
+            addView(actionList, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        actions.forEachIndexed { index, action ->
+            actionList.addView(AndroidUi.action(this, action) {
+                dialog.dismiss()
+                onAction(index)
+            }.apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                minHeight = 48.dp
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = 4.dp
+                }
+            })
+        }
+        val visibleActionRows = minOf(actions.size, 7)
+        scroll.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            minOf(visibleActionRows * 52.dp, (resources.displayMetrics.heightPixels * 0.64f).toInt()),
+        )
+        content.addView(scroll)
+        content.addView(AndroidUi.action(this, "Close") { dialog.dismiss() }.apply {
+            minHeight = 48.dp
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 4.dp
+            }
+        })
+        dialog.setContentView(content)
+        dialog.setCancelable(true)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            attributes = attributes.apply { gravity = Gravity.BOTTOM; dimAmount = 0.46f }
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        dialog.show()
+        dialog.window?.apply {
+            setGravity(Gravity.BOTTOM)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
     }
 
     private fun enqueueTrack(track: Track, playNext: Boolean) = enqueueTracks(listOf(track), playNext)
@@ -3375,7 +3439,7 @@ class MainActivity : ComponentActivity() {
         if (selected.isEmpty()) { clearTrackSelection(); return }
         val actions = mutableListOf("Play selected", "Play next", "Add to queue")
         if (!offlineMode) actions.addAll(listOf("Download selected", "Add to playlist", "Add to favorites", "Replace personal tags"))
-        AlertDialog.Builder(this).setTitle("${selected.size} selected tracks").setItems(actions.toTypedArray()) { _, index ->
+        showContextActionSheet("${CountLabels.of(selected.size, "selected track")}", actions) { index ->
             when (actions[index]) {
                 "Play selected" -> playTracks(selected, null, "Selected tracks")
                 "Play next" -> enqueueTracks(selected, playNext = true)
@@ -3385,7 +3449,7 @@ class MainActivity : ComponentActivity() {
                 "Add to favorites" -> favoriteSelected(selected)
                 "Replace personal tags" -> editSelectedTags(selected)
             }
-        }.setNegativeButton("Cancel", null).show()
+        }
     }
 
     private fun favoriteSelected(selected: List<Track>) {

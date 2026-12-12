@@ -162,7 +162,13 @@ class AndroidLibrarySwipeIntegrationTest {
         onElement { contentDescription == "More actions for AVD FastAPI fixture" }.click()
         checkNotNull(device.wait(Until.findObject(By.text("Add to favorites")), 5_000L)) {
             "The context actions did not expose adding a favorite."
-        }.click()
+        }
+        val contextSheetClose = checkNotNull(device.findObject(By.text("Close"))) {
+            "The track context bottom sheet did not expose its dismissal control."
+        }
+        assertTrue("The track context actions should be bottom-aligned", contextSheetClose.visibleBounds.centerY() > device.displayHeight * 0.55f)
+        assertTrue("Could not capture QA track context bottom sheet", device.takeScreenshot(File(context.cacheDir, "qa-track-actions-sheet.png")))
+        device.findObject(By.text("Add to favorites")).click()
         checkNotNull(device.wait(Until.findObject(By.textContains("Added AVD FastAPI fixture to favorites")), 5_000L)) {
             "The context action did not add the track to favorites."
         }
