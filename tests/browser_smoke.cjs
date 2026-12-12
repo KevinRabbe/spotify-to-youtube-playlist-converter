@@ -19,6 +19,7 @@ const chromeCandidates = [
 ];
 const chrome = chromeCandidates.find(candidate => candidate && fs.existsSync(candidate));
 const fixtureCount = Math.max(12, Number.parseInt(process.env.UX_FIXTURE_COUNT || "12", 10) || 12);
+const fixtureProfile = process.env.UX_FIXTURE_PROFILE || "populated";
 const chromeStressCount = Math.max(0, Number.parseInt(process.env.UX_CHROME_STRESS_COUNT || "0", 10) || 0);
 const screenshotDir = process.env.UX_SNAPSHOT_DIR ? path.resolve(process.env.UX_SNAPSHOT_DIR) : null;
 const fixtureTitles = ["Afterglow", "Mile Marker", "Soft Focus", "Northbound", "Blue Hour", "Paper Satellites", "Halfway Home", "Quiet Weather", "Long Way Back", "Open Road", "Distant Lights", "Small Hours", "No Reply", "Wildflowers", "Static Lines", "Golden", "Last Train Home", "Slow Motion"];
@@ -114,6 +115,33 @@ function seedSyntheticMetadata(databasePath, count, includeLegacyRepairCase = fa
     return Number(result.stdout.trim());
 }
 
+function seedSparseHomeMetadata(databasePath) {
+    const seedScript = [
+        "import sqlite3,sys,json",
+        "connection=sqlite3.connect(sys.argv[1])",
+        "legacy=connection.execute('SELECT state_json FROM legacy_state WHERE id=1').fetchone()",
+        "state=json.loads(legacy[0])",
+        "songs=state.setdefault('catalog',{}).setdefault('songs',{})",
+        "rows=connection.execute(\"SELECT source_ids.source_id,tracks.id FROM tracks JOIN track_source_ids source_ids ON source_ids.track_id=tracks.id AND source_ids.source='legacy' ORDER BY tracks.rowid LIMIT 50\").fetchall()",
+        "for index,(source_id,track_id) in enumerate(rows):",
+        "    title=('Northbound - Voice Memo No. '+str(index+1)+' with Long Filename Style Descriptive Recording Name') if index in (1,8,15,22,29,36) else 'Sparse Recording '+str(index+1).zfill(2)",
+        "    artist='Unknown Artist' if index in (1,8,15,22,29,36) else ['Mira Sol','Northbound','The Quiet Hours','Amber Coast'][index%4]",
+        "    duration=211 if index==0 else 0",
+        "    song=songs.get(source_id)",
+        "    if isinstance(song,dict): song.update({'title':title,'artist':artist,'album':'Sparse Home Sessions','duration_seconds':duration})",
+        "    for track_states in state.get('user_track_states',{}).values():",
+        "        if source_id in track_states: track_states[source_id]['original_filename']=title+'.wav'",
+        "    connection.execute('UPDATE tracks SET title=?,artist=?,album=?,duration_seconds=? WHERE id=?',(title,artist,'Sparse Home Sessions',duration,track_id))",
+        "connection.execute('UPDATE legacy_state SET state_json=? WHERE id=1',(json.dumps(state,ensure_ascii=False,separators=(',',':')),))",
+        "connection.commit()",
+        "connection.close()",
+        "print(len(rows))",
+    ].join("\n");
+    const result = spawnSync(python, ["-c", seedScript, databasePath], { cwd: root, encoding: "utf8", env: process.env });
+    if (result.status !== 0) throw new Error(`Sparse Home metadata seed failed: ${result.stderr || result.stdout}`);
+    return Number(result.stdout.trim());
+}
+
 class DevTools {
     constructor(url) {
         this.socket = new WebSocket(url);
@@ -166,6 +194,7 @@ async function captureScreenshot(cdp, name) {
 
 async function main() {
     if (!chrome) throw new Error("Chrome/Edge was not found. Set CHROME_PATH to its executable.");
+    if (fixtureProfile === "sparse-home" && fixtureCount !== 50) throw new Error("UX_FIXTURE_PROFILE=sparse-home requires UX_FIXTURE_COUNT=50.");
     if (!fs.existsSync(python)) throw new Error(`Python venv not found at ${python}. Set PYTHON to the project's Python executable.`);
     if (typeof WebSocket !== "function") throw new Error("Use Node.js 22 or newer for its built-in WebSocket client.");
 
@@ -207,10 +236,13 @@ async function main() {
         const linkedTrackId = initialImport.imported[0].track_id;
         const seeded = seedSyntheticMetadata(path.join(dataRoot, "music.sqlite3"), fixtureCount);
         assert.equal(seeded, fixtureCount, "the realistic fixture should receive complete artist/album metadata");
+        if (fixtureProfile === "sparse-home") assert.equal(seedSparseHomeMetadata(path.join(dataRoot, "music.sqlite3")), 50);
         let apiLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
         assert.equal(Object.keys(apiLibrary.songs || {}).length, fixtureCount, `isolated server should expose all ${fixtureCount} imported tracks`);
         const fixtureTrackIds = Object.keys(apiLibrary.songs);
         if (fixtureCount >= 12) {
+            const sparseHome = fixtureProfile === "sparse-home";
+            if (!sparseHome) {
             const favoriteIds = fixtureTrackIds.filter((_, index) => index % 5 === 1);
             for (const trackId of favoriteIds) {
                 const favorite = await fetch(`${base}/api/songs/${encodeURIComponent(trackId)}/favorite`, {
@@ -226,15 +258,17 @@ async function main() {
                 });
                 await requireStatus(tagged, 200, `synthetic ${tag} tags setup`);
             }
+            }
             const historyEvents = [];
-            for (let index = 0; index < Math.min(48, fixtureTrackIds.length); index++) {
+            const historyCount = sparseHome ? 14 : Math.min(48, fixtureTrackIds.length);
+            for (let index = 0; index < historyCount; index++) {
                 historyEvents.push({
                     id: require("node:crypto").randomUUID().replaceAll("-", ""),
-                    track_id: fixtureTrackIds[(index * 7) % fixtureTrackIds.length],
+                    track_id: fixtureTrackIds[sparseHome ? index : (index * 7) % fixtureTrackIds.length],
                     event_type: "played", listened_ms: 75000 + (index % 7) * 17000,
-                    occurred_at: new Date(Date.now() - index * 7 * 86400000).toISOString(),
+                    occurred_at: new Date(Date.now() - index * (sparseHome ? 3 : 7) * 86400000).toISOString(),
                 });
-                if (index % 5 === 2) historyEvents.push({
+                if (!sparseHome && index % 5 === 2) historyEvents.push({
                     id: require("node:crypto").randomUUID().replaceAll("-", ""),
                     track_id: fixtureTrackIds[(index * 7 + 3) % fixtureTrackIds.length],
                     event_type: "skipped", listened_ms: 4000 + (index % 3) * 1000,
@@ -247,16 +281,20 @@ async function main() {
             await requireStatus(seededHistory, 200, "synthetic listening history setup");
             assert.equal((await seededHistory.json()).accepted.length, historyEvents.length, "all synthetic listening events should persist");
         }
-        const statsEvent = { id: require("node:crypto").randomUUID().replaceAll("-", ""), track_id: Object.keys(apiLibrary.songs)[0], event_type: "played", listened_ms: 5000, occurred_at: new Date().toISOString() };
-        const eventSync = await fetch(`${base}/api/listening-events`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ events: [statsEvent] }) });
-        await requireStatus(eventSync, 200, "synthetic listening-event setup");
-        assert.deepEqual((await eventSync.json()).accepted, [statsEvent.id]);
+        if (fixtureProfile !== "sparse-home") {
+            const statsEvent = { id: require("node:crypto").randomUUID().replaceAll("-", ""), track_id: Object.keys(apiLibrary.songs)[0], event_type: "played", listened_ms: 5000, occurred_at: new Date().toISOString() };
+            const eventSync = await fetch(`${base}/api/listening-events`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ events: [statsEvent] }) });
+            await requireStatus(eventSync, 200, "synthetic listening-event setup");
+            assert.deepEqual((await eventSync.json()).accepted, [statsEvent.id]);
+        }
         const apiStats = await (await fetch(`${base}/api/stats`, { headers: { cookie } })).json();
+        let smartInfo = null;
+        if (fixtureProfile !== "sparse-home") {
         const manual = await fetch(`${base}/api/local-playlists`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ name: "Smoke manual" }) });
         await requireStatus(manual, 200, "manual playlist setup");
         const smart = await fetch(`${base}/api/smart-playlists`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ name: "Smoke smart", rules: { logic: "and", rules: [], limit: 500 } }) });
         await requireStatus(smart, 201, "smart playlist setup");
-        const smartInfo = await smart.json();
+        smartInfo = await smart.json();
         if (fixtureCount >= 12) {
             for (const [name, first, last] of [["Evening rotation", 0, 36], ["Long drives", 22, 72], ["Mellow favorites", 10, 64]]) {
                 const created = await fetch(`${base}/api/local-playlists`, {
@@ -276,6 +314,7 @@ async function main() {
             });
             await requireStatus(featuredSmart, 201, "synthetic smart playlist setup");
             apiLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
+        }
         }
 
         browser = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-extensions", "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check",
@@ -307,6 +346,59 @@ async function main() {
         await cdp.send("Page.navigate", { url: base });
         await waitFor("authenticated Home render", async () => await cdp.evaluate("document.querySelector('#nav_home') && document.querySelector('#view_home') && !document.querySelector('#view_home').hidden"));
         await waitFor("catalog and Home data load", async () => await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelectorAll('#home_added .home-song-row').length>0"));
+
+        if (fixtureProfile === "sparse-home") {
+            const sparseTracks = Object.values(apiLibrary.songs || {});
+            assert.equal(sparseTracks.length, 50, "sparse Home must contain exactly 50 isolated tracks");
+            assert.equal(sparseTracks.filter(track => !(Number(track.duration_seconds) > 0)).length, 49, "sparse Home must contain 49 tracks with unknown duration");
+            assert.equal(sparseTracks.filter(track => track.favorite).length, 0, "sparse Home must contain no favorites");
+            assert.equal(apiStats.home_collection_counts?.recently_played, 14, "sparse Home must contain 14 recently played tracks");
+            const assertRenderedHome = async (label) => {
+                const metrics = await cdp.evaluate(`(() => ({width:document.documentElement.scrollWidth,viewport:innerWidth,quickColumns:(getComputedStyle(document.querySelector('#home_quick_access')).gridTemplateColumns.match(/[0-9.]+px/g)||[]).length,sections:[...document.querySelectorAll('#view_home .home-section')].filter(s=>!s.hidden).map(s=>{const list=s.querySelector('.home-track-list'),rows=[...s.querySelectorAll('.home-song-row')],listRect=list.getBoundingClientRect(),rects=rows.map(r=>r.getBoundingClientRect());return {id:s.dataset.homeSection,rows:rows.length,clientWidth:list.clientWidth,scrollWidth:list.scrollWidth,vertical:rects.every((r,i)=>i===0||r.top>=rects[i-1].bottom-1),within:rects.every(r=>r.left>=listRect.left-1&&r.right<=listRect.right+1),longTitles:rows.filter(r=>r.querySelector('.track-identity-title')?.scrollHeight>20).length}})}))()`);
+                assert.ok(metrics.width <= metrics.viewport + 1, `${label} page should not overflow horizontally: ${JSON.stringify(metrics)}`);
+                assert.ok(metrics.sections.every(section => section.rows > 0 && section.scrollWidth <= section.clientWidth + 1 && section.vertical && section.within), `${label} should render only non-empty vertical previews within section bounds: ${JSON.stringify(metrics)}`);
+                if (metrics.viewport === 1920) assert.equal(metrics.quickColumns, 4, `${label} should use four quick-access columns when the workspace is wide`);
+                return metrics;
+            };
+            const captureHomePosition = async (name, scrolled) => {
+                await cdp.evaluate(`(()=>{const v=document.querySelector('#view_home');v.scrollTop=${scrolled ? "v.scrollHeight-v.clientHeight" : "0"}})()`);
+                await sleep(120);
+                const metrics = await assertRenderedHome(name);
+                await captureScreenshot(cdp, name);
+                return metrics;
+            };
+            const sparseCaptures = {};
+            for (const [width, height] of [[1366,768],[1920,1080]]) {
+                await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+                await sleep(120);
+                await cdp.evaluate("document.querySelector('#view_home').scrollTop=0");
+                const panelOpen = await cdp.evaluate("document.querySelector('#inspector').getBoundingClientRect().width>0");
+                assert.ok(panelOpen, `${width}x${height} should begin with the playback panel open`);
+                const prefix = `desktop-home-sparse-${width}-panel-open`;
+                sparseCaptures[`${width}_open_top`] = await captureHomePosition(`${prefix}-top`, false);
+                sparseCaptures[`${width}_open_scrolled`] = await captureHomePosition(`${prefix}-scrolled`, true);
+                await cdp.evaluate("document.querySelector('#btn_close_inspector').click()");
+                await sleep(120);
+                assert.equal(await cdp.evaluate("document.querySelector('#inspector').getBoundingClientRect().width"), 0, `${width}x${height} playback panel should close`);
+                const closedPrefix = `desktop-home-sparse-${width}-panel-closed`;
+                sparseCaptures[`${width}_closed_top`] = await captureHomePosition(`${closedPrefix}-top`, false);
+                sparseCaptures[`${width}_closed_scrolled`] = await captureHomePosition(`${closedPrefix}-scrolled`, true);
+                if (width === 1366) await cdp.evaluate("document.querySelector('#btn_toggle_inspector').click()");
+            }
+            await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+            await sleep(120);
+            const mobilePanelWidth = await cdp.evaluate("document.querySelector('#inspector').getBoundingClientRect().width");
+            if (mobilePanelWidth > 0) await cdp.evaluate("document.querySelector('#btn_close_inspector').click()");
+            sparseCaptures.mobile_top = await captureHomePosition("mobile-home-sparse-390-top", false);
+            sparseCaptures.mobile_scrolled = await captureHomePosition("mobile-home-sparse-390-scrolled", true);
+            const longTitleEvidence = await cdp.evaluate("({longRows:[...document.querySelectorAll('#view_home .home-song-row')].filter(row=>row.querySelector('.track-identity-title')?.textContent.length>50).length,zeroFavorites:document.querySelector('[data-home-section=favorites]').hidden,emptyPlaylistSection:document.querySelector('[data-home-section=manual_playlists]').hidden,rediscover:document.querySelector('#home_rediscover').dataset.collection,exceptions:window.__appErrors||[]})");
+            assert.ok(longTitleEvidence.longRows>0, "the sparse fixture must expose long filename-style titles in Home previews");
+            assert.ok(longTitleEvidence.zeroFavorites && longTitleEvidence.emptyPlaylistSection, "empty favorites and playlist sections must be absent");
+            assert.ok(longTitleEvidence.rediscover, "sparse Home must retain a populated Rediscover feature");
+            assert.equal(cdp.exceptions.length, 0, `sparse Home should not throw JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
+            console.log(JSON.stringify({profile:fixtureProfile,tracks:fixtureCount,recentlyPlayed:apiStats.home_collection_counts.recently_played,unknownDurations:49,favorites:0,playlists:0,captures:sparseCaptures,longTitleEvidence,screenshots:screenshotDir},null,2));
+            return;
+        }
 
         if(chromeStressCount>0){
             const initialStartedAt=Date.now();
@@ -1237,7 +1329,8 @@ async function main() {
             }
             await cdp.evaluate("document.querySelector('#modal3_add').click()");
             if(listIndex===1){
-                await waitFor("failed playlist assignment reports recoverable error",async()=>await cdp.evaluate("document.querySelector('#modal3').hidden && !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent.includes('Synthetic playlist write failure')"));
+                try { await waitFor("failed playlist assignment reports recoverable error",async()=>await cdp.evaluate("document.querySelector('#modal3').hidden && !document.querySelector('#toast').hidden && document.querySelector('#toast').textContent.includes('Synthetic playlist write failure')")); }
+                catch(error) { const failureState=await cdp.evaluate("({modalHidden:document.querySelector('#modal3')?.hidden,selectedPlaylist:document.querySelector('#modal3_playlist')?.value,toastHidden:document.querySelector('#toast')?.hidden,toastText:document.querySelector('#toast')?.textContent,selection:document.querySelector('#sel_count')?.textContent,exceptions:window.__appErrors||[]})");throw new Error(`${error.message}; failed assignment UI state: ${JSON.stringify(failureState)}; browser exceptions: ${cdp.exceptions.join('; ')}`); }
                 const failedRows=await(await fetch(`${base}/api/playlists`,{headers:{cookie}})).json();
                 assert.equal(failedRows.find(row=>row.id===target.id)?.count,0,"a failed network write should leave no phantom playlist membership");
                 assert.equal(await cdp.evaluate("document.querySelector('#sel_count').textContent.trim()"),String(ids.length),"failed assignment should preserve selection for retry");
