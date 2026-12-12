@@ -878,3 +878,11 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Responsive smart-rule editor | Pass | Screenshot review at 390×844 showed the Create action clipped below the viewport. Standard dialogs now use a viewport-constrained internal scroll region. The browser test scrolls the long nested editor to its end and asserts the Save/Create button is wholly within the viewport before continuing the save journey. Desktop and mobile top/action screenshots were inspected. |
 | Browser regressions | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_ui_shell.js` — 47/47; `git diff --check`; `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed; 120 synthetic tracks, 0 JS exceptions, no horizontal overflow. |
 | Scope still open | Partial | Nested conditions, OR logic, preview and save/reopen are verified; all supported fields/operators/templates and Android parity remain open. No physical phone was used. |
+
+## 2026-12-12 — Current Android APK and Download all availability (`7a9cec8`)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Current Android QA JVM suite | Pass | `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:testQaUnitTest :app:assembleDebug --offline --rerun-tasks --console=plain` — 79 QA JVM tests, 0 failures; current debug APK assembled from `7a9cec830e8d45c32ee9c886f2bf5f4010583151`. APK SHA-256: `DD8D76FB998C7C4C9B0E2D23211482349C0DCBDC0E724586CF0C0D634E3399EF`. |
+| Download all placement | Implemented; prior integration verified | Current `MainActivity.kt` contains **Download all songs** below the Library summary and **Download all library tracks** below Device storage on Downloads. Prior isolated FastAPI/emulator verification covered the confirmation estimate and hash-verified transfer. The current screenshot omits this control; the installed APK revision on the physical phone has not been checked. |
+| Fresh AVD integration | Blocked | The configured `Pixel_9_Pro_XL` AVD could not start: Android Emulator received access denied creating `C:\Users\kevin\.android\emu-last-feature-flags.protobuf.lock` (error 5). The ADB wait did not return a ready emulator, so no instrumentation was run at this revision. Physical Pixel remained untouched. |
