@@ -45,6 +45,27 @@ def tagged_mp3_fixture(cover: bytes, *, title: str = "Synthetic Title") -> bytes
     return tag_bytes.getvalue() + (frame_header + bytes(frame_size - len(frame_header))) * 60
 
 
+def tagged_wav_fixture(*, title: str, artist: str, album: str, seconds: int = 2) -> bytes:
+    audio = io.BytesIO()
+    with wave.open(audio, "wb") as stream:
+        stream.setnchannels(1)
+        stream.setsampwidth(2)
+        stream.setframerate(8000)
+        stream.writeframes(b"\x00\x00" * (8000 * seconds))
+    data = bytearray(audio.getvalue())
+
+    def info_field(name: bytes, value: str) -> bytes:
+        payload = value.encode("cp1252") + b"\x00"
+        field = name + struct.pack("<I", len(payload)) + payload
+        return field + (b"\x00" if len(payload) & 1 else b"")
+
+    info = b"INFO" + info_field(b"INAM", title) + info_field(b"IART", artist) + info_field(b"IPRD", album)
+    list_chunk = b"LIST" + struct.pack("<I", len(info)) + info
+    data.extend(list_chunk + (b"\x00" if len(info) & 1 else b""))
+    struct.pack_into("<I", data, 4, len(data) - 8)
+    return bytes(data)
+
+
 class MetadataImportTests(unittest.TestCase):
     def setUp(self):
         self.old_library = main.LIBRARY_PATH
@@ -134,6 +155,24 @@ class MetadataImportTests(unittest.TestCase):
         track = self.client.get("/api/library").json()["songs"][imported[0]["track_id"]]
         self.assertEqual(track["title"], "Browser Fixture 01")
         self.assertEqual(track["duration_seconds"], 1)
+
+    def test_import_reads_wav_info_tags_and_probes_duration_independently(self):
+        response = self.client.post(
+            "/api/library/import",
+            files={"files": (
+                "Filename Artist - Filename Title.wav",
+                tagged_wav_fixture(title="Embedded WAV Title", artist="Embedded WAV Artist", album="Embedded WAV Album"),
+                "audio/wav",
+            )},
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        track_id = response.json()["imported"][0]["track_id"]
+        track = self.client.get("/api/library").json()["songs"][track_id]
+        self.assertEqual(track["title"], "Embedded WAV Title")
+        self.assertEqual(track["artist"], "Embedded WAV Artist")
+        self.assertEqual(track["album"], "Embedded WAV Album")
+        self.assertEqual(track["duration_seconds"], 2)
 
     def test_import_uses_filename_fallback_for_missing_tags_and_preserves_later_title_separators(self):
         fixture = io.BytesIO()

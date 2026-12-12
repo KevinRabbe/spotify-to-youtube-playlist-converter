@@ -537,6 +537,46 @@ def _fallback_audio_check(path: str, extension: str, title: str) -> tuple[str, s
     return title, "", "", duration
 
 
+def _read_wave_info_tags(path: str) -> dict[str, str]:
+    """Read bounded RIFF INFO title/artist/album fields omitted by Mutagen's easy WAVE parser."""
+    names = {b"INAM": "title", b"IART": "artist", b"IPRD": "album"}
+    result: dict[str, str] = {}
+    try:
+        file_size = os.path.getsize(path)
+        with open(path, "rb") as stream:
+            header = stream.read(12)
+            if len(header) != 12 or header[:4] != b"RIFF" or header[8:12] != b"WAVE":
+                return result
+            riff_end = min(file_size, 8 + int.from_bytes(header[4:8], "little"))
+            while stream.tell() + 8 <= riff_end:
+                chunk_id = stream.read(4)
+                chunk_size = int.from_bytes(stream.read(4), "little")
+                chunk_end = stream.tell() + chunk_size
+                if chunk_end > riff_end:
+                    break
+                if chunk_id == b"LIST" and chunk_size >= 4:
+                    list_type = stream.read(4)
+                    while stream.tell() + 8 <= chunk_end:
+                        field_id = stream.read(4)
+                        field_size = int.from_bytes(stream.read(4), "little")
+                        field_end = stream.tell() + field_size
+                        if field_end > chunk_end:
+                            break
+                        key = names.get(field_id)
+                        if list_type == b"INFO" and key and key not in result and field_size <= 1024 * 1024:
+                            value = stream.read(field_size).decode("cp1252", errors="replace").strip("\x00 \t\r\n")
+                            if value:
+                                result[key] = value
+                        stream.seek(field_end + (field_size & 1))
+                    stream.seek(chunk_end)
+                else:
+                    stream.seek(chunk_end)
+                stream.seek(chunk_end + (chunk_size & 1))
+    except (OSError, OverflowError, ValueError):
+        return {}
+    return result
+
+
 def _filename_metadata_fallback(original_filename: str) -> tuple[str, str]:
     """Return conservative Artist/Title filename fallback, preserving later separators."""
     stem = os.path.splitext(os.path.basename(str(original_filename or "")))[0].strip()
@@ -1400,7 +1440,7 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
                 from mutagen import File as MutagenFile
                 audio_path = os.path.join(SONGS_DIR, filename)
                 audio = MutagenFile(audio_path, easy=True)
-                if not audio:
+                if audio is None:
                     # Mutagen does not provide a parser for every supported format
                     # (notably RIFF/WAVE). Validate those with the strict signature
                     # and structural fallback instead of rejecting valid audio.
@@ -1408,9 +1448,11 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
                     title, artist, album, duration_seconds = _fallback_audio_check(audio_path, storage_extension, title)
                 else:
                     tags = audio.tags or {}
-                    title = str((tags.get("title") or [filename_title])[0]).strip() or filename_title
-                    artist = str((tags.get("artist") or [filename_artist])[0]).strip() or filename_artist
-                    album = str((tags.get("album") or [""])[0])
+                    storage_extension = os.path.splitext(filename)[1].lower() or extension
+                    wave_info = _read_wave_info_tags(audio_path) if storage_extension == ".wav" else {}
+                    title = str((tags.get("title") or [wave_info.get("title") or filename_title])[0]).strip() or filename_title
+                    artist = str((tags.get("artist") or [wave_info.get("artist") or filename_artist])[0]).strip() or filename_artist
+                    album = str((tags.get("album") or [wave_info.get("album") or ""])[0])
                     duration_seconds = int(float(getattr(audio.info, "length", 0) or 0))
             except ImportError:
                 storage_extension = os.path.splitext(filename)[1].lower() or extension
