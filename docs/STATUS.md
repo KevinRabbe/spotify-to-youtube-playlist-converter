@@ -1,5 +1,12 @@
 # Project status
 
+## V2 browser playback workspace — checkpoint `c2f27d9` (2026-12-12)
+
+- The desktop playback panel now has per-account **Now**, **Queue** and **Audio Studio** views. The bottom player's Audio button opens Audio Studio directly; Settings retains an Audio Studio shortcut and the separate smart-shuffle controls.
+- Switching views preserves the active track, play/pause state, advancing position and queue. Five-band equalizer, normalization, presets and crossfade remain in the shared Audio Studio; crossfade Off explains that natural gapless continuity depends on source encoding and the browser decoder.
+- Verification: browser UI/audio passed 54/54; the 120-track real Chrome/API workflow passed view navigation, playback continuity and mobile overlay checks with zero JavaScript exceptions and no measured horizontal overflow. Desktop and mobile Audio Studio screenshots were inspected.
+- Commit `c2f27d9` is pushed to `origin/ui/website-shell`. No backend or Android APK changes; the physical phone and live library were not used. Remaining V2 and Android acceptance gates stay open.
+
 ## V2 Library selection retention — checkpoint `7b014b3` (2026-12-12)
 
 - Library selection now survives local search and other query/filter changes. The contextual toolbar keeps the full selected count visible and reports how many selected tracks are hidden by current filters. Bulk actions use the entire authorized selection. Changing account or collection scope clears that selection; stale IDs are pruned on library refresh.

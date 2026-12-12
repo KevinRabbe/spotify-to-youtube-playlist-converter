@@ -1,5 +1,11 @@
 # Verification plan: M4–M9
 
+## Browser playback workspace — checkpoint `c2f27d9` (2026-12-12)
+
+- `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 54/54. The added reusable browser-shell test covers the Now Playing, Queue and Audio Studio views, persisted per-account tab selection, and exactly one active panel.
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks and isolated accounts. Chrome switches views while a track is active and verifies the current track, play/pause state, advancing position and queue remain intact. It verifies the bottom-bar Audio shortcut, audio processing and crossfade settings, and a 390px mobile overlay with no page overflow. The whole workflow reports 0 JavaScript exceptions.
+- `node --check tests/browser_smoke.cjs` and `git diff --check` passed. Desktop 1366×768 and mobile 390×844 Audio Studio captures were inspected. No server/API behavior changed, so backend and Gradle were not rerun. No physical phone or live library was used. Source commit `c2f27d9` is pushed to `origin/ui/website-shell`.
+
 ## Library selection retention — checkpoint `7b014b3` (2026-12-12)
 
 - `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 53/53. The focused DOM suite verifies that selecting tracks, narrowing the Library by an advanced rule and then by local search preserves both selected IDs, updates the selected count and reports hidden matches without starting playback.
