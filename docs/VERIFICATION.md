@@ -2,6 +2,15 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## V2 checkpoint — 2026-12-12 (`68a136ac397949316bb8104ad64267f0f8a2515a`)
+
+- Android QA from `android/`: `$env:JAVA_HOME='F:\android_studio\jbr'; $env:ANDROID_SERIAL='emulator-5554'; .\gradlew.bat :app:connectedQaAndroidTest :app:testQaUnitTest --offline --rerun-tasks --console=plain` — `BUILD SUCCESSFUL` on Android 17 `Pixel_9_Pro_XL` AVD. Instrumentation XML reports 38 cases, 0 failures/errors, 5 expected harness/process-death skips (33 executed passes); QA JVM XML reports 79 tests, 0 failures/errors/skips. All Gradle tasks were rerun. ADB was pinned to `emulator-5554`; no commands were sent to the connected physical phone.
+- Full isolated Android HTTPS integration: `pwsh.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\android\scripts\verify_fastapi_android_integration.ps1` — core authenticated sign-in/library journey 2/2; Downloads screen Download all and library-removal safety 1/1. Uses a disposable database, account, certificate and generated WAV; the download was hash-verified and removal left server audio present.
+- Python: `$env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 87 passed, 1 environment-related Windows symlink-fixture skip.
+- Browser unit/regression: `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 52/52 passed.
+- Rendered Chrome: `$env:UX_FIXTURE_COUNT='120'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks with 0 JavaScript exceptions. It also reproduced open V2 presentation gaps: Home displays nine tall dashboard sections; mobile Library's table measures 410px in a 340px content viewport; playlist overview still lacks the approved filter chips and remembered grid/list switch. These are tracked in `docs/V2_PROGRESS.md`; passing smoke behavior does not close those visual requirements.
+- Download all changes and captured evidence are in checkpoint `68a136a`. APK output and test result XML remain ignored build artifacts; the release APK still needs rebuilding after the final V2 implementation.
+
 ## Release candidate revalidation — 2026-12-11
 
 - Final guarded Android regression after notification-test reliability work: `:app:connectedQaAndroidTest :app:testQaUnitTest --offline --console=plain` succeeded on the Android 17 `Pixel_9_Pro_XL` AVD. Instrumentation XML: 36 tests, 0 failures/errors, 4 expected harness/process-death skips; QA JVM results: 74/74. The ADB preflight required only `emulator-5554` and verified `ro.kernel.qemu=1`.
