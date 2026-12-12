@@ -10,7 +10,7 @@
 
 ## Persistent data and media
 
-- `downloads/music.sqlite3` is the active source of truth. SQLite migrations are versioned through `PRAGMA user_version` (currently version 10) and enable foreign keys and WAL.
+- `downloads/music.sqlite3` is the active source of truth. SQLite migrations are versioned through `PRAGMA user_version` (currently version 11) and enable foreign keys and WAL.
 - Optional server-side folder import is limited to directories explicitly listed in `MUSIC_IMPORT_ROOTS` in `.env`, separated by semicolons. Browser-selected imports remain available independently.
 - `downloads/library.json` is imported once when the database is empty. The importer leaves it unchanged as a rollback source.
 - `downloads/songs/` retains managed audio. Tracks use stable local UUIDs and a legacy source-id mapping; media records use SHA-256 identities. Exact duplicates are normalized to one managed storage key after the database transaction commits.
@@ -19,7 +19,7 @@
 - `/api/storage` returns only a regular account's own attributed usage and allowance; administrators also receive managed unique audio bytes, logical bytes across each account's distinct content, estimated exact-deduplication savings, global allowance, filesystem capacity/free bytes and per-account attribution. `/api/storage/limits` is administrator-only. Filesystem free space is reported separately from managed music size and logical library size.
 - The native Android Account screen reads `/api/storage` and renders only the signed-in account's attributed bytes, quota and remaining allowance. It does not expose or parse the administrator-wide account breakdown.
 - The browser can import audio files or scan a user-selected local folder. Uploads are staged on the media volume, capped at 250 MB per file and 1 GB per batch, hashed before storage, and added to the authenticated user’s private library. Mutagen extracts common title, artist, album and duration tags when installed from `requirements.txt`.
-- User library membership and per-user favorites, title overrides, original imported filenames, play counts, playlists and listening events are stored separately from shared track/media metadata. Filename conflict choices are account-specific and never change shared media identity.
+- User library membership and per-user favorites, title/artist/album overrides, original imported filenames, play counts, playlists and listening events are stored separately from shared track/media metadata. Filename conflict choices are account-specific and never change shared media identity. New imports read valid embedded tags first, then conservatively fill missing title/artist from the original filename's first literal ` - ` separator.
 - Account preferences include ordered Home sections, Home rule overrides and up to six validated quick-access shortcut IDs. Shortcut targets are checked against the signed-in user's own manual and smart playlists.
 - The authenticated library response includes each readable collection's authorized track IDs for collection-scoped browsing. Browser column visibility, density and selected collection scope are stored in local storage under account-specific keys.
 - Accounts can create private named collections and direct imports to collections they own. Per-user collection-to-track references are retained in the compatibility snapshot; adding identical audio to another owned collection reuses its existing logical track and content-addressed media blob.

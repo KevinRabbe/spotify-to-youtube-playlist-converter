@@ -1,5 +1,13 @@
 # Verification plan: M4–M9
 
+## Filename metadata fallback and review checkpoint — 2026-12-12 (`66104ed`)
+
+- `$env:MODE='local'; $env:PYTHONPATH='tests'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 94 passed; 1 environment-related Windows symlink-fixture skip. The full run includes migration 11 and filename tag/fallback regressions. After adding explicit allowed/rejected/unauthorized apply assertions, the focused `test_metadata_import test_import_organization test_database_migrations` suite passed 16/16.
+- `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 53/53 passed.
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed with 120 synthetic tracks, 0 JavaScript exceptions, no measured horizontal overflow. The integrated browser selects a legacy row, previews title/artist changes, asserts the mobile modal bounds, applies the choices, and confirms the authorized API state.
+- `node --check tests/browser_smoke.cjs` and `git diff --check` passed. Desktop and 390×844 mobile metadata-review screenshots were visually inspected in ignored `docs/V2_EVIDENCE/current/`. No live database, library or phone was used. `66104ed` is pushed to `origin/ui/website-shell`.
+- Remaining: pre-import server metadata/hash/quota/free-space review; broader tag-format and independent duration matrix; generic freeform artist/title/album editing; Android cache propagation after changed metadata; and the other open W07/D02, G02/G03 and performance gates. This is not a V2 release candidate.
+
 ## Website import organization checkpoint — 2026-12-12 (`b94e539`)
 
 - `$env:MODE='local'; $env:PYTHONPATH='tests'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 90 passed; 1 environment-related Windows symlink-fixture skip. Coverage includes migration 10, per-account album override isolation/clear, title override preservation, input validation and duplicate import track IDs.
