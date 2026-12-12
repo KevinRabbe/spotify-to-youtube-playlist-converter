@@ -2,6 +2,13 @@
 
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
+## Android Download all visibility — 2026-12-12 (`664d0e96adcfd4abb2765851be63e2b5c3d04707`)
+
+- Android QA JVM and debug APK: from `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:testQaUnitTest :app:assembleDebug --offline --console=plain` — `BUILD SUCCESSFUL`; 79/79 JVM tests passed and the debug APK was rebuilt.
+- Isolated emulator integration: `pwsh.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\android\scripts\verify_fastapi_android_integration.ps1 -SkipCoreIntegration` — Download all/library-safety journey passed 1/1 on `emulator-5554`. It verified the Library action is immediately below its summary, opens selected-count/storage preflight, cancels cleanly, then completes the existing hash-verified download and library-removal safety checks against synthetic HTTPS media.
+- `git diff --check` passed. A first UI automation attempt exposed a brittle Cancel-button selector; the test was corrected to find the dialog button by class/text, and the complete isolated journey then passed. A connected physical phone was listed by ADB but received no ADB commands; every install and instrumentation action was explicitly pinned to `emulator-5554`.
+- APK output remains ignored at `android/app/build/outputs/apk/debug/app-debug.apk`.
+
 ## V2 checkpoint — 2026-12-12 (`68a136ac397949316bb8104ad64267f0f8a2515a`)
 
 - Android QA from `android/`: `$env:JAVA_HOME='F:\android_studio\jbr'; $env:ANDROID_SERIAL='emulator-5554'; .\gradlew.bat :app:connectedQaAndroidTest :app:testQaUnitTest --offline --rerun-tasks --console=plain` — `BUILD SUCCESSFUL` on Android 17 `Pixel_9_Pro_XL` AVD. Instrumentation XML reports 38 cases, 0 failures/errors, 5 expected harness/process-death skips (33 executed passes); QA JVM XML reports 79 tests, 0 failures/errors/skips. All Gradle tasks were rerun. ADB was pinned to `emulator-5554`; no commands were sent to the connected physical phone.

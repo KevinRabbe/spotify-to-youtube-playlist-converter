@@ -1,5 +1,12 @@
 # Project status
 
+## Android Download all visibility — checkpoint `664d0e9` (2026-12-12)
+
+- The online Android Library now shows a prominent **Download all songs** button directly below its summary, instead of after the search/filter controls. The Downloads screen bulk action remains available.
+- Emulator UI automation verifies the Library action opens the existing estimate and storage preflight and can be cancelled; the same isolated HTTPS journey then verified the existing synthetic hash-checked download and safe library removal.
+- Android QA JVM tests passed 79/79 and `assembleDebug` succeeded. The generated APK is `android/app/build/outputs/apk/debug/app-debug.apk` (ignored build artifact). The physical phone was not sent ADB commands.
+- V2 remains in progress; the broader Android Downloads and acceptance gaps in `docs/V2_PROGRESS.md` remain open.
+
 ## V2 implementation update — website Import workspace (2026-12-12)
 
 - Commit `98206aa` adds a single Import navigation destination and central website workspace with staged file/folder review, per-file destination collections, progress/cancel, server metadata/hash results, duplicate reuse, and failed-group retry. Import copies audio into managed server storage; it leaves the selected original files in place. Website library removal defaults to removing the account's library and playlist references while keeping managed audio; permanent server-file deletion remains a separate admin-only choice.
