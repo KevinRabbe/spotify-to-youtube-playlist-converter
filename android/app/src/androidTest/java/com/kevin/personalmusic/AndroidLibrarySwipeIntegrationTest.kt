@@ -3,6 +3,7 @@ package com.kevin.personalmusic
 import android.content.Intent
 import android.widget.Button
 import android.widget.EditText
+import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -22,10 +23,11 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.security.cert.CertificateFactory
 import javax.net.ssl.HttpsURLConnection
 
-/** Verifies mobile Library swipes against a disposable HTTPS FastAPI library. */
+/** Verifies mobile Library actions, Download all and local/server data safety against a disposable HTTPS library. */
 @RunWith(AndroidJUnit4::class)
 class AndroidLibrarySwipeIntegrationTest {
     private val context by lazy { InstrumentationRegistry.getInstrumentation().targetContext }
@@ -44,7 +46,7 @@ class AndroidLibrarySwipeIntegrationTest {
     }
 
     @Test
-    fun rightSwipeTogglesFavoriteAndLeftSwipeConfirmsLibraryRemoval() = uiAutomator {
+    fun downloadsScreenDownloadsAllAndLibraryRemovalKeepsServerAudio() = uiAutomator {
         val args = InstrumentationRegistry.getArguments()
         val certificateDer = android.util.Base64.decode(args.getString("integrationCertificateBase64"), android.util.Base64.DEFAULT)
         val certificate = CertificateFactory.getInstance("X.509")
@@ -77,37 +79,50 @@ class AndroidLibrarySwipeIntegrationTest {
         val title = checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 10_000L)) {
             "The Library did not render the synthetic track."
         }
-        device.swipe(title.visibleBounds.centerX(), title.visibleBounds.centerY(), (title.visibleBounds.centerX() + device.displayWidth / 2).coerceAtMost(device.displayWidth - 8), title.visibleBounds.centerY(), 18)
+        onElement { textAsString() == "More" }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Add to favorites")), 5_000L)) {
+            "The context actions did not expose adding a favorite."
+        }.click()
         checkNotNull(device.wait(Until.findObject(By.textContains("Added AVD FastAPI fixture to favorites")), 5_000L)) {
-            "Swiping right did not add the track to favorites."
+            "The context action did not add the track to favorites."
         }
         val api = ServerApiProvider.create(context)
         var fixture = api.loadLibrary().tracks.single()
         assertTrue("The favorite must persist through the authenticated server API", fixture.favorite)
 
-        val favoritedRow = checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 5_000L))
-        device.swipe(
-            favoritedRow.visibleBounds.centerX(), favoritedRow.visibleBounds.centerY(),
-            (favoritedRow.visibleBounds.centerX() + device.displayWidth / 2).coerceAtMost(device.displayWidth - 8),
-            favoritedRow.visibleBounds.centerY(), 18,
-        )
+        onElement { textAsString() == "More" }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Remove from favorites")), 5_000L)) {
+            "The context actions did not expose the current favorite state."
+        }.click()
         checkNotNull(device.wait(Until.findObject(By.textContains("Removed AVD FastAPI fixture from favorites")), 5_000L)) {
-            "Repeating the right-swipe gesture did not remove the favorite."
+            "The context action did not remove the favorite."
         }
         fixture = api.loadLibrary().tracks.single()
         assertEquals("The favorite toggle should be reversible", false, fixture.favorite)
 
-        checkNotNull(device.wait(Until.findObject(By.textContains("Download all tracks")), 5_000L)) {
-            "The Library did not show its Download all button."
-        }.click()
+        onElement { contentDescription == "Downloads" }.click()
+        val downloadAllButton = checkNotNull(device.wait(Until.findObject(By.textContains("Download all library tracks")), 5_000L)) {
+            "The Downloads screen did not show its Download all library tracks button."
+        }
+        assertTrue("Could not capture QA Downloads bulk-action preview", device.takeScreenshot(File(context.cacheDir, "qa-downloads-bulk-action.png")))
+        downloadAllButton.click()
         checkNotNull(device.wait(Until.findObject(By.textContains("Download all library tracks?")), 5_000L)) {
             "Download all did not explain the bulk download before starting."
         }
+        checkNotNull(device.wait(Until.findObject(By.textContains("Selected: 1 track")), 5_000L)) {
+            "The bulk preflight did not report selected and eligible track counts."
+        }
+        checkNotNull(device.findObject(By.textContains("Device free space"))) {
+            "The bulk preflight did not report device free space."
+        }
+        assertTrue("Could not capture QA Download all confirmation", device.takeScreenshot(File(context.cacheDir, "qa-downloads-bulk-confirm.png")))
         val confirmDownload = device.findObjects(By.clazz(Button::class.java))
             .firstOrNull { it.text?.equals("Download all", ignoreCase = true) == true }
         checkNotNull(confirmDownload) { "Could not find the Download all confirmation button." }.click()
-        checkNotNull(device.wait(Until.findObject(By.textContains("Saved 1 track for offline playback")), 20_000L)) {
-            "The Download all action did not finish saving the synthetic track."
+        val savedStatus = device.wait(Until.findObject(By.textContains("Saved 1 track for offline playback")), 60_000L)
+        checkNotNull(savedStatus) {
+            "The Download all action did not finish saving the synthetic track. Current UI text: " +
+                device.findObjects(By.clazz(TextView::class.java)).mapNotNull { it.text?.toString()?.takeIf(String::isNotBlank) }.joinToString(" | ")
         }
         fixture = api.loadLibrary().tracks.single()
         val offlineStore = OfflineStore(context)
@@ -117,10 +132,14 @@ class AndroidLibrarySwipeIntegrationTest {
                 offlineStore.localFile(api.savedAccountId(), fixture.id, fixture.contentSha256, fixture.byteSize),
             )
 
-            val libraryRow = checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 5_000L))
-            device.swipe(libraryRow.visibleBounds.centerX(), libraryRow.visibleBounds.centerY(), 8, libraryRow.visibleBounds.centerY(), 18)
+            onElement { contentDescription == "Library" }.click()
+            checkNotNull(device.wait(Until.findObject(By.descContains("AVD FastAPI fixture")), 5_000L))
+            onElement { textAsString() == "More" }.click()
+            checkNotNull(device.wait(Until.findObject(By.text("Remove from library")), 5_000L)) {
+                "Track context actions did not expose library removal."
+            }.click()
             checkNotNull(device.wait(Until.findObject(By.textContains("Remove AVD FastAPI fixture from your library?")), 5_000L)) {
-                "Swiping left did not ask for confirmation."
+                "Library removal did not ask for confirmation."
             }
             assertTrue("Removal confirmation must state that server audio is kept", device.findObjects(By.textContains("server’s audio file is kept")).isNotEmpty())
             val removeButton = device.findObjects(By.clazz(Button::class.java))

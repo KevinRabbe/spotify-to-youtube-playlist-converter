@@ -26,7 +26,13 @@ internal object ResumableDownload {
         client.newCall(request).execute().use { response ->
             val plan = DownloadRangePolicy.resolve(offset, expectedSize, response.code, response.header("Content-Range"))
             val body = response.body ?: throw IOException("The server returned an empty audio file.")
-            body.byteStream().use { input -> DownloadResponseWriter.copy(input, partFile, plan, expectedSize, onProgress) }
+            body.byteStream().use { input ->
+                DownloadResponseWriter.copy(
+                    input, partFile, plan, expectedSize,
+                    responseLength = body.contentLength().takeIf { it >= 0 },
+                    onProgress = onProgress,
+                )
+            }
         }
     }
 }

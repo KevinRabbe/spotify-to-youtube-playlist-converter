@@ -302,10 +302,10 @@ async function main() {
         await captureScreenshot(cdp, "desktop-home");
         await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
         await sleep(250);
-        const wideHome = await cdp.evaluate("({width:document.body.scrollWidth,viewport:innerWidth,height:innerHeight,emptySectionHeight:document.querySelector('[data-home-section=rarely_played]').getBoundingClientRect().height})");
+        const wideHome = await cdp.evaluate("(()=>{const sections=[...document.querySelectorAll('[data-home-section]')].map(section=>({id:section.dataset.homeSection,hidden:section.hidden,rows:section.querySelectorAll('.home-song-row,.home-collection-row').length,height:section.getBoundingClientRect().height}));return {width:document.body.scrollWidth,viewport:innerWidth,height:innerHeight,sections,emptySections:sections.filter(section=>!section.hidden&&section.rows===0)}})()");
         assert.ok(wideHome.width<=wideHome.viewport+1,`1920px Home layout overflows: ${JSON.stringify(wideHome)}`);
-        assert.ok(wideHome.emptySectionHeight<180,`an empty Home collection should not stretch into a large blank card: ${JSON.stringify(wideHome)}`);
         await captureScreenshot(cdp,"desktop-home-1920x1080");
+        assert.ok(wideHome.emptySections.every(section=>section.height<180),`an empty Home collection should not stretch into a large blank card: ${JSON.stringify(wideHome)}`);
         await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
         await sleep(250);
 

@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
     private val selectedTrackIds = linkedSetOf<String>()
     private val libraryRemovalInProgress = mutableSetOf<String>()
     private var bulkDownloadRunning = false
+    private var bulkDownloadPreflightRunning = false
     private var bulkDownloadStopRequested = false
     private var selectedPlaylistId: String? = null
     private var playlistEditorId: String? = null
@@ -1594,6 +1595,23 @@ class MainActivity : ComponentActivity() {
         }
         body.addView(card)
 
+        if (!offlineMode && accountId.isNotBlank() && tracks.isNotEmpty()) {
+            body.addView(AndroidUi.action(
+                this,
+                if (bulkDownloadRunning) "Stop after current track" else "Download all library tracks · ${tracks.size}",
+                primary = true,
+            ) {
+                if (bulkDownloadRunning) {
+                    bulkDownloadStopRequested = true
+                    status.text = "Will stop after the current track finishes downloading."
+                } else confirmDownloadAllTracks()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = 8.dp
+                }
+            })
+        }
+
         val wifi = CheckBox(this).apply {
             text = "Wi-Fi only for downloads and sync"
             setTextColor(AndroidUi.PRIMARY_TEXT)
@@ -2339,26 +2357,52 @@ class MainActivity : ComponentActivity() {
             status.text = "Connect to your library before downloading music."
             return
         }
-        if (bulkDownloadRunning) return
+        if (bulkDownloadRunning || bulkDownloadPreflightRunning) return
         if (offlineStore.wifiOnly() && !offlineStore.isOnWifi()) {
             status.text = "Downloads are set to Wi-Fi only. Connect to Wi-Fi or change the setting in Downloads."
             return
         }
-        val count = tracks.size
-        if (count == 0) {
+        val libraryTracks = tracks.toList()
+        if (libraryTracks.isEmpty()) {
             status.text = "There are no library tracks to download."
             return
         }
-        val estimatedBytes = tracks.filter { it.contentSha256.matches(Regex("[a-fA-F0-9]{64}")) && it.byteSize > 0 }
-            .distinctBy { it.contentSha256.lowercase(Locale.ROOT) }
-            .sumOf { it.byteSize }
-        val wifiRule = if (offlineStore.wifiOnly()) "Wi-Fi only is on." else "Mobile data is allowed."
-        AlertDialog.Builder(this)
-            .setTitle("Download all library tracks?")
-            .setMessage("This will save ${CountLabels.tracks(count)} of accessible music (up to ${AndroidUi.bytes(estimatedBytes)} of unique audio) on this device for offline playback. Existing verified audio is reused. Tracks without a verified server manifest will be skipped. $wifiRule You can stop after the current track.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Download all") { _, _ -> downloadAllTracks() }
-            .show()
+        val owner = accountId
+        val server = api.serverUrl()
+        bulkDownloadPreflightRunning = true
+        status.text = "Checking downloaded files and device storage…"
+        lifecycleScope.launch {
+            try {
+                val verifiedIds = withContext(Dispatchers.IO) {
+                    libraryTracks.filter { offlineStore.localFile(owner, it.id, it.contentSha256, it.byteSize) != null }
+                        .mapTo(mutableSetOf()) { it.id }
+                }
+                if (owner != accountId || server != api.serverUrl()) return@launch
+                val preflight = DownloadAllPreflightPolicy.calculate(libraryTracks, verifiedIds, filesDir.usableSpace)
+                val wifiRule = if (offlineStore.wifiOnly()) "Wi-Fi only is on." else "Mobile data is allowed."
+                val spaceWarning = if (preflight.additionalUniqueBytes > preflight.deviceFreeBytes) {
+                    " The additional audio estimate is larger than currently free device space; some tracks may fail."
+                } else ""
+                val details = buildString {
+                    append("Selected: ${CountLabels.tracks(preflight.selectedTracks)} · eligible: ${CountLabels.tracks(preflight.eligibleTracks)} · already verified: ${CountLabels.tracks(preflight.alreadyVerifiedTracks)}\n")
+                    append("To download: ${CountLabels.tracks(preflight.tracksToDownload)} · additional unique audio: ${CountLabels.of(preflight.additionalUniqueFiles, "file")} · ${AndroidUi.bytes(preflight.additionalUniqueBytes)}\n")
+                    append("Device free space: ${AndroidUi.bytes(preflight.deviceFreeBytes)} · skipped without verified manifest: ${CountLabels.tracks(preflight.skippedWithoutManifest)}\n")
+                    append("$wifiRule You can stop after the current track.$spaceWarning")
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Download all library tracks?")
+                    .setMessage(details)
+                    .setNegativeButton("Cancel") { _, _ -> status.text = "Download cancelled." }
+                    .setPositiveButton("Download all") { _, _ -> downloadAllTracks() }
+                    .show()
+            } catch (error: Exception) {
+                if (owner == accountId && server == api.serverUrl()) {
+                    status.text = error.message ?: "Could not check device downloads before starting."
+                }
+            } finally {
+                bulkDownloadPreflightRunning = false
+            }
+        }
     }
 
     private fun downloadAllTracks() {
@@ -2372,7 +2416,7 @@ class MainActivity : ComponentActivity() {
         val libraryTracks = tracks.toList()
         bulkDownloadRunning = true
         bulkDownloadStopRequested = false
-        if (appShellVisible && activeDestination == "library") renderDestination("library")
+        if (appShellVisible && activeDestination in setOf("library", "downloads")) renderDestination(activeDestination)
         status.text = "Starting downloads for ${libraryTracks.size} library tracks…"
         lifecycleScope.launch {
             var saved = 0
@@ -2407,9 +2451,11 @@ class MainActivity : ComponentActivity() {
                         withContext(Dispatchers.IO) {
                             offlineStore.download(api, owner, track) { done, total ->
                                 runOnUiThread {
-                                    status.text = if (total > 0) {
-                                        "Downloading track ${index + 1} of ${libraryTracks.size} · ${track.title} · ${done * 100 / total}%"
-                                    } else "Downloading track ${index + 1} of ${libraryTracks.size} · ${track.title}…"
+                                    if (bulkDownloadRunning) {
+                                        status.text = if (total > 0) {
+                                            "Downloading track ${index + 1} of ${libraryTracks.size} · ${track.title} · ${done * 100 / total}%"
+                                        } else "Downloading track ${index + 1} of ${libraryTracks.size} · ${track.title}…"
+                                    }
                                 }
                             }
                         }
@@ -2434,7 +2480,7 @@ class MainActivity : ComponentActivity() {
                 bulkDownloadStopRequested = false
                 offlineAvailabilityReady = false
                 refreshOfflineAvailability(force = true)
-                if (owner == accountId && appShellVisible && activeDestination == "library") renderDestination("library")
+                if (owner == accountId && appShellVisible && activeDestination in setOf("library", "downloads")) renderDestination(activeDestination)
             }
         }
     }
