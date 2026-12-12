@@ -664,6 +664,10 @@ input[type="search"]:focus, input[type="url"]:focus, input[type="text"]:focus {
     transform: translate(-50%, -50%);
     z-index: 61;
     width: min(520px, 92vw);
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: rgba(16, 18, 24, 0.98);
     border: 1px solid var(--panel-border);
     border-radius: 16px;
