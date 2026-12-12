@@ -85,7 +85,7 @@
     function trackArtworkFallback() {
         return '<span class="track-art-fallback" aria-hidden="true"></span>';
     }
-    const defaults = Object.freeze({ railWidth:216, queueWidth:300, railCollapsed:false, queueOpen:true });
+    const defaults = Object.freeze({ railWidth:212, queueWidth:276, railCollapsed:false, queueOpen:true });
     function clamp(value,min,max,fallback) {
         const n = Number(value);
         return Math.max(min, Math.min(max, Number.isFinite(n) ? n : fallback));
@@ -93,8 +93,8 @@
     function normalizePreferences(raw) {
         const p = raw && typeof raw === "object" ? raw : {};
         return {
-            railWidth:clamp(p.railWidth ?? defaults.railWidth,184,340,216),
-            queueWidth:clamp(p.queueWidth ?? defaults.queueWidth,260,440,300),
+            railWidth:clamp(p.railWidth ?? defaults.railWidth,184,340,212),
+            queueWidth:clamp(p.queueWidth ?? defaults.queueWidth,260,440,276),
             railCollapsed:p.railCollapsed === true,
             queueOpen:p.queueOpen !== false
         };
@@ -177,8 +177,8 @@
         }
         function closeOverlays() { overlays = {rail:false,queue:false}; render(); }
         function resizePanel(side,value) {
-            if (side === "rail") prefs.railWidth = clamp(value,184,340,216);
-            else prefs.queueWidth = clamp(value,260,440,300);
+            if (side === "rail") prefs.railWidth = clamp(value,184,340,212);
+            else prefs.queueWidth = clamp(value,260,440,276);
             render();
         }
         function bindResize(id,side) {

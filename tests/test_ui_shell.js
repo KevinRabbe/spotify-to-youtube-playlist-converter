@@ -12,8 +12,8 @@ test("desktop and compact layout preserve a usable workspace",()=>{
         const g=ui.geometry(width,{railWidth:340,queueWidth:440});
         assert.ok(width-g.railTrack-g.queueTrack>=420);
     }
-    assert.equal(ui.geometry(1920,{}).railTrack,216);
-    assert.equal(ui.geometry(1920,{}).queueTrack,300);
+    assert.equal(ui.geometry(1920,{}).railTrack,212);
+    assert.equal(ui.geometry(1920,{}).queueTrack,276);
     const collapsed=ui.geometry(1366,{railCollapsed:true,queueOpen:false});
     assert.equal(collapsed.railTrack,60); assert.equal(collapsed.queueTrack,0);
     const narrow=ui.geometry(390,{});
@@ -23,9 +23,15 @@ test("desktop and compact layout preserve a usable workspace",()=>{
     assert.equal(compact.queueVisible,true); assert.equal(compact.queueTrack,0);
 });
 test("preferences clamp invalid panel sizes",()=>{
-    assert.deepEqual(ui.normalizePreferences(null),{railWidth:216,queueWidth:300,railCollapsed:false,queueOpen:true});
+    assert.deepEqual(ui.normalizePreferences(null),{railWidth:212,queueWidth:276,railCollapsed:false,queueOpen:true});
     assert.equal(ui.normalizePreferences({railWidth:999}).railWidth,340);
     assert.equal(ui.normalizePreferences({queueWidth:1}).queueWidth,260);
+});
+test("website component styles resolve their visual tokens",()=>{
+    const css=fs.readFileSync(path.join(__dirname,"../static/ui-shell.css"),"utf8");
+    assert.match(css,/--rail-track,212px/);
+    assert.match(css,/--queue-track,276px/);
+    assert.doesNotMatch(css,/var\(--(?:text|border|panel|content)(?:\s*,|\s*\))/,"production styles must use declared design tokens instead of legacy color tokens");
 });
 test("shared count labels use clear singular and plural forms",()=>{
     assert.equal(ui.countLabel(0,"track"),"0 tracks");
@@ -353,7 +359,7 @@ test("real bootstrap and responsive panel interactions with 120 synthetic tracks
     a.get("btn_toggle_inspector").emit("click");
     assert.equal(a.get("inspector").hidden,false);
     a.get("rail_resize").emit("keydown",{key:"ArrowRight"});
-    assert.equal(a.app.shellLayout.model().railWidth,232);
+    assert.equal(a.app.shellLayout.model().railWidth,228);
     a.resize(800);
     assert.equal(a.get("inspector").hidden,true);
     a.get("btn_toggle_inspector").emit("click");
