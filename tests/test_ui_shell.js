@@ -132,6 +132,7 @@ test("global Search track results reuse shared identity and artwork fallback",()
 test("desktop Library table reuses shared TrackIdentity while retaining its metadata hooks",()=>{
     const shell=fs.readFileSync(path.join(__dirname,"../static/ui-shell.js"),"utf8");
     const css=fs.readFileSync(path.join(__dirname,"../static/ui-shell.css"),"utf8");
+    const renderer=html.slice(html.indexOf("function renderSongs"),html.indexOf("function playLibraryRows"));
     for(const mode of ["tracks","artists","albums","tags"])assert.match(html,new RegExp(`data-library-browse-mode="${mode}"`));
     assert.match(html,/const browseMode=state\.homeCollection\?"tracks":state\.libraryBrowseMode/);
     assert.match(css,/\.library-browse-grid\s*\{[^}]*display:grid/);
@@ -140,6 +141,11 @@ test("desktop Library table reuses shared TrackIdentity while retaining its meta
     assert.match(html,/\$\("#library_import"\)\.addEventListener\("click".*setView\("import"\)/);
     assert.match(html,/MusicShell\.trackIdentity\(title,\(t\.artist\|\|"Unknown artist"\).*\{title:"t-title",artist:"t-sub"\}\)/);
     assert.match(shell,/function trackIdentity\(title, artist, classAliases = \{\}\)/);
+    assert.doesNotMatch(renderer,/library-play-column/,"Library should not repeat a dedicated Play column");
+    assert.match(renderer,/data-action="select"[\s\S]*double-click to play/);
+    assert.match(renderer,/event\.ctrlKey\|\|event\.metaKey/);
+    assert.match(renderer,/table\.addEventListener\("keydown"/);
+    assert.match(renderer,/row\.addEventListener\("contextmenu"/);
 });
 test("queue, playlist builder and track rankings reuse shared TrackIdentity",()=>{
     assert.match(html,/MusicShell\.trackIdentity\(`\$\{idx\+1\}\. \$\{title\}`/);

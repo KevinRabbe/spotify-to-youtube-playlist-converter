@@ -3796,16 +3796,15 @@
             }
 
             content.innerHTML = `
-                <table class="table table-compact">
+                <table class="table table-compact" tabindex="0" aria-label="Library tracks">
                     <thead>
                         <tr>
                             <th style="width: 40px;"><input class="rowcheck" id="select_visible" type="checkbox" title="Select all matching"></th>
                             <th style="width: 54px;">Fav</th>
-                            <th class="library-play-column" style="width: 56px;">Play</th>
                             <th>Title / Artist</th>
                             <th class="library-album-column" data-library-column="album">Album</th><th class="library-plays-column" data-library-column="plays">Plays</th>
                             <th class="library-duration-column" data-library-column="duration" style="width: 76px; text-align:right;">Dur</th>
-                            <th style="width: 64px;">Actions</th>
+                            <th style="width: 88px;">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -3814,18 +3813,18 @@
                             const dur = (t.duration_seconds && Number(t.duration_seconds) > 0) ? fmtDuration(t.duration_seconds) : "--";
                             const fav = !!t.favorite;
                             return `
-                            <tr data-index="${idx}"${state.queue[state.queueIndex]===t.video_id?' class="library-current"':""}>
+                            <tr data-index="${idx}" data-video="${escapeHtml(t.video_id)}" aria-selected="${state.selectedSongs.has(t.video_id)}" class="${[state.queue[state.queueIndex]===t.video_id?"library-current":"",state.selectedSongs.has(t.video_id)?"library-selected":""].filter(Boolean).join(" ")}">
                                 <td><input class="rowcheck" data-index="${idx}" type="checkbox" ${state.selectedSongs.has(t.video_id) ? "checked" : ""}></td>
                                 <td><button class="icon-btn ${fav ? "active" : ""}" data-action="fav" data-video="${escapeHtml(t.video_id)}" title="${fav ? "Unfavorite" : "Favorite"}">${MusicShell.icon(fav ? "heartFilled" : "heart")}</button></td>
-                                <td class="library-play-column"><button class="icon-btn" data-action="play" data-index="${idx}" title="${t.health_status==="ok"?"Play":"Track unavailable"}" aria-label="Play" ${t.health_status==="ok"?"":"disabled"}>${MusicShell.icon("play")}</button></td>
                                 <td>
-                                    <button class="library-title-play" data-action="play" data-index="${idx}" title="${t.health_status==="ok"?"Play":"Track unavailable"}" ${t.health_status==="ok"?"":"disabled"}>
+                                    <button class="library-title-play library-title-select" data-action="select" data-index="${idx}" aria-pressed="${state.selectedSongs.has(t.video_id)}" title="Select ${escapeHtml(title)}; double-click to play">
                                         ${MusicShell.trackIdentity(title,(t.artist||"Unknown artist")+(t.tags?.length?" · "+t.tags.join(", "):""),{title:"t-title",artist:"t-sub"})} ${songHealthBadge(t.video_id)}
                                     </button>
                                 </td>
                                 <td class="library-album-column" data-library-column="album">${escapeHtml(t.album||"—")}</td><td class="library-plays-column" data-library-column="plays">${t.play_count||0}</td>
                                 <td class="dur library-duration-column" data-library-column="duration">${escapeHtml(dur)}</td>
-                                <td class="actions">
+                                <td class="actions library-actions">
+                                    <button class="icon-btn icon-btn-xs library-inline-play" data-action="play" data-index="${idx}" title="${t.health_status==="ok"?"Play":"Track unavailable"}" aria-label="Play ${escapeHtml(title)}" ${t.health_status==="ok"?"":"disabled"}>${MusicShell.icon("play")}</button>
                                     <button class="icon-btn" data-action="more" data-video="${escapeHtml(t.video_id)}" data-index="${idx}" title="More actions" aria-label="More actions">${MusicShell.icon("more")}</button>
                                 </td>
                             </tr>
@@ -3844,11 +3843,18 @@
             });
 
             content.querySelectorAll("button[data-action]").forEach(btn => {
-                btn.addEventListener("click", async () => {
+                btn.addEventListener("click", async event => {
                     const action = btn.getAttribute("data-action");
                     if (action === "play") {
                         const idx = Number(btn.getAttribute("data-index"));
                         if(rows[idx])playLibraryRows(rows[idx].video_id);
+                        return;
+                    }
+                    if (action === "select") {
+                        const idx = Number(btn.getAttribute("data-index"));
+                        if (!rows[idx]) return;
+                        if (window.matchMedia("(max-width: 650px)").matches) { playLibraryRows(rows[idx].video_id); return; }
+                        selectLibraryIndex(idx, event);
                         return;
                     }
                     if (action === "fav") {
@@ -3896,11 +3902,52 @@
                 });
             });
 
+            const selectLibraryIndex=(idx,event={})=>{
+                const id=rows[idx]?.video_id;if(!id)return;
+                if(event.shiftKey&&state.lastClickedIndex!=null){
+                    const start=Math.min(state.lastClickedIndex,idx),end=Math.max(state.lastClickedIndex,idx);
+                    for(let index=start;index<=end;index++)state.selectedSongs.add(rows[index].video_id);
+                }else if(event.ctrlKey||event.metaKey){
+                    if(state.selectedSongs.has(id))state.selectedSongs.delete(id);else state.selectedSongs.add(id);
+                    state.lastClickedIndex=idx;
+                }else{
+                    state.selectedSongs.clear();state.selectedSongs.add(id);state.lastClickedIndex=idx;
+                }
+                content.querySelectorAll("tbody tr[data-index]").forEach(row=>{
+                    const selected=state.selectedSongs.has(row.dataset.video);
+                    row.classList.toggle("library-selected",selected);row.setAttribute("aria-selected",String(selected));
+                    const checkbox=row.querySelector(".rowcheck");if(checkbox)checkbox.checked=selected;
+                    const titleButton=row.querySelector(".library-title-select");if(titleButton)titleButton.setAttribute("aria-pressed",String(selected));
+                });
+                updateSelectionBar();
+            };
+
+            const table=content.querySelector("table");
+            if(table)table.addEventListener("keydown",event=>{
+                if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="a"&&!event.target.closest("input,textarea,select,[contenteditable=true]")){
+                    event.preventDefault();for(const id of state.visibleSongIds)state.selectedSongs.add(id);
+                    state.lastClickedIndex=null;
+                    content.querySelectorAll("tbody tr[data-index]").forEach(row=>{
+                        row.classList.add("library-selected");row.setAttribute("aria-selected","true");
+                        const checkbox=row.querySelector(".rowcheck");if(checkbox)checkbox.checked=true;
+                        const titleButton=row.querySelector(".library-title-select");if(titleButton)titleButton.setAttribute("aria-pressed","true");
+                    });
+                    updateSelectionBar();
+                }
+            });
+
             content.querySelectorAll("tbody tr[data-index]").forEach(row => {
+                row.addEventListener("click",event=>{
+                    if(event.target.closest("button,input,select,a,[data-action]"))return;
+                    selectLibraryIndex(Number(row.dataset.index),event);
+                });
+                row.addEventListener("contextmenu",event=>{
+                    const id=row.dataset.video;if(!id)return;event.preventDefault();openRowMenu(row,id,{context:"songs"});
+                });
                 row.addEventListener("dblclick", event => {
-                    if (event.target.closest("button,input")) return;
+                    if (event.target.closest("button:not(.library-title-select),input")) return;
                     const idx = Number(row.getAttribute("data-index"));
-                    if (rows[idx] && !state.selectedSongs.size) playLibraryRows(rows[idx].video_id);
+                    if (rows[idx]) playLibraryRows(rows[idx].video_id);
                 });
             });
             updateSelectionBar();

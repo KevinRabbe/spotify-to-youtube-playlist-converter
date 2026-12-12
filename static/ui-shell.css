@@ -295,6 +295,9 @@ body.app-console {
     .app-console .library-title-play .t-title,.app-console .library-title-play .t-sub { display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
     .app-console .library-title-play .t-title { font-size:12px; }
     .app-console .library-title-play .t-sub { font-size:10px; }
+    .app-console .table td.library-actions { min-width:32px!important;width:32px!important;gap:0; }
+    .app-console .library-actions .icon-btn { width:32px;height:32px;min-width:32px; }
+    .app-console .library-actions .library-inline-play { display:none; }
 }
 
 .app-console #shell[data-library-ready=false] #pinned_shortcuts { display:none; }
@@ -338,7 +341,13 @@ body.app-console {
 .app-console .filter-chip{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:5px 8px;border:1px solid #46635d;border-radius:4px;background:#263b39;color:#c4e7de;cursor:pointer;font-size:12px}
 .app-console .filter-chip .ui-icon{width:13px;height:13px}
 .app-console .library-current{background:#263b39}
+.app-console .library-selected { background:var(--selected)!important; }
 .app-console .library-title-play { display:grid;gap:2px;width:100%;min-width:0;padding:2px 3px;text-align:left;border:0;background:transparent;color:inherit;cursor:pointer; }
+.app-console .library-title-select[aria-pressed=true] { color:var(--accent); }
+.app-console .library-inline-play { opacity:0;transition:opacity 120ms ease; }
+.app-console .library-actions { min-width:84px; }
+.app-console tbody tr:hover .library-inline-play,.app-console tbody tr:focus-within .library-inline-play { opacity:1;pointer-events:auto; }
+.app-console tbody tr:not(:hover):not(:focus-within) .library-inline-play { pointer-events:none; }
 .app-console .library-title-play:disabled { opacity:.65;cursor:not-allowed; }
 .app-console .library-title-play .t-title,.app-console .library-title-play .t-sub { display:block;min-width:0; }
 .app-console .library-plays-column{width:58px;text-align:right;font-variant-numeric:tabular-nums;color:var(--text-secondary)}
