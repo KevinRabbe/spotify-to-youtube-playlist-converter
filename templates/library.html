@@ -573,7 +573,7 @@
     </div>
 
     <!-- Row action menu -->
-    <div class="menu" id="row_menu" hidden></div>
+    <div class="menu action-menu" id="row_menu" hidden></div>
 
     <!-- Modal: create/rename playlist OR rename song -->
     <div class="modal-backdrop" id="modal_backdrop" hidden></div>
@@ -1617,10 +1617,6 @@
             const m = $("#row_menu");
             if (!m || !anchorEl) return;
             const rect = anchorEl.getBoundingClientRect();
-            m.style.left = `${Math.max(8, rect.left - 180)}px`;
-            m.style.top = `${Math.min(window.innerHeight - 10, rect.bottom + 8)}px`;
-            m.hidden = false;
-            m.setAttribute("data-video", videoId);
             const isPlaylist = ctx && ctx.context === "playlist" && state.currentPlaylistData;
             const canRemoveFromPlaylist = isPlaylist && state.currentPlaylistData.type !== "smart";
             const homeContext = ctx?.context === "home";
@@ -1635,6 +1631,16 @@
                 ${canRemoveFromPlaylist ? `<button class="menu-item" data-act="rm_pl">Remove from this playlist</button>` : ``}
                 ${homeContext ? "" : `<button class="menu-item danger" data-act="del_song">Remove from library</button>`}
             `;
+            m.hidden = false;
+            m.setAttribute("data-video", videoId);
+            const menuRect = m.getBoundingClientRect();
+            const inset = 8;
+            const playerHeight = Number.parseFloat(getComputedStyle(document.body).getPropertyValue("--player-height")) || 0;
+            const availableBottom = Math.max(inset, window.innerHeight - playerHeight - inset);
+            const left = Math.max(inset, Math.min(rect.right - menuRect.width, window.innerWidth - menuRect.width - inset));
+            const top = Math.max(inset, Math.min(rect.bottom + inset, availableBottom - menuRect.height));
+            m.style.left = `${left}px`;
+            m.style.top = `${top}px`;
 
             m.querySelectorAll("button[data-act]").forEach(btn => {
                 btn.addEventListener("click", async () => {

@@ -721,6 +721,9 @@ async function main() {
         const taggedTrackId = await cdp.evaluate("document.querySelector('#library_content tbody tr button[data-action=more]')?.dataset.video");
         await cdp.evaluate("document.querySelector('#library_content tbody tr button[data-action=more]').click()");
         await waitFor("track action menu", async () => await cdp.evaluate("!document.querySelector('#row_menu').hidden && document.querySelector('#row_menu [data-act=tags]')"));
+        const desktopActionMenu = await cdp.evaluate("(()=>{const r=document.querySelector('#row_menu').getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:innerWidth,height:innerHeight}})()");
+        assert.ok(desktopActionMenu.left>=0&&desktopActionMenu.right<=desktopActionMenu.width&&desktopActionMenu.top>=0&&desktopActionMenu.bottom<=desktopActionMenu.height-80,`desktop action menu should remain in the visible workspace: ${JSON.stringify(desktopActionMenu)}`);
+        await captureScreenshot(cdp,"desktop-track-action-menu");
         await cdp.evaluate("document.querySelector('#row_menu [data-act=tags]').click()");
         await waitFor("personal tag editor", async () => await cdp.evaluate("!document.querySelector('#tags_modal').hidden"));
         await cdp.evaluate("(() => {document.querySelector('#tags_modal_input').value='Smoke manual, mellow, SMOKE MANUAL';document.querySelector('#tags_modal_save').click()})()");
@@ -730,6 +733,7 @@ async function main() {
         const taggedOriginal = taggedLibrary.songs[taggedTrackId];
         const savedTags = taggedLibrary.track_tags?.[taggedTrackId] || [];
         assert.deepEqual(savedTags, ["Smoke manual", "mellow"], "tag editor should normalize and deduplicate personal tags");
+        await waitFor("tagged Library row refresh",async()=>await cdp.evaluate(`(()=>{const row=[...document.querySelectorAll('#library_content tbody tr')].find(item=>item.querySelector('button[data-action=more]')?.dataset.video===${JSON.stringify(taggedTrackId)});const subtitle=row?.querySelector('.t-sub')?.textContent.trim()||'';return subtitle.includes('Smoke manual')&&subtitle.includes('mellow')})()`));
         const renderedSavedTags=await cdp.evaluate(`(()=>{const row=[...document.querySelectorAll('#library_content tbody tr')].find(item=>item.querySelector('button[data-action=more]')?.dataset.video===${JSON.stringify(taggedTrackId)});return row?.querySelector('.t-sub')?.textContent.trim()||null})()`);
         assert.ok(renderedSavedTags?.includes("Smoke manual")&&renderedSavedTags.includes("mellow"),`the tagged Library row should refresh after a successful save: ${JSON.stringify(renderedSavedTags)}`);
         await cdp.evaluate("(() => {const search=document.querySelector('#search');search.value='Smoke manual';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
@@ -1272,6 +1276,9 @@ async function main() {
         assert.ok(fs.existsSync(managedAudioPath),"synthetic server-managed audio must exist before removal");
         await cdp.evaluate(`(()=>{const row=[...document.querySelectorAll('#library_content tbody tr')].find(item=>item.querySelector('button[data-video]')?.dataset.video===${JSON.stringify(taggedTrackId)});row?.querySelector('button[data-action=more]')?.click()})()`);
         await waitFor("track removal context action",async()=>await cdp.evaluate("!document.querySelector('#row_menu').hidden && !!document.querySelector('#row_menu [data-act=del_song]')"));
+        const mobileActionMenu = await cdp.evaluate("(()=>{const r=document.querySelector('#row_menu').getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:innerWidth,height:innerHeight}})()");
+        assert.ok(mobileActionMenu.left>=0&&mobileActionMenu.right<=mobileActionMenu.width&&mobileActionMenu.top>=0&&mobileActionMenu.bottom<=mobileActionMenu.height-60,`mobile action menu should remain above the player: ${JSON.stringify(mobileActionMenu)}`);
+        await captureScreenshot(cdp,"mobile-track-action-menu");
         await cdp.evaluate("document.querySelector('#row_menu [data-act=del_song]').click()");
         await waitFor("safe library-removal confirmation",async()=>await cdp.evaluate("!document.querySelector('#modal4').hidden && document.querySelector('#modal4_text').textContent.includes('audio file will remain stored')"));
         assert.equal(await cdp.evaluate("document.querySelector('#permanent_delete_files').checked"),false,"permanent server-file deletion must not be preselected");

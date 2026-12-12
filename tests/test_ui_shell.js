@@ -144,6 +144,12 @@ test("playlist overview and details reuse collection tile and header owners",()=
     assert.match(html,/MusicShell\.trackIdentity\(title,t\.artist\|\|"Unknown artist"/);
     assert.match(css,/\.collection-tile\{[^}]*background:var\(--surface\)/);
 });
+test("track actions reuse the shared token-owned action menu",()=>{
+    const css=fs.readFileSync(path.join(__dirname,"../static/ui-shell.css"),"utf8");
+    assert.match(html,/class="menu action-menu" id="row_menu"/);
+    assert.match(css,/\.action-menu \{[^}]*background:var\(--navigation\)/);
+    assert.match(css,/\.action-menu \.menu-item \{[^}]*min-height:44px/);
+});
 test("browser audio effects persist by account and keep optional processing off by default",async()=>{
     const a=createHarness(html,ui);await settle();
     assert.equal(a.get("settings_audio_eq_enabled").checked,false);

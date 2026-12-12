@@ -224,7 +224,11 @@ body.app-console {
 .app-console #btn_open_audio_studio { flex:none;padding:6px 8px; }
 .app-console .p-vol #p_vol { width:clamp(50px,10vw,145px); }
 .app-console .toast { bottom:calc(var(--player-height) + 10px); }
-.app-console .modal { max-height:calc(100dvh - 24px);overflow:auto;background:#1e252e;border-radius:8px; }
+.app-console .modal { max-height:calc(100dvh - 24px);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-tile);box-shadow:none;padding:var(--space-4); }
+.app-console .action-menu { width:min(280px,calc(100vw - 16px));min-width:min(240px,calc(100vw - 16px));max-width:calc(100vw - 16px);max-height:calc(100dvh - var(--player-height) - 16px);overflow:auto;padding:var(--space-1);border:1px solid var(--line);border-radius:var(--radius-tile);background:var(--navigation);box-shadow:0 10px 24px #0005; }
+.app-console .action-menu .menu-item { display:flex;align-items:center;min-height:44px;padding:var(--space-2) var(--space-3);border-radius:var(--radius-small);color:var(--primary-text);font-size:13px;font-weight:550; }
+.app-console .action-menu .menu-item:hover,.app-console .action-menu .menu-item:focus-visible { background:var(--surface); }
+.app-console .action-menu .menu-item.danger { color:#ffb5c4; }
 .app-console .panel-scrim { display:block;position:fixed;inset:0 0 var(--player-height);background:#0007;z-index:32;border:0; }
 .app-console #shell[data-layout=middle] .inspector,.app-console #shell[data-layout=narrow] .inspector { position:fixed;inset:0 0 var(--player-height) auto;width:var(--queue-overlay-width,300px);max-width:100%;z-index:35;box-shadow:-10px 0 30px #0005; }
 .app-console #shell[data-layout=narrow] .rail,.app-console #shell.rail-overlay-open .rail { position:fixed;inset:0 auto var(--player-height) 0;width:min(270px,85vw);z-index:35;box-shadow:10px 0 30px #0005; }
