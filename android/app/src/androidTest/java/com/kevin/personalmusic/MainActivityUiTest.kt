@@ -374,10 +374,22 @@ class MainActivityUiTest {
         onElement { contentDescription == "Browse Artist 00" }.click()
         onElement { contentDescription == "Play Synthetic Track 000 by Artist 00" }
 
+        onElement { textAsString() == "Back to Artists" }.click()
+        onElement { textAsString() == "Albums" }.click()
+        assertTrue("Could not capture QA offline Albums groups", device.takeScreenshot(File(context.cacheDir, "qa-offline-albums.png")))
+        checkNotNull(device.wait(Until.findObject(By.descStartsWith("Browse Album 00")), 5_000L)) {
+            "Offline Albums did not show an Album 00 group. Visible text: " +
+                device.findObjects(By.clazz(android.widget.TextView::class.java)).mapNotNull { it.text?.toString()?.takeIf(String::isNotBlank) }.joinToString(" | ")
+        }.click()
+        onElement { contentDescription == "Play Synthetic Track 000 by Artist 00" }
+        onElement { textAsString() == "Back to Albums" }.click()
+        onElement { textAsString() == "Tracks" }.click()
+        onElement { textAsString() == "Favorites" }.click()
+        onElement { contentDescription == "Play Synthetic Track 000 by Artist 00" }
+        onElement { textAsString() == "All" }.click()
+
         // Confirm the long library remains reachable at its end instead of only
         // rendering the first viewport of the populated list.
-        onElement { textAsString() == "Back to Artists" }.click()
-        onElement { textAsString() == "Tracks" }.click()
         val lastTrack = By.desc("Play Synthetic Track 119 by Artist 11")
         var reachedLastTrack = device.findObject(lastTrack) != null
         repeat(16) {
