@@ -195,7 +195,7 @@
                     </div>
 
                     <div class="panel split-right">
-                        <div class="panel-header">
+                        <div class="panel-header collection-header">
                             <div class="panel-title" id="playlist_title">Playlist</div>
                             <div class="panel-tools">
                                 <button class="btn btn-primary btn-sm" id="playlist_play_all" type="button" hidden>Play all</button>
@@ -208,7 +208,7 @@
                             </div>
                         </div>
 
-                        <div id="playlist_detail_summary" class="playlist-detail-summary"></div>
+                        <div id="playlist_detail_summary" class="playlist-detail-summary collection-summary"></div>
                         <input class="playlist-search" id="playlist_search" type="search" placeholder="Search this playlist" aria-label="Search this playlist">
                          <div class="table-wrap" id="playlist_content">
                             <div class="empty">Select a playlist.</div>
@@ -261,37 +261,37 @@
                         <button class="settings-tab" id="settings_tab_library" type="button" role="tab" aria-controls="settings_panel_library" aria-selected="false" data-settings-tab="library">Library &amp; sharing</button>
                     </nav>
                     <div class="settings-content">
-                        <section class="panel settings-panel" id="settings_panel_playback" role="tabpanel" aria-labelledby="settings_tab_playback">
+                        <section class="panel settings-panel settings-group" id="settings_panel_playback" role="tabpanel" aria-labelledby="settings_tab_playback">
                             <div class="panel-header"><div class="panel-title">Playback</div></div>
                             <p class="stat-sub">Use the persistent player for play, pause, skip, shuffle, repeat, seek and volume. Open Audio Studio from the player for this browser's equalizer, normalization and crossfade settings.</p>
                             <fieldset class="settings-smart-shuffle"><legend>Smart shuffle</legend><label><input id="settings_shuffle_artist" type="checkbox" checked> Avoid consecutive tracks by the same artist where possible</label><label><input id="settings_shuffle_favorites" type="checkbox"> Favor favorites</label><label><input id="settings_shuffle_discovery" type="checkbox"> Surface less-played and long-unheard tracks</label><label><input id="settings_shuffle_skips" type="checkbox"> Down-rank frequently skipped tracks</label></fieldset>
                             <button class="btn btn-secondary" id="settings_open_audio_studio" type="button">Open Audio Studio</button>
                         </section>
-                        <section class="panel settings-panel" id="settings_panel_connection" role="tabpanel" aria-labelledby="settings_tab_connection" hidden>
+                        <section class="panel settings-panel settings-group" id="settings_panel_connection" role="tabpanel" aria-labelledby="settings_tab_connection" hidden>
                             <div class="panel-header"><div class="panel-title">Connection</div></div>
                             <p class="stat-sub">This browser connects to the server address shown below. Remote connections should use HTTPS through your private VPN. No password or session credential is displayed here.</p>
                             <div class="account-list">
-                                <div class="account-row"><div><strong>Server address</strong><small id="settings_connection_server">Current site</small></div></div>
-                                <div class="account-row"><div><strong>Transport</strong><small id="settings_connection_transport">Checking</small></div></div>
-                                <div class="account-row"><div><strong>Status</strong><small id="settings_connection_status">Connecting</small></div></div>
-                                <div class="account-row"><div><strong>Details</strong><small id="settings_connection_message">Loading connection details.</small></div></div>
-                                <div class="account-row"><div><strong>Last successful refresh</strong><small id="settings_connection_last_success">No successful refresh yet.</small></div></div>
+                                <div class="account-row setting-row"><div><strong>Server address</strong><small id="settings_connection_server">Current site</small></div></div>
+                                <div class="account-row setting-row"><div><strong>Transport</strong><small id="settings_connection_transport">Checking</small></div></div>
+                                <div class="account-row setting-row"><div><strong>Status</strong><small id="settings_connection_status">Connecting</small></div></div>
+                                <div class="account-row setting-row"><div><strong>Details</strong><small id="settings_connection_message">Loading connection details.</small></div></div>
+                                <div class="account-row setting-row"><div><strong>Last successful refresh</strong><small id="settings_connection_last_success">No successful refresh yet.</small></div></div>
                             </div>
                             <button class="btn btn-secondary btn-sm" id="settings_connection_retry" type="button">Retry connection</button>
                             <p id="settings_connection_retry_status" class="stat-sub" role="status" aria-live="polite"></p>
                         </section>
-                        <section class="panel settings-panel" id="settings_panel_appearance" role="tabpanel" aria-labelledby="settings_tab_appearance" hidden>
+                        <section class="panel settings-panel settings-group" id="settings_panel_appearance" role="tabpanel" aria-labelledby="settings_tab_appearance" hidden>
                             <div class="panel-header"><div class="panel-title">Appearance and layout</div></div>
                             <p class="stat-sub">Layout choices are saved in this browser on this device.</p>
                             <label class="field">Library density<select class="select" id="settings_density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label>
                             <div class="settings-actions"><button class="btn btn-secondary btn-sm" id="settings_toggle_navigation" type="button">Toggle navigation width</button><button class="btn btn-secondary btn-sm" id="settings_toggle_queue" type="button">Show or hide queue</button></div>
                         </section>
-                        <section class="panel settings-panel" id="settings_panel_home" role="tabpanel" aria-labelledby="settings_tab_home" hidden>
+                        <section class="panel settings-panel settings-group" id="settings_panel_home" role="tabpanel" aria-labelledby="settings_tab_home" hidden>
                             <div class="panel-header"><div class="panel-title">Home layout</div></div>
                             <p class="stat-sub">Choose Home shortcuts, section visibility, order and discovery rules for this account.</p>
                             <button class="btn btn-primary btn-sm" id="home_configure" type="button">Customize Home</button>
                         </section>
-                        <section class="panel settings-panel" id="settings_panel_account" role="tabpanel" aria-labelledby="settings_tab_account" hidden>
+                        <section class="panel settings-panel settings-group" id="settings_panel_account" role="tabpanel" aria-labelledby="settings_tab_account" hidden>
                             <div class="panel-header"><div class="panel-title">Signed-in account</div></div>
                             <div id="account_identity" class="account-identity"></div>
                             <button class="btn btn-secondary btn-sm" id="account_open_admin" type="button" hidden>Open server administration</button>
@@ -301,13 +301,13 @@
                             </section>
                             <button class="btn btn-secondary btn-sm" id="btn_logout" type="button">Sign out</button>
                         </section>
-                        <section class="panel settings-panel" id="settings_panel_devices" role="tabpanel" aria-labelledby="settings_tab_devices" hidden>
+                        <section class="panel settings-panel settings-group" id="settings_panel_devices" role="tabpanel" aria-labelledby="settings_tab_devices" hidden>
                             <div class="panel-header"><div class="panel-title">This browser and other devices</div></div>
                             <div id="account_devices" class="account-list"></div>
                             <div class="panel-header"><div class="panel-title">Active sessions</div></div>
                             <div id="account_sessions" class="account-list"></div>
                         </section>
-                        <section class="panel settings-panel" id="settings_panel_library" role="tabpanel" aria-labelledby="settings_tab_library" hidden>
+                        <section class="panel settings-panel settings-group" id="settings_panel_library" role="tabpanel" aria-labelledby="settings_tab_library" hidden>
                             <div class="panel-header"><div class="panel-title">Accessible collections</div></div>
                             <div id="account_collections" class="account-list"></div>
                             <section class="settings-subpanel" id="share_collection_panel" hidden>
@@ -336,13 +336,13 @@
                         <button class="settings-tab" id="admin_tab_diagnostics" type="button" role="tab" aria-controls="admin_panel_diagnostics" aria-selected="false">Diagnostics</button>
                     </nav>
                     <div class="settings-content admin-content" id="admin_workspace">
-                        <section class="panel settings-panel" id="admin_panel_overview" role="tabpanel" aria-labelledby="admin_tab_overview">
+                        <section class="panel settings-panel settings-group" id="admin_panel_overview" role="tabpanel" aria-labelledby="admin_tab_overview">
                             <div class="panel-header"><div class="panel-title">Server overview</div><button class="btn btn-secondary btn-sm" id="admin_refresh" type="button">Refresh overview</button></div>
                             <div id="server_status" class="account-list"></div>
                             <div class="panel-header"><div class="panel-title">Configured import folders</div></div>
                             <div id="server_import_roots" class="account-list"></div>
                         </section>
-                        <section class="panel settings-panel" id="admin_panel_storage" role="tabpanel" aria-labelledby="admin_tab_storage" hidden>
+                        <section class="panel settings-panel settings-group" id="admin_panel_storage" role="tabpanel" aria-labelledby="admin_tab_storage" hidden>
                             <div class="panel-header"><div><div class="panel-title">Music storage limits</div><div class="stat-sub">Account quotas count unique music files first contributed by that account. Linking shared or identical files adds no quota use. Blank limits mean unlimited; the global limit and physical disk capacity still apply.</div></div></div>
                             <div id="server_storage_summary" class="account-list"></div>
                             <label>Global managed music limit (GiB; blank for unlimited)<input class="input" id="server_storage_global_limit" type="number" min="0" step="0.01" inputmode="decimal"></label>
@@ -351,7 +351,7 @@
                             <button class="btn btn-primary btn-sm" id="server_storage_save" type="button">Save storage limits</button>
                             <p id="server_storage_status" class="stat-sub" role="status"></p>
                         </section>
-                        <section class="panel settings-panel" id="admin_panel_users" role="tabpanel" aria-labelledby="admin_tab_users" hidden>
+                        <section class="panel settings-panel settings-group" id="admin_panel_users" role="tabpanel" aria-labelledby="admin_tab_users" hidden>
                             <div class="panel-header"><div class="panel-title">User accounts</div></div>
                             <form id="create_user_form" class="account-form">
                                 <label>Username<input name="username" required minlength="3" maxlength="64" autocomplete="off"></label>
@@ -362,7 +362,7 @@
                             </form>
                             <div id="account_users" class="account-list"></div>
                         </section>
-                        <section class="panel settings-panel" id="admin_panel_sharing" role="tabpanel" aria-labelledby="admin_tab_sharing" hidden>
+                        <section class="panel settings-panel settings-group" id="admin_panel_sharing" role="tabpanel" aria-labelledby="admin_tab_sharing" hidden>
                             <div class="panel-header"><div><div class="panel-title">Collection access</div><div class="stat-sub">Grant or revoke read access to an existing collection. Account ownership and server authorization remain enforced.</div></div></div>
                             <form id="admin_share_collection_form" class="account-form">
                                 <label>Collection<select name="collection_id" id="admin_share_collection_select" class="select" required></select></label>
@@ -371,14 +371,14 @@
                             </form>
                             <div id="admin_collection_members" class="account-list"></div>
                         </section>
-                        <section class="panel settings-panel" id="admin_panel_backups" role="tabpanel" aria-labelledby="admin_tab_backups" hidden>
+                        <section class="panel settings-panel settings-group" id="admin_panel_backups" role="tabpanel" aria-labelledby="admin_tab_backups" hidden>
                             <div class="panel-header"><div><div class="panel-title">Library backups</div><div class="stat-sub">Backups include library and playlist data, not audio files.</div></div></div>
                             <div class="settings-actions"><button class="btn btn-secondary btn-sm" id="server_backup_create" type="button">Create backup</button><button class="btn btn-secondary btn-sm" id="server_backup_refresh" type="button">Refresh backup list</button></div>
                             <label>Available backups<select id="server_backup_select" class="select"></select></label>
                             <button class="btn btn-secondary btn-sm" id="server_backup_restore" type="button" disabled>Restore selected backup</button>
                             <p id="server_backup_status" class="stat-sub" role="status"></p>
                         </section>
-                        <section class="panel settings-panel" id="admin_panel_diagnostics" role="tabpanel" aria-labelledby="admin_tab_diagnostics" hidden>
+                        <section class="panel settings-panel settings-group" id="admin_panel_diagnostics" role="tabpanel" aria-labelledby="admin_tab_diagnostics" hidden>
                             <div class="panel-header"><div><div class="panel-title">Service diagnostics</div><div class="stat-sub">Checks the authenticated system, storage and backup endpoints. No credentials or music filenames are included.</div></div><button class="btn btn-secondary btn-sm" id="admin_run_diagnostics" type="button">Run checks</button></div>
                             <div id="admin_diagnostics_results" class="account-list" role="status" aria-live="polite"><div class="empty">Run checks to inspect service availability.</div></div>
                         </section>
@@ -2605,10 +2605,10 @@
                 ["Global allowance remaining", server.global_remaining_bytes == null ? "Unlimited" : fmtBytes(server.global_remaining_bytes)],
                 ["Filesystem capacity / available", `${fmtBytes(server.filesystem_total_bytes)} / ${fmtBytes(server.filesystem_free_bytes)} free`],
                 ["Existing files without reliable contributor attribution", `${fmtBytes(server.unattributed_bytes)} · ${server.unattributed_file_count} files`],
-            ].map(([label, value]) => `<div class="account-row"><div><strong>${escapeHtml(label)}</strong><small>${escapeHtml(value)}</small></div></div>`).join("");
+            ].map(([label, value]) => `<div class="account-row setting-row"><div><strong>${escapeHtml(label)}</strong><small>${escapeHtml(value)}</small></div></div>`).join("");
             $("#server_storage_global_limit").value = limitInputGiB(server.global_limit_bytes);
             $("#server_storage_accounts").innerHTML = (storage.accounts || []).map(account => `
-                <div class="account-row"><div><strong>${escapeHtml(account.username)}</strong><small>${fmtBytes(account.attributed_bytes)} attributed · ${account.unlimited ? "Unlimited" : `${fmtBytes(account.remaining_bytes)} remaining of ${fmtBytes(account.limit_bytes)}`}</small></div>
+                <div class="account-row setting-row"><div><strong>${escapeHtml(account.username)}</strong><small>${fmtBytes(account.attributed_bytes)} attributed · ${account.unlimited ? "Unlimited" : `${fmtBytes(account.remaining_bytes)} remaining of ${fmtBytes(account.limit_bytes)}`}</small></div>
                 <label class="storage-limit-field">Limit (GiB; blank = unlimited)<input class="input" type="number" min="0" step="0.01" inputmode="decimal" data-storage-user-limit="${escapeHtml(account.user_id)}" value="${escapeHtml(limitInputGiB(account.limit_bytes))}"></label></div>
             `).join("") || `<div class="empty">No accounts found.</div>`;
         }
@@ -2651,19 +2651,19 @@
             renderStorage(storageResult, false);
             state.currentAuthSessionId = sessionResult.current_session_id || "";
             $("#account_devices").innerHTML = (deviceResult.devices || []).map(device => `
-                <div class="account-row"><div><strong>${escapeHtml(device.name)}</strong><small>${device.revoked_at ? "Revoked" : "Active"}${device.id === state.playbackDeviceId ? " · This browser" : ""}</small></div>
+                <div class="account-row setting-row"><div><strong>${escapeHtml(device.name)}</strong><small>${device.revoked_at ? "Revoked" : "Active"}${device.id === state.playbackDeviceId ? " · This browser" : ""}</small></div>
                 ${device.revoked_at ? "" : `<button class="btn btn-secondary btn-sm" type="button" data-account-action="revoke-device" data-id="${escapeHtml(device.id)}">Revoke</button>`}</div>
             `).join("") || `<div class="empty">No devices registered.</div>`;
             const deviceNames = new Map((deviceResult.devices || []).map(device => [device.id, device.name]));
             $("#account_sessions").innerHTML = (sessionResult.sessions || []).map(session => `
-                <div class="account-row"><div><strong>${session.id === sessionResult.current_session_id ? "This session" : `Session ${escapeHtml(session.id.slice(0, 8))}`}</strong><small>${session.device_id ? escapeHtml(deviceNames.get(session.device_id) || "Registered device") + " · " : ""}Last active ${escapeHtml(session.last_seen_at || session.created_at || "")}${session.revoked_at ? " · Revoked" : ""}</small></div>
+                <div class="account-row setting-row"><div><strong>${session.id === sessionResult.current_session_id ? "This session" : `Session ${escapeHtml(session.id.slice(0, 8))}`}</strong><small>${session.device_id ? escapeHtml(deviceNames.get(session.device_id) || "Registered device") + " · " : ""}Last active ${escapeHtml(session.last_seen_at || session.created_at || "")}${session.revoked_at ? " · Revoked" : ""}</small></div>
                 ${session.revoked_at ? "" : `<button class="btn btn-secondary btn-sm" type="button" data-account-action="revoke-session" data-id="${escapeHtml(session.id)}">Revoke</button>`}</div>
             `).join("") || `<div class="empty">No sessions found.</div>`;
             const collections = collectionResult.collections || [];
             const manageableCollections = collections.filter(collection => collection.owner_user_id === context.user_id);
             $("#share_collection_panel").hidden = isAdmin || manageableCollections.length === 0;
             $("#account_collections").innerHTML = collections.map(collection => `
-                <div class="account-row"><div><strong>${escapeHtml(collection.name)}</strong><small>${escapeHtml(collection.visibility)} · ${collection.owner_user_id === context.user_id ? "Owned by you" : `Shared by ${escapeHtml(collection.owner_username || "another account")}`}</small></div></div>
+                <div class="account-row setting-row"><div><strong>${escapeHtml(collection.name)}</strong><small>${escapeHtml(collection.visibility)} · ${collection.owner_user_id === context.user_id ? "Owned by you" : `Shared by ${escapeHtml(collection.owner_username || "another account")}`}</small></div></div>
             `).join("") || `<div class="empty">No accessible collections.</div>`;
             const [memberResults, shareTargetResult] = manageableCollections.length && !isAdmin ? await Promise.all([
                 Promise.all(manageableCollections.map(collection => apiGet(`/api/collections/${encodeURIComponent(collection.id)}/members`))),
@@ -2675,7 +2675,7 @@
             $("#account_share_submit").disabled = !manageableCollections.length || !shareTargets.length;
             $("#collection_members").innerHTML = manageableCollections.map((collection, index) => {
                 const members = memberResults[index]?.members || [];
-                return `<div class="account-group"><strong>${escapeHtml(collection.name)}</strong>${members.map(member => `<div class="account-row"><div><span>${escapeHtml(member.username)}</span><small>${member.active ? "Can read" : "Account disabled"}</small></div><button class="btn btn-secondary btn-sm" type="button" data-account-action="revoke-member" data-id="${escapeHtml(member.user_id)}" data-collection="${escapeHtml(collection.id)}">Revoke access</button></div>`).join("") || `<div class="empty">No shared accounts.</div>`}</div>`;
+                return `<div class="account-group"><strong>${escapeHtml(collection.name)}</strong>${members.map(member => `<div class="account-row setting-row"><div><span>${escapeHtml(member.username)}</span><small>${member.active ? "Can read" : "Account disabled"}</small></div><button class="btn btn-secondary btn-sm" type="button" data-account-action="revoke-member" data-id="${escapeHtml(member.user_id)}" data-collection="${escapeHtml(collection.id)}">Revoke access</button></div>`).join("") || `<div class="empty">No shared accounts.</div>`}</div>`;
             }).join("") || "";
             if (!isAdmin) {
                 $("#account_users").innerHTML = "";
@@ -2695,11 +2695,11 @@
             ]);
             renderStorage(storage, true);
             $("#account_users").innerHTML = (userResult.users || []).map(user => `
-                <div class="account-row"><div><strong>${escapeHtml(user.username)}</strong><small>${escapeHtml(user.role)} · ${user.active ? "Active" : "Disabled"}</small></div>
+                <div class="account-row setting-row"><div><strong>${escapeHtml(user.username)}</strong><small>${escapeHtml(user.role)} · ${user.active ? "Active" : "Disabled"}</small></div>
                 ${(user.id !== context.user_id || user.role !== "admin") ? `<button class="btn btn-secondary btn-sm" type="button" data-account-action="toggle-user" data-id="${escapeHtml(user.id)}" data-active="${user.active ? "1" : "0"}">${user.active ? "Disable" : "Enable"}</button>` : ""}</div>
             `).join("") || `<div class="empty">No accounts found.</div>`;
-            $("#server_status").innerHTML = `<div class="account-row"><div><strong>${health.mode === "remote" ? "Remote mode · HTTPS enforced" : "Local mode"}</strong><small>Bind ${escapeHtml(health.bind_host)} · port ${escapeHtml(health.port)} · range streaming ${health.capabilities?.range_streaming ? "on" : "off"}</small></div></div><div class="account-row"><div><strong>Media transcoding support</strong><small>${health.has_ffmpeg ? "FFmpeg available" : "FFmpeg not installed"}</small></div></div><div class="account-row"><div><strong>Storage root</strong><small>${escapeHtml(health.paths?.media_root || "Unavailable")}</small></div></div>`;
-            $("#server_import_roots").innerHTML = (roots.roots || []).map(root => `<div class="account-row"><div><strong>${escapeHtml(root.name)}</strong><small>Configured on host · read-only</small></div></div>`).join("") || `<div class="empty">No configured import folders.</div>`;
+            $("#server_status").innerHTML = `<div class="account-row setting-row"><div><strong>${health.mode === "remote" ? "Remote mode · HTTPS enforced" : "Local mode"}</strong><small>Bind ${escapeHtml(health.bind_host)} · port ${escapeHtml(health.port)} · range streaming ${health.capabilities?.range_streaming ? "on" : "off"}</small></div></div><div class="account-row setting-row"><div><strong>Media transcoding support</strong><small>${health.has_ffmpeg ? "FFmpeg available" : "FFmpeg not installed"}</small></div></div><div class="account-row setting-row"><div><strong>Storage root</strong><small>${escapeHtml(health.paths?.media_root || "Unavailable")}</small></div></div>`;
+            $("#server_import_roots").innerHTML = (roots.roots || []).map(root => `<div class="account-row setting-row"><div><strong>${escapeHtml(root.name)}</strong><small>Configured on host · read-only</small></div></div>`).join("") || `<div class="empty">No configured import folders.</div>`;
             const collections = collectionResult.collections || [];
             const users = userResult.users || [];
             $("#admin_share_collection_select").innerHTML = collections.map(collection => `<option value="${escapeHtml(collection.id)}">${escapeHtml(collection.name)} · ${escapeHtml(collection.owner_username || "unknown owner")}</option>`).join("") || `<option value="">No collections available</option>`;
@@ -2709,7 +2709,7 @@
             const memberResults = await Promise.all(collections.map(collection => apiGet(`/api/collections/${encodeURIComponent(collection.id)}/members`)));
             $("#admin_collection_members").innerHTML = collections.map((collection, index) => {
                 const members = memberResults[index]?.members || [];
-                return `<div class="account-group"><strong>${escapeHtml(collection.name)} · ${escapeHtml(collection.owner_username || "unknown owner")}</strong>${members.map(member => `<div class="account-row"><div><span>${escapeHtml(member.username)}</span><small>${member.active ? "Can read" : "Account disabled"}</small></div><button class="btn btn-secondary btn-sm" type="button" data-account-action="admin-revoke-member" data-id="${escapeHtml(member.user_id)}" data-collection="${escapeHtml(collection.id)}">Revoke access</button></div>`).join("") || `<div class="empty">No shared accounts.</div>`}</div>`;
+                return `<div class="account-group"><strong>${escapeHtml(collection.name)} · ${escapeHtml(collection.owner_username || "unknown owner")}</strong>${members.map(member => `<div class="account-row setting-row"><div><span>${escapeHtml(member.username)}</span><small>${member.active ? "Can read" : "Account disabled"}</small></div><button class="btn btn-secondary btn-sm" type="button" data-account-action="admin-revoke-member" data-id="${escapeHtml(member.user_id)}" data-collection="${escapeHtml(collection.id)}">Revoke access</button></div>`).join("") || `<div class="empty">No shared accounts.</div>`}</div>`;
             }).join("") || `<div class="empty">No collections are available to share.</div>`;
             await loadServerBackups();
             switchAdminTab(state.adminSection);
@@ -2726,7 +2726,7 @@
                 try { await apiGet(url); return {name, ok:true}; }
                 catch (error) { return {name, ok:false, status:error.status === 401 ? "Sign-in required" : error.status === 403 ? "Administrator access denied" : error.network ? "Server unreachable" : `Request failed${error.status ? ` (${error.status})` : ""}`}; }
             }));
-            results.innerHTML = settled.map(row => `<div class="account-row"><div><strong>${escapeHtml(row.name)}</strong><small>${row.ok ? "Available · authenticated response received" : escapeHtml(row.status)}</small></div></div>`).join("");
+            results.innerHTML = settled.map(row => `<div class="account-row setting-row"><div><strong>${escapeHtml(row.name)}</strong><small>${row.ok ? "Available · authenticated response received" : escapeHtml(row.status)}</small></div></div>`).join("");
         }
 
         function renderQueue() {
@@ -3014,9 +3014,9 @@
                 else list.innerHTML='<div class="empty">No playlists match this view.</div>';
             }
             for(const pl of overview){
-                const row=document.createElement("div");row.className="list-row";row.dataset.playlistId=pl.id;
+                const row=document.createElement("div");row.className="list-row"+(viewMode==="grid"?" collection-tile":"");row.dataset.playlistId=pl.id;
                 const active=state.selectedPlaylist?.type===pl.type&&state.selectedPlaylist.id===pl.id;
-                const item=document.createElement("button");item.type="button";item.className="list-item"+(active?" active":"");
+                const item=document.createElement("button");item.type="button";item.className="list-item collection-tile-main"+(active?" active":"");
                 item.innerHTML='<div class="li-title">'+escapeHtml(pl.name)+'</div><div class="li-sub">'+(pl.type==="smart"?"Smart":pl.type==="local"?"Manual":"Imported")+' · '+MusicShell.countLabel(Number(pl.count)||0,"track")+'</div>';
                 item.addEventListener("click",()=>selectPlaylist(pl.type,pl.id).catch(err=>toast(err.message||err)));
                 const play=document.createElement("button");play.type="button";play.className="icon-btn";MusicShell.setIcon(play,"play","Play "+pl.name);
@@ -3122,8 +3122,7 @@
                                     <td><button class="icon-btn ${fav ? "active" : ""}" data-action="fav" data-video="${escapeHtml(t.video_id)}" title="${fav ? "Unfavorite" : "Favorite"}">${MusicShell.icon(fav ? "heartFilled" : "heart")}</button></td>
                                     <td><button class="icon-btn" data-action="play" data-index="${idx}" title="Play" aria-label="Play">${MusicShell.icon("play")}</button></td>
                                     <td>
-                                        <div class="t-title">${escapeHtml(title)}</div>
-                                        <div class="t-sub">${escapeHtml(t.artist || "")}${songHealthBadge(t.video_id)}</div>
+                                        ${MusicShell.trackIdentity(title,t.artist||"Unknown artist",{title:"t-title",artist:"t-sub"})} ${songHealthBadge(t.video_id)}
                                     </td>
                                     <td class="dur">${escapeHtml(dur)}</td>
                                     <td class="actions">
@@ -3311,7 +3310,7 @@
                 const id=String(track.video_id),canPreview=state.library?.songs?.[id]?.health_status==="ok";
                 const check='<input type="checkbox" data-builder-right-select="'+escapeHtml(id)+'" aria-label="Select '+escapeHtml(track.title||id)+'" '+(state.builderRightSelected.has(id)?"checked ":"")+(locked?"disabled":"")+'>';
                 const button=(attrs,icon,label,disabled)=>'<button class="icon-btn" type="button" '+attrs+' aria-label="'+label+'" title="'+label+'" '+(disabled?"disabled":"")+'>'+MusicShell.icon(icon)+'</button>';
-                return '<div class="builder-track-row builder-current-row" data-builder-row="'+index+'" draggable="'+(!locked&&!rightQuery)+'"><span class="builder-track-position">'+check+' '+(index+1)+'</span><span class="builder-track-meta"><strong>'+escapeHtml(track.title||id)+'</strong><small>'+escapeHtml(track.artist||"Unknown artist")+'</small></span><span class="builder-track-duration">'+fmtDuration(track.duration_seconds)+'</span><div class="builder-track-actions">'+button('data-builder-preview="'+escapeHtml(id)+'"',"play","Preview track",!canPreview)+button('data-builder-move="up" data-builder-index="'+index+'"',"up","Move up",locked||!!rightQuery||index===0)+button('data-builder-move="down" data-builder-index="'+index+'"',"down","Move down",locked||!!rightQuery||index===tracks.length-1)+button('data-builder-remove="'+escapeHtml(id)+'"',"close","Remove from playlist",locked)+'</div></div>';
+                return '<div class="builder-track-row builder-current-row" data-builder-row="'+index+'" draggable="'+(!locked&&!rightQuery)+'"><span class="builder-track-position">'+check+' '+(index+1)+'</span><span class="builder-track-meta">'+MusicShell.trackIdentity(track.title||id,track.artist||"Unknown artist",{title:"builder-track-title",artist:"builder-track-artist"})+'</span><span class="builder-track-duration">'+fmtDuration(track.duration_seconds)+'</span><div class="builder-track-actions">'+button('data-builder-preview="'+escapeHtml(id)+'"',"play","Preview track",!canPreview)+button('data-builder-move="up" data-builder-index="'+index+'"',"up","Move up",locked||!!rightQuery||index===0)+button('data-builder-move="down" data-builder-index="'+index+'"',"down","Move down",locked||!!rightQuery||index===tracks.length-1)+button('data-builder-remove="'+escapeHtml(id)+'"',"close","Remove from playlist",locked)+'</div></div>';
             }).join("")||'<div class="empty">'+(rightQuery?"No matching tracks.":"This playlist is empty. Add tracks from Available music.")+'</div>';
         }
         function closePlaylistBuilder(){

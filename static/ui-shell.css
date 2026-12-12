@@ -38,6 +38,18 @@ body.app-console {
 .app-console .admin-workspace .account-row>div { min-width:0;max-width:100%; }
 .app-console .admin-workspace .account-row small { overflow-wrap:anywhere;word-break:break-word; }
 .app-console .panel-tools { gap:5px;flex-wrap:wrap; }
+.app-console .settings-layout { gap:var(--space-4); }
+.app-console .settings-nav { gap:var(--space-1);padding-bottom:var(--space-3);border-color:var(--line); }
+.app-console .settings-tab { min-height:40px;padding:8px 12px;border-radius:var(--radius-control); }
+.app-console .settings-tab.active { border-color:var(--line);background:var(--selected);color:var(--primary-text); }
+.app-console .settings-content { gap:var(--space-4); }
+.app-console .settings-group { display:grid;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--line);border-radius:var(--radius-tile);background:var(--surface);box-shadow:none; }
+.app-console .settings-group>.panel-header { margin-bottom:0; }
+.app-console .setting-row { display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-width:0;padding:var(--space-3) 0;border-top:1px solid var(--line); }
+.app-console .setting-row>div { display:grid;gap:var(--space-1);min-width:0; }
+.app-console .setting-row strong,.app-console .setting-row span { overflow-wrap:anywhere; }
+.app-console .setting-row small { color:var(--secondary-text);overflow-wrap:anywhere; }
+.app-console .account-list { gap:0; }
 .app-console .btn { border-radius:var(--radius-control);font-weight:600;background:var(--control);border:1px solid var(--line);padding:8px 12px;font-size:13px; }
 .app-console .btn:hover,.app-console .icon-btn:hover { background:#33414c; }
 .app-console .btn-primary { background:var(--accent);color:var(--on-accent);border-color:var(--accent); }
@@ -406,16 +418,18 @@ body.app-console[data-density=compact] .builder-track-row{min-height:40px;paddin
 .app-console .playlist-type-chips .filter-chip{background:#1e252e;border-color:#38434f;color:var(--text-secondary);padding:5px 9px}
 .app-console .playlist-type-chips .filter-chip[aria-pressed=true]{background:#364e4b;border-color:#58766e;color:#c4e7de}
 .app-console #playlist_list[data-view=grid]{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:8px;align-content:start}
-.app-console #playlist_list[data-view=grid] .list-row{min-width:0;min-height:94px;align-items:center;padding:8px;border:1px solid var(--panel-border-2);border-radius:6px;background:#1b222a}
-.app-console #playlist_list[data-view=grid] .list-item{grid-column:1/-1;min-width:0;min-height:48px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;padding:4px;background:transparent;border:0}
-.app-console #playlist_list[data-view=grid] .list-item.active{color:var(--text-primary)}
-.app-console #playlist_list[data-view=grid] .li-title,.app-console #playlist_list[data-view=grid] .li-sub{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-console .collection-tile{min-width:0;min-height:94px;align-items:center;padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-tile);background:var(--surface)}
+.app-console .collection-tile-main{grid-column:1/-1;min-width:0;min-height:48px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:var(--space-2);padding:4px;background:transparent;border:0}
+.app-console .collection-tile-main.active{color:var(--primary-text)}
+.app-console .collection-tile .li-title,.app-console .collection-tile .li-sub{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .app-console #playlist_overview_search{width:100%;min-width:0}
-.app-console .playlist-detail-summary{font-size:12px;color:var(--text-secondary);margin:0 0 9px}
+.app-console .playlist-detail-summary,.app-console .collection-summary{font-size:12px;color:var(--secondary-text);margin:0 0 9px}
+.app-console .collection-header{align-items:flex-start}
 .app-console .modal-builder{width:min(1220px,96vw);max-height:calc(100dvh - 100px);padding:16px}
 .app-console .playlist-builder-toolbar{grid-template-columns:minmax(0,1fr) auto auto}
 .app-console .playlist-builder-pane{border-radius:6px}
 .app-console .builder-track-row{min-height:40px;border-radius:4px;padding:4px}
+.app-console .builder-track-meta .track-identity-title,.app-console .builder-track-meta .track-identity-artist{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}
 .app-console .builder-current-row{grid-template-columns:45px minmax(0,1fr) auto auto}
 .app-console .builder-current-row[draggable=true]{cursor:grab}
 .app-console .builder-track-position{display:flex;align-items:center;gap:3px}

@@ -119,9 +119,24 @@ test("desktop Library table reuses shared TrackIdentity while retaining its meta
 });
 test("queue, playlist builder and track rankings reuse shared TrackIdentity",()=>{
     assert.match(html,/MusicShell\.trackIdentity\(`\$\{idx\+1\}\. \$\{title\}`/);
-    assert.match(html,/MusicShell\.trackIdentity\(track\.title\|\|id,\(track\.artist\|\|"Unknown artist"\)/);
+    assert.equal((html.match(/MusicShell\.trackIdentity\(track\.title\|\|id/g)||[]).length,2,"both manual builder panes should use the shared identity");
     assert.match(html,/MusicShell\.trackIdentity\(name,detail/);
     assert.match(html,/MusicShell\.trackIdentity\(row\.title,\(row\.artist\|\|"Unknown artist"\)/);
+});
+test("personal and server settings reuse token-owned groups and rows",()=>{
+    const css=fs.readFileSync(path.join(__dirname,"../static/ui-shell.css"),"utf8");
+    assert.match(html,/class="panel settings-panel settings-group"/);
+    assert.match(html,/class="account-row setting-row"/);
+    assert.match(css,/\.settings-group \{[^}]*background:var\(--surface\)/);
+    assert.match(css,/\.setting-row \{[^}]*border-top:1px solid var\(--line\)/);
+});
+test("playlist overview and details reuse collection tile and header owners",()=>{
+    const css=fs.readFileSync(path.join(__dirname,"../static/ui-shell.css"),"utf8");
+    assert.match(html,/viewMode==="grid"\?" collection-tile"/);
+    assert.match(html,/class="panel-header collection-header"/);
+    assert.match(html,/class="playlist-detail-summary collection-summary"/);
+    assert.match(html,/MusicShell\.trackIdentity\(title,t\.artist\|\|"Unknown artist"/);
+    assert.match(css,/\.collection-tile\{[^}]*background:var\(--surface\)/);
 });
 test("browser audio effects persist by account and keep optional processing off by default",async()=>{
     const a=createHarness(html,ui);await settle();
