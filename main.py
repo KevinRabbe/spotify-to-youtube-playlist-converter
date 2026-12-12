@@ -1054,6 +1054,100 @@ def _cleanup_abandoned_import_staging_files() -> None:
         return
 
 
+@app.post("/api/library/import/analyze")
+async def api_library_import_analyze(request: Request):
+    payload = await request.json()
+    files = payload.get("files") if isinstance(payload, dict) else None
+    if not isinstance(files, list) or not files or len(files) > 500:
+        _raise_bad_request(request, "invalid_import_analysis", "Provide 1 to 500 staged file hashes for analysis.")
+    normalized = []
+    total_upload_bytes = 0
+    for row in files:
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+            _raise_bad_request(request, "invalid_import_analysis", "Each staged file needs an ID, SHA-256 hash and byte size.")
+        digest = row.get("sha256")
+        size = row.get("bytes")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            _raise_bad_request(request, "invalid_import_analysis", "Each staged file needs a lowercase SHA-256 hash.")
+        if isinstance(size, bool) or not isinstance(size, int) or size <= 0 or size > 250 * 1024 * 1024:
+            _raise_bad_request(request, "invalid_import_analysis", "Each staged audio file must be between 1 byte and 250 MB.")
+        normalized.append({"id": row["id"], "sha256": digest, "bytes": size})
+        total_upload_bytes += size
+    if total_upload_bytes > 1_000 * 1024 * 1024:
+        _raise_bad_request(request, "import_too_large", "The staged analysis is limited to 1 GB.")
+
+    user_id = _effective_user_id(request)
+    is_admin = getattr(request.state, "role", "") == "admin"
+    storage = database.storage_snapshot(_database_path(), SONGS_DIR, user_id, is_admin)
+    internal_admin_storage = storage if is_admin else database.storage_snapshot(_database_path(), SONGS_DIR, user_id, True)
+    account = storage.get("account", {})
+    account_remaining = account.get("remaining_bytes")
+    global_remaining = (internal_admin_storage.get("server") or {}).get("global_remaining_bytes")
+    filesystem_free = int((internal_admin_storage.get("server") or {}).get("filesystem_free_bytes", 0))
+    unique_physical: dict[str, int] = {}
+    unique_logical: dict[str, int] = {}
+    reuse_count = 0
+    already_accessible = 0
+    media_root = os.path.abspath(SONGS_DIR)
+    for row in normalized:
+        digest, size = row["sha256"], row["bytes"]
+        if digest in unique_physical:
+            reuse_count += 1
+            continue
+        media = database.get_media_by_sha256(_database_path(), digest)
+        if media:
+            key = str(media.get("storage_key") or "")
+            candidate = os.path.abspath(os.path.join(media_root, key))
+            try:
+                blob_exists = os.path.commonpath((media_root, candidate)) == media_root and os.path.isfile(candidate) and not os.path.islink(candidate)
+            except (OSError, ValueError):
+                blob_exists = False
+        else:
+            blob_exists = False
+        physical_bytes = 0 if blob_exists else size
+        existing_source = database.owned_media_source(_database_path(), user_id, digest)
+        logical_bytes = 0 if existing_source else size
+        unique_physical[digest] = physical_bytes
+        unique_logical[digest] = logical_bytes
+        if blob_exists:
+            reuse_count += 1
+        if existing_source:
+            already_accessible += 1
+    additional_physical = sum(unique_physical.values())
+    additional_logical = sum(unique_logical.values())
+    account_fits = account_remaining is None or additional_physical <= int(account_remaining)
+    global_fits = global_remaining is None or additional_physical <= int(global_remaining)
+    disk_fits = total_upload_bytes <= filesystem_free
+    file_results = []
+    seen_hashes: set[str] = set()
+    for row in normalized:
+        digest = row["sha256"]
+        file_results.append({"id": row["id"], "reuses_blob": digest in seen_hashes or unique_physical[digest] == 0,
+                             "already_in_library": database.owned_media_source(_database_path(), user_id, digest) is not None})
+        seen_hashes.add(digest)
+    response = {
+        "analysis": {
+            "file_count": len(normalized),
+            "unique_content_count": len(unique_physical),
+            "reused_blob_count": reuse_count,
+            "already_in_library_count": already_accessible,
+            "additional_unique_physical_bytes": additional_physical,
+            "additional_logical_bytes": additional_logical,
+            "upload_staging_bytes": total_upload_bytes,
+            "account_remaining_bytes": account_remaining,
+            "account_unlimited": bool(account.get("unlimited")),
+            "fits_account_quota": account_fits,
+            "fits_server_constraints": global_fits,
+            "fits_current_filesystem_space": disk_fits,
+            "estimate_only": True,
+        },
+        "files": file_results,
+    }
+    if is_admin:
+        response["analysis"].update({"global_remaining_bytes": global_remaining, "filesystem_free_bytes": filesystem_free})
+    return JSONResponse(response)
+
+
 @app.post("/api/library/import")
 async def api_library_import(request: Request, files: list[UploadFile] = File(...), skip_filename_conflicts: bool = False, collection_id: str | None = None):
     user_id = _effective_user_id(request)

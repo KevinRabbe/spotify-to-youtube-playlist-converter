@@ -136,6 +136,7 @@
                     <div class="import-staged-empty" id="import_staged_empty"><strong>No files selected yet</strong><span>Supported audio files are checked and deduplicated by content on the server.</span></div>
                     <div class="import-staged-review" id="import_staged_review" hidden>
                         <div class="import-review-summary" id="import_review_summary"></div>
+                        <div class="import-storage-analysis" id="import_storage_analysis" role="status" aria-live="polite" hidden></div>
                         <details class="import-organization" id="import_organization">
                             <summary>Organize selected files (optional)</summary>
                             <p>Select the rows to organize. Applying fields adds personal tags and playlist memberships without changing audio files.</p>
@@ -148,7 +149,7 @@
                             </div>
                         </details>
                         <div class="import-file-list" id="import_file_rows"></div>
-                        <div class="import-review-actions"><button class="btn btn-secondary btn-sm" id="import_clear_selection" type="button">Clear staged files</button><button class="btn btn-primary" id="import_start" type="button">Import staged files</button></div>
+                        <div class="import-review-actions"><button class="btn btn-secondary btn-sm" id="import_clear_selection" type="button">Clear staged files</button><button class="btn btn-secondary btn-sm" id="import_analyze_storage" type="button">Analyze storage</button><button class="btn btn-primary" id="import_start" type="button">Import staged files</button></div>
                     </div>
                 </section>
                 <div id="import_result" class="import-result panel" role="status" aria-live="polite" hidden><div class="import-result-copy"><strong id="import_result_heading">Import status</strong><span id="import_result_text"></span></div><progress id="import_progress" class="import-progress" max="100" value="0" aria-label="Music upload progress" hidden></progress><div class="import-result-actions"><button class="btn btn-secondary btn-sm" id="import_cancel" type="button" hidden>Cancel upload</button><button class="btn btn-secondary btn-sm" id="import_view_tracks" type="button" hidden>View imported tracks</button><button class="btn btn-secondary btn-sm" id="import_dismiss" type="button">Dismiss</button></div></div>
@@ -663,7 +664,7 @@
             libraryDensity: "comfortable",
             smartShuffleOptions:{avoidSameArtist:true,favorFavorites:false,discoverLessPlayed:false,downRankSkipped:false},
             importedTrackIds: [], importedFilterIds: null, importBusy: false, importDestinationId: "",
-            importCollections: [], stagedImportFiles: [], importResultRows: [], importStagedRunning: false,
+            importCollections: [], stagedImportFiles: [], importResultRows: [], importStagedRunning: false, importAnalysis:null, importAnalysisBusy:false,
             songs: [],
             stats: null,
             statsActivity:null,statsPeriod:"30d",statsMetric:"listened_ms",statsRequest:0,statsPhase:"idle",statsFocus:null,
@@ -1006,11 +1007,32 @@
             $("#import_dismiss").disabled=state.importBusy;
             $("#import_view_tracks").hidden=!(["done","error"].includes(phase))||!state.importedTrackIds.length||!state.catalogReady;
         }
+        async function analyzeStagedMusicImport() {
+            if(state.importAnalysisBusy||state.importBusy||!state.stagedImportFiles.length)return;
+            if(!window.crypto?.subtle)return toast("Secure SHA-256 analysis is unavailable in this browser context.");
+            state.importAnalysisBusy=true;renderImportStage();
+            try {
+                const files=[];
+                for(const item of state.stagedImportFiles){
+                    const bytes=await item.file.arrayBuffer();
+                    const digest=await window.crypto.subtle.digest("SHA-256",bytes);
+                    const sha256=Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,"0")).join("");
+                    item.sha256=sha256;files.push({id:item.id,sha256,bytes:Number(item.file.size)||0});
+                }
+                const result=await apiSend("/api/library/import/analyze","POST",{files});
+                state.importAnalysis=result.analysis||null;
+                const byId=new Map((result.files||[]).map(row=>[row.id,row]));
+                for(const item of state.stagedImportFiles)item.analysis=byId.get(item.id)||null;
+            } catch(error) {
+                state.importAnalysis={error:error.message||String(error)};
+            } finally {state.importAnalysisBusy=false;renderImportStage();}
+        }
+
         function renderImportStage() {
             const rows=$("#import_file_rows"), files=state.stagedImportFiles||[];
             $("#import_staged_empty").hidden=files.length>0;
             $("#import_staged_review").hidden=!files.length;
-            if(!files.length){rows.replaceChildren();$("#import_review_summary").textContent="";$("#import_start").disabled=state.importBusy||state.importStagedRunning;return;}
+            if(!files.length){rows.replaceChildren();$("#import_review_summary").textContent="";$("#import_storage_analysis").hidden=true;$("#import_analyze_storage").disabled=true;$("#import_start").disabled=state.importBusy||state.importStagedRunning;return;}
             const collections=state.importCollections||[];
             const options=collections.map(collection=>'<option value="'+escapeHtml(collection.id)+'">'+escapeHtml(collection.name)+'</option>').join("");
             const manualPlaylists=Object.entries(state.library?.local_playlists||{}).map(([id,playlist])=>({id,name:playlist?.name||id}));
@@ -1021,6 +1043,18 @@
             const bytes=files.reduce((sum,item)=>sum+(Number(item.file?.size)||0),0);
             const organizationSelected=files.filter(item=>item.organizeSelected!==false).length;
             setText($("#import_review_summary"),MusicShell.countLabel(files.length,"file")+" staged · "+MusicShell.countLabel(organizationSelected,"file")+" selected for organization · "+fmtBytes(bytes)+" · originals remain unchanged");
+            const analysis=state.importAnalysis,analysisBox=$("#import_storage_analysis");
+            analysisBox.hidden=!analysis&&!state.importAnalysisBusy;
+            if(state.importAnalysisBusy)analysisBox.textContent="Hashing staged audio and checking storage reuse… files are read one at a time.";
+            else if(analysis?.error)analysisBox.textContent="Storage analysis unavailable: "+analysis.error+". Import will still revalidate server limits.";
+            else if(analysis){
+                const quota=analysis.account_unlimited?"Your account storage is unlimited":fmtBytes(analysis.account_remaining_bytes)+" remaining in your account quota";
+                const warnings=[];
+                if(!analysis.fits_account_quota)warnings.push("account quota may be exceeded");
+                if(!analysis.fits_server_constraints)warnings.push("shared server storage may be full");
+                if(!analysis.fits_current_filesystem_space)warnings.push("temporary upload staging may exceed free disk space");
+                analysisBox.textContent=analysis.unique_content_count+" unique audio files · "+analysis.reused_blob_count+" exact storage reuse(s) · "+fmtBytes(analysis.additional_unique_physical_bytes)+" additional server audio · "+fmtBytes(analysis.additional_logical_bytes)+" logical library bytes · "+quota+(analysis.filesystem_free_bytes==null?"":" · "+fmtBytes(analysis.filesystem_free_bytes)+" server disk free")+". Estimate only; quotas and space are checked again during import."+(warnings.length?" Review: "+warnings.join("; ")+".":"");
+            }
             rows.innerHTML=files.map(item=>{
                 const organization=[];
                 if(item.albumOverride)organization.push("Album: "+item.albumOverride);
@@ -1028,14 +1062,17 @@
                 if(item.playlistIds?.length)organization.push("Playlists: "+item.playlistIds.map(id=>manualPlaylists.find(playlist=>String(playlist.id)===String(id))?.name||id).join(", "));
                 if(item.organizationError)organization.push("Needs attention: "+item.organizationError);
                 if(item.resultTrackId&&!item.organizationError)organization.push("Audio uploaded; organization can be retried without uploading again");
-                return '<div class="import-file-row" data-import-file-row="'+escapeHtml(item.id)+'"><label class="import-file-check" aria-label="Select '+escapeHtml(item.file.name)+' for organization"><input type="checkbox" data-import-select="'+escapeHtml(item.id)+'" '+(item.organizeSelected!==false?"checked":"")+'></label><div class="import-file-meta"><strong>'+escapeHtml(item.file.name)+'</strong><span>'+fmtBytes(item.file.size)+" · "+escapeHtml(item.file.type||"audio format will be checked on the server")+'</span>'+(organization.length?'<span class="import-file-organization">'+escapeHtml(organization.join(" · "))+'</span>':'')+'</div><label class="import-file-destination"><span>Add to collection</span><select class="select select-sm" data-import-destination="'+escapeHtml(item.id)+'">'+options+'</select></label><button class="icon-btn icon-btn-xs" type="button" data-import-remove="'+escapeHtml(item.id)+'" aria-label="Remove '+escapeHtml(item.file.name)+' from import selection">'+MusicShell.icon("close")+'</button></div>';
+                const analysisStatus=item.analysis?.already_in_library?" · already in your library":item.analysis?.reuses_blob?" · exact audio already stored":"";
+                return '<div class="import-file-row" data-import-file-row="'+escapeHtml(item.id)+'"><label class="import-file-check" aria-label="Select '+escapeHtml(item.file.name)+' for organization"><input type="checkbox" data-import-select="'+escapeHtml(item.id)+'" '+(item.organizeSelected!==false?"checked":"")+'></label><div class="import-file-meta"><strong>'+escapeHtml(item.file.name)+'</strong><span>'+fmtBytes(item.file.size)+" · "+escapeHtml(item.file.type||"audio format will be checked on the server")+escapeHtml(analysisStatus)+'</span>'+(organization.length?'<span class="import-file-organization">'+escapeHtml(organization.join(" · "))+'</span>':'')+'</div><label class="import-file-destination"><span>Add to collection</span><select class="select select-sm" data-import-destination="'+escapeHtml(item.id)+'">'+options+'</select></label><button class="icon-btn icon-btn-xs" type="button" data-import-remove="'+escapeHtml(item.id)+'" aria-label="Remove '+escapeHtml(item.file.name)+' from import selection">'+MusicShell.icon("close")+'</button></div>';
             }).join("");
             for(const select of rows.querySelectorAll("[data-import-destination]"))select.value=files.find(item=>item.id===select.dataset.importDestination)?.destinationId||state.importDestinationId;
             $("#import_start").disabled=state.importBusy||state.importStagedRunning||!collections.length||files.some(item=>!collections.some(collection=>String(collection.id)===String(item.destinationId||state.importDestinationId)));
+            $("#import_analyze_storage").disabled=state.importBusy||state.importStagedRunning||state.importAnalysisBusy;
             for(const id of ["import_select_all","import_select_none","import_organization_album","import_organization_tags","import_organization_playlists","import_create_playlist","import_apply_organization"])$("#"+id).disabled=state.importBusy||state.importStagedRunning;
         }
         function stageMusicFiles(fileList) {
             if(!fileList?.length)return;
+            state.importAnalysis=null;for(const item of state.stagedImportFiles)item.analysis=null;
             const stamp=Date.now();
             for(const [index,file] of Array.from(fileList).entries())state.stagedImportFiles.push({id:"stage-"+stamp+"-"+index+"-"+Math.random().toString(36).slice(2,7),file,destinationId:state.importDestinationId,organizeSelected:true,albumOverride:"",personalTags:[],playlistIds:[],resultTrackId:null,organizationError:""});
             renderImportStage();
@@ -3714,7 +3751,8 @@
             stageMusicFiles(event.target.files);event.target.value = "";
         });
         $("#import_start").addEventListener("click",()=>startStagedMusicImport());
-        $("#import_clear_selection").addEventListener("click",()=>{if(state.importBusy)return;state.stagedImportFiles=[];renderImportStage();});
+        $("#import_analyze_storage").addEventListener("click",analyzeStagedMusicImport);
+        $("#import_clear_selection").addEventListener("click",()=>{if(state.importBusy)return;state.importAnalysis=null;state.stagedImportFiles=[];renderImportStage();});
         $("#import_file_rows").addEventListener("change",event=>{
             const select=event.target.closest("[data-import-destination]");if(!select)return;
             const item=state.stagedImportFiles.find(file=>file.id===select.dataset.importDestination);if(!item)return;
@@ -3729,7 +3767,7 @@
         });
         $("#import_file_rows").addEventListener("click",event=>{
             const button=event.target.closest("[data-import-remove]");if(!button||state.importBusy)return;
-            state.stagedImportFiles=state.stagedImportFiles.filter(item=>item.id!==button.dataset.importRemove);renderImportStage();
+            state.importAnalysis=null;state.stagedImportFiles=state.stagedImportFiles.filter(item=>item.id!==button.dataset.importRemove);for(const item of state.stagedImportFiles)item.analysis=null;renderImportStage();
         });
         $("#import_select_all").addEventListener("click",()=>{for(const item of state.stagedImportFiles)item.organizeSelected=true;renderImportStage();});
         $("#import_select_none").addEventListener("click",()=>{for(const item of state.stagedImportFiles)item.organizeSelected=false;renderImportStage();});

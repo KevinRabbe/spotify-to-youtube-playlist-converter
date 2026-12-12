@@ -1,4 +1,5 @@
 import io
+import hashlib
 import os
 import tempfile
 import unittest
@@ -144,6 +145,52 @@ class ImportOrganizationTests(unittest.TestCase):
         state = main.database.load_state(main._database_path())
         self.assertEqual(state["catalog"]["songs"][track_id]["artist"], "")
         self.assertEqual(state["user_track_states"][main.DEFAULT_USER_ID][track_id]["artist_override"], "Personal Artist")
+
+    def test_import_analysis_estimates_hash_reuse_quota_and_logical_bytes(self):
+        existing_audio = wav_fixture(9)
+        existing = self.client.post("/api/library/import", files={
+            "files": ("Existing.wav", existing_audio, "audio/wav"),
+        })
+        self.assertEqual(existing.status_code, 200, existing.text)
+        existing_hash = hashlib.sha256(existing_audio).hexdigest()
+        new_audio = wav_fixture(10)
+        new_hash = hashlib.sha256(new_audio).hexdigest()
+        response = self.client.post("/api/library/import/analyze", json={"files": [
+            {"id": "existing", "sha256": existing_hash, "bytes": len(existing_audio)},
+            {"id": "repeat", "sha256": existing_hash, "bytes": len(existing_audio)},
+            {"id": "new", "sha256": new_hash, "bytes": len(new_audio)},
+        ]})
+        self.assertEqual(response.status_code, 200, response.text)
+        analysis = response.json()["analysis"]
+        self.assertEqual(analysis["file_count"], 3)
+        self.assertEqual(analysis["unique_content_count"], 2)
+        self.assertEqual(analysis["reused_blob_count"], 2)
+        self.assertEqual(analysis["already_in_library_count"], 1)
+        self.assertEqual(analysis["additional_unique_physical_bytes"], len(new_audio))
+        self.assertEqual(analysis["additional_logical_bytes"], len(new_audio))
+        self.assertTrue(analysis["fits_account_quota"])
+        self.assertTrue(analysis["fits_current_filesystem_space"])
+        self.assertEqual([row["id"] for row in response.json()["files"]], ["existing", "repeat", "new"])
+
+    def test_regular_import_analysis_does_not_expose_server_storage_details(self):
+        created = self.client.post("/api/users", json={
+            "username": "preflight-reader", "password": "reader-password-123", "role": "user",
+        })
+        self.assertEqual(created.status_code, 201, created.text)
+        reader = AuthenticatedTestClient(main.app)
+        self.assertEqual(reader.post("/auth/login", json={
+            "username": "preflight-reader", "password": "reader-password-123",
+        }).status_code, 200)
+        audio = wav_fixture(11)
+        response = reader.post("/api/library/import/analyze", json={"files": [{
+            "id": "own-file", "sha256": hashlib.sha256(audio).hexdigest(), "bytes": len(audio),
+        }]})
+        self.assertEqual(response.status_code, 200, response.text)
+        analysis = response.json()["analysis"]
+        self.assertTrue(analysis["account_unlimited"])
+        self.assertNotIn("global_remaining_bytes", analysis)
+        self.assertNotIn("filesystem_free_bytes", analysis)
+        self.assertEqual(len(response.json()["files"]), 1)
 
 
 if __name__ == "__main__":
