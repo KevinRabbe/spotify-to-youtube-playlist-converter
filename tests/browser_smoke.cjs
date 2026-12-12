@@ -90,6 +90,7 @@ function seedSyntheticMetadata(databasePath, count, includeLegacyRepairCase = fa
         "rows=connection.execute(\"SELECT source_ids.source_id, tracks.id FROM tracks JOIN track_source_ids source_ids ON source_ids.track_id=tracks.id AND source_ids.source='legacy' ORDER BY tracks.rowid LIMIT ?\", (int(sys.argv[2]),)).fetchall()",
         "for index,(source_id,track_id) in enumerate(rows):",
         "    artist=artists[index%len(artists)]",
+        "    if index==5: artist='Northbound'",
         "    album=albums[(index//5)%len(albums)]",
         "    duration=0 if index==0 else 142+(index*37)%201",
         "    song=songs.get(source_id)",
@@ -204,14 +205,12 @@ async function main() {
         const initialImport = JSON.parse(await imported.text());
         assert.equal(initialImport.imported_count, fixtureCount);
         const linkedTrackId = initialImport.imported[0].track_id;
-        if (fixtureCount > 12) {
-            const seeded = seedSyntheticMetadata(path.join(dataRoot, "music.sqlite3"), fixtureCount);
-            assert.equal(seeded, fixtureCount, "the realistic fixture should receive complete artist/album metadata");
-        }
+        const seeded = seedSyntheticMetadata(path.join(dataRoot, "music.sqlite3"), fixtureCount);
+        assert.equal(seeded, fixtureCount, "the realistic fixture should receive complete artist/album metadata");
         let apiLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
         assert.equal(Object.keys(apiLibrary.songs || {}).length, fixtureCount, `isolated server should expose all ${fixtureCount} imported tracks`);
         const fixtureTrackIds = Object.keys(apiLibrary.songs);
-        if (fixtureCount > 12) {
+        if (fixtureCount >= 12) {
             const favoriteIds = fixtureTrackIds.filter((_, index) => index % 5 === 1);
             for (const trackId of favoriteIds) {
                 const favorite = await fetch(`${base}/api/songs/${encodeURIComponent(trackId)}/favorite`, {
@@ -258,7 +257,7 @@ async function main() {
         const smart = await fetch(`${base}/api/smart-playlists`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ name: "Smoke smart", rules: { logic: "and", rules: [], limit: 500 } }) });
         await requireStatus(smart, 201, "smart playlist setup");
         const smartInfo = await smart.json();
-        if (fixtureCount > 12) {
+        if (fixtureCount >= 12) {
             for (const [name, first, last] of [["Evening rotation", 0, 36], ["Long drives", 22, 72], ["Mellow favorites", 10, 64]]) {
                 const created = await fetch(`${base}/api/local-playlists`, {
                     method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ name }),
@@ -344,13 +343,60 @@ async function main() {
         assert.ok(homeFeatures.shortcuts>0,"Home should show configured account shortcuts");
         assert.ok(homeFeatures.rediscover&&!homeFeatures.featuredHidden,"Home should feature a non-empty Rediscover collection");
         await captureScreenshot(cdp, "desktop-home");
+        await cdp.evaluate("document.querySelector('#btn_global_search').click()");
+        await waitFor("dedicated Global Search screen",async()=>await cdp.evaluate("!document.querySelector('#view_search').hidden&&document.querySelector('#global_search_input')"));
+        await cdp.evaluate("(()=>{const input=document.querySelector('#global_search_input');input.value='Northbound';input.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        await waitFor("Northbound track search result",async()=>await cdp.evaluate("[...document.querySelectorAll('.global-search-track-main strong')].some(item=>item.textContent.startsWith('Northbound'))"));
+        const searchedArtist=await cdp.evaluate("document.querySelector('.global-search-track-main span')?.textContent.trim()");
+        assert.ok(searchedArtist, "the synthetic Northbound track should expose its seeded artist");
+        await cdp.evaluate(`(()=>{const input=document.querySelector('#global_search_input');input.value=${JSON.stringify(searchedArtist)};input.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+        try{await waitFor("categorized artist search results",async()=>await cdp.evaluate(`document.querySelector('#global_search_input').value===${JSON.stringify(searchedArtist)}&&[...document.querySelectorAll('.global-search-section-title strong')].some(item=>item.textContent==='Artists')&&[...document.querySelectorAll('.global-search-group-identity strong')].some(item=>item.textContent===${JSON.stringify(searchedArtist)})`));}
+        catch(error){const diagnostic=await cdp.evaluate("({query:document.querySelector('#global_search_input')?.value,sections:[...document.querySelectorAll('.global-search-section-title')].map(item=>item.textContent),groups:[...document.querySelectorAll('.global-search-group-identity strong')].map(item=>item.textContent),tracks:[...document.querySelectorAll('.global-search-track-main strong')].map(item=>item.textContent),exceptions:window.__appErrors||[]})");throw new Error(`${error.message}; artist search state: ${JSON.stringify(diagnostic)}; browser exceptions: ${cdp.exceptions.join('; ')}`)}
+        const globalSearchArtist=await cdp.evaluate(`({sections:[...document.querySelectorAll('.global-search-section-title strong')].map(item=>item.textContent),tracks:document.querySelectorAll('.global-search-track').length,artist:[...document.querySelectorAll('.global-search-group-identity strong')].some(item=>item.textContent===${JSON.stringify(searchedArtist)}),overflow:document.documentElement.scrollWidth-innerWidth})`);
+        assert.ok(globalSearchArtist.sections.includes("Tracks")&&globalSearchArtist.sections.includes("Artists"),`global search should categorize track and artist results: ${JSON.stringify(globalSearchArtist)}`);
+        assert.ok(globalSearchArtist.tracks>0&&globalSearchArtist.artist,"global search should find the synthetic track and its artist");
+        assert.ok(globalSearchArtist.overflow<=1,`Global Search overflows horizontally: ${JSON.stringify(globalSearchArtist)}`);
+        await captureScreenshot(cdp,"desktop-global-search-results");
+        await cdp.evaluate("document.querySelector('.global-search-group-actions button').click()");
+        await waitFor("global-search collection Browse detail",async()=>await cdp.evaluate("!!document.querySelector('.global-search-back-results')&&document.querySelectorAll('#global_search_results .global-search-track').length>0"));
+        await cdp.evaluate("document.querySelector('.global-search-back-results').click()");
+        assert.equal(await cdp.evaluate("document.querySelector('#global_search_input').value"),searchedArtist,"returning from a search collection should restore its query");
+        await cdp.evaluate("(()=>{const input=document.querySelector('#global_search_input');input.value='Road trip';input.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        try{await waitFor("personal-tag search results",async()=>await cdp.evaluate("[...document.querySelectorAll('.global-search-section-title strong')].some(item=>item.textContent==='Personal tags')&&[...document.querySelectorAll('#global_search_results strong')].some(item=>item.textContent==='Road trip')"));}
+        catch(error){const diagnostic=await cdp.evaluate("({query:document.querySelector('#global_search_input')?.value,sections:[...document.querySelectorAll('.global-search-section-title')].map(item=>item.textContent),tags:[...document.querySelector('#song_filter').options].map(option=>option.textContent).filter(value=>value.startsWith('Tag:')),rows:[...document.querySelectorAll('#global_search_results strong')].map(item=>item.textContent).slice(-12)})");throw new Error(`${error.message}; tag search state: ${JSON.stringify(diagnostic)}`)}
+        await cdp.evaluate("(()=>{const input=document.querySelector('#global_search_input');input.value='Smoke manual';input.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        try{await waitFor("manual playlist search result",async()=>await cdp.evaluate("[...document.querySelectorAll('#global_search_results strong')].some(item=>item.textContent==='Smoke manual')"));}
+        catch(error){const diagnostic=await cdp.evaluate("({query:document.querySelector('#global_search_input')?.value,sections:[...document.querySelectorAll('.global-search-section-title')].map(item=>item.textContent),rows:[...document.querySelectorAll('#global_search_results strong')].map(item=>item.textContent).slice(-12),playlistRows:[...document.querySelectorAll('#playlist_list .li-title')].map(item=>item.textContent)})");throw new Error(`${error.message}; playlist search state: ${JSON.stringify(diagnostic)}`)}
+        await cdp.evaluate("(()=>{const row=[...document.querySelectorAll('#global_search_results .global-search-group')].find(item=>item.querySelector('.global-search-group-identity strong')?.textContent==='Smoke manual');row?.querySelector('button')?.click()})()");
+        await waitFor("open a playlist from Global Search",async()=>await cdp.evaluate("!document.querySelector('#view_playlists').hidden&&document.querySelector('#playlist_title')?.textContent.trim()==='Smoke manual'&&document.querySelector('#playlists_back_global_search').hidden===false"));
+        await cdp.evaluate("document.querySelector('#playlists_back_global_search').click()");
+        await waitFor("return from playlist detail to Global Search",async()=>await cdp.evaluate("!document.querySelector('#view_search').hidden&&document.querySelector('#global_search_input').value==='Smoke manual'"));
+        const actualRecentKey=`sp_global_searches:${base}:${apiLibrary.context.user_id}`;
+        await cdp.evaluate(`localStorage.removeItem(${JSON.stringify(actualRecentKey)})`);
+        await cdp.evaluate("(()=>{const input=document.querySelector('#global_search_input');input.value='Browser Fixture 01';input.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        await waitFor("first recent query persisted",async()=>await cdp.evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(actualRecentKey)})||'[]').includes('Browser Fixture 01')`));
+        await cdp.evaluate("(()=>{const input=document.querySelector('#global_search_input');input.value='Northbound';input.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        await waitFor("second recent query persisted",async()=>await cdp.evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(actualRecentKey)})||'[]').includes('Northbound')`));
+        await cdp.evaluate("(()=>{const input=document.querySelector('#global_search_input');input.value='';input.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        await waitFor("recent search controls",async()=>await cdp.evaluate("document.querySelector('#global_search_results .global-search-recent-heading')"));
+        await cdp.evaluate("document.querySelector('.global-search-recent-query').click()");
+        assert.equal(await cdp.evaluate("document.querySelector('#global_search_input').value"),"Northbound","tapping a recent query should restore it");
+        await cdp.evaluate("(()=>{const input=document.querySelector('#global_search_input');input.value='';input.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        await cdp.evaluate("document.querySelector('[aria-label^=\"Remove recent search Browser Fixture 01\"]').click()");
+        assert.equal(await cdp.evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(actualRecentKey)})||'[]').join('|')`),"Northbound","clearing one recent search should retain the others");
+        await cdp.evaluate("document.querySelector('#global_search_results .global-search-recent-heading button').click()");
+        assert.deepEqual(await cdp.evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(actualRecentKey)})||'[]')`),[],"Clear all should remove this account's recent queries");
+        await cdp.evaluate("document.querySelector('#global_search_back').click()");
+        await waitFor("Global Search returns to Home",async()=>await cdp.evaluate("!document.querySelector('#view_home').hidden"));
         const rediscoverCount=Number(apiStats.home_collection_counts[homeFeatures.rediscover]||0);
+        const rediscoverTitle=await cdp.evaluate("document.querySelector('#home_rediscover_title').textContent.trim()");
         await cdp.evaluate("document.querySelector('#home_rediscover_play').click()");
         await waitFor("full Rediscover collection queue",async()=>await cdp.evaluate(`document.querySelectorAll('#queue_list .queue-item').length===${rediscoverCount}`));
         const rediscoverQueue=await cdp.evaluate("document.querySelectorAll('#queue_list .queue-item').length");
         assert.equal(rediscoverQueue,rediscoverCount,"Rediscover Play should queue the full matching collection");
         await cdp.evaluate("document.querySelector('#home_rediscover_browse').click()");
-        await waitFor("Rediscover browse opens the matching Library collection",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden && document.querySelector('#view_title').textContent.trim()==='Forgotten favorites'"));
+        try{await waitFor("Rediscover browse opens the matching Library collection",async()=>await cdp.evaluate(`!document.querySelector('#view_library').hidden && document.querySelector('#view_title').textContent.trim()===${JSON.stringify(rediscoverTitle)}`));}
+        catch(error){const diagnostic=await cdp.evaluate("({view:document.querySelector('#view_title')?.textContent.trim(),hidden:document.querySelector('#view_library')?.hidden,rediscover:document.querySelector('#home_rediscover')?.dataset.collection,title:document.querySelector('#home_rediscover_title')?.textContent,request:window.__appErrors||[],toast:document.querySelector('#toast')?.textContent})");throw new Error(`${error.message}; Rediscover browse state: ${JSON.stringify(diagnostic)}`)}
         await cdp.evaluate("document.querySelector('#nav_home').click()");
         await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
         await sleep(250);
@@ -552,17 +598,22 @@ async function main() {
             await waitFor("full library restored after metadata repair",async()=>await cdp.evaluate(`document.querySelectorAll('#library_content tbody tr').length===${Math.min(fixtureCount+2,200)}`));
         }
 
+        await cdp.evaluate("(()=>{document.querySelector('#nav_library').click();const scope=document.querySelector('#library_scope');scope.value='';scope.dispatchEvent(new Event('change',{bubbles:true}));const search=document.querySelector('#search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));const filter=document.querySelector('#song_filter');filter.value='all';filter.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        await waitFor("all-music Library before tag editing",async()=>await cdp.evaluate(`!document.querySelector('#view_library').hidden&&document.querySelector('#connection_details')?.dataset.phase==='ready'&&document.querySelectorAll('#library_content tbody tr').length===${Math.min(fixtureCount+2,200)}`));
+        const taggedTrackId = await cdp.evaluate("document.querySelector('#library_content tbody tr button[data-action=more]')?.dataset.video");
         await cdp.evaluate("document.querySelector('#library_content tbody tr button[data-action=more]').click()");
         await waitFor("track action menu", async () => await cdp.evaluate("!document.querySelector('#row_menu').hidden && document.querySelector('#row_menu [data-act=tags]')"));
         await cdp.evaluate("document.querySelector('#row_menu [data-act=tags]').click()");
         await waitFor("personal tag editor", async () => await cdp.evaluate("!document.querySelector('#tags_modal').hidden"));
         await cdp.evaluate("(() => {document.querySelector('#tags_modal_input').value='Smoke manual, mellow, SMOKE MANUAL';document.querySelector('#tags_modal_save').click()})()");
-        await waitFor("saved personal tags", async () => await cdp.evaluate("document.querySelector('#library_content tbody tr .t-sub')?.textContent.includes('Smoke manual, mellow')"));
-        const taggedTrackId = await cdp.evaluate("document.querySelector('#library_content tbody tr button[data-action=more]').dataset.video");
+        try{await waitFor("saved personal tags", async () => {const result=await(await fetch(`${base}/api/library`,{headers:{cookie}})).json();return (result.track_tags?.[taggedTrackId]||[]).includes("Smoke manual")&&(result.track_tags?.[taggedTrackId]||[]).includes("mellow");});}
+        catch(error){const diagnostic=await cdp.evaluate("({modalHidden:document.querySelector('#tags_modal')?.hidden,input:document.querySelector('#tags_modal_input')?.value,status:document.querySelector('#tags_modal_status')?.textContent,subtitle:document.querySelector('#library_content tbody tr .t-sub')?.textContent,toast:document.querySelector('#toast')?.textContent,track:document.querySelector('#library_content tbody tr button[data-action=more]')?.dataset.video})");throw new Error(`${error.message}; tag editor state: ${JSON.stringify(diagnostic)}`)}
         const taggedLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
         const taggedOriginal = taggedLibrary.songs[taggedTrackId];
         const savedTags = taggedLibrary.track_tags?.[taggedTrackId] || [];
         assert.deepEqual(savedTags, ["Smoke manual", "mellow"], "tag editor should normalize and deduplicate personal tags");
+        const renderedSavedTags=await cdp.evaluate(`(()=>{const row=[...document.querySelectorAll('#library_content tbody tr')].find(item=>item.querySelector('button[data-action=more]')?.dataset.video===${JSON.stringify(taggedTrackId)});return row?.querySelector('.t-sub')?.textContent.trim()||null})()`);
+        assert.ok(renderedSavedTags?.includes("Smoke manual")&&renderedSavedTags.includes("mellow"),`the tagged Library row should refresh after a successful save: ${JSON.stringify(renderedSavedTags)}`);
         await cdp.evaluate("(() => {const search=document.querySelector('#search');search.value='Smoke manual';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
         await waitFor("tag-aware Library search", async () => await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length===1 && document.querySelector('#library_content tbody tr .t-sub')?.textContent.includes('Smoke manual')"));
         const tagSearchRows = await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length");
@@ -1131,7 +1182,7 @@ async function main() {
             await cdp.evaluate("document.querySelector('#playlist_builder_close').click()");
         }
         const assignmentLibrary=await(await fetch(`${base}/api/library`,{headers:{cookie}})).json();
-        const assignmentWindow=fixtureTrackIds.slice(Math.max(0,fixtureTrackIds.length-50));
+        const assignmentWindow=fixtureTrackIds.filter(id=>assignmentLibrary.songs[id]).slice(-50);
         const assignmentFirstEnd=Math.ceil(assignmentWindow.length*0.6);
         const assignmentSecondStart=Math.ceil(assignmentWindow.length*0.4);
         const assignmentSecondEnd=Math.ceil(assignmentWindow.length*0.8);
@@ -1142,8 +1193,9 @@ async function main() {
             assignmentWindow.slice(assignmentThirdStart),
         ];
         const assignmentMemberships=[];
-        await cdp.evaluate("(()=>{document.querySelector('#nav_library').click();const scope=document.querySelector('#library_scope');scope.value='';scope.dispatchEvent(new Event('change',{bubbles:true}))})()");
-        await waitFor("all-music Library for overlapping playlist assignment",async()=>await cdp.evaluate(`!document.querySelector('#view_library').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelectorAll('#library_content tbody tr').length===${Math.min(fixtureCount+2,200)}`));
+        await cdp.evaluate("(()=>{document.querySelector('#nav_library').click();const scope=document.querySelector('#library_scope');scope.value='';scope.dispatchEvent(new Event('change',{bubbles:true}));const search=document.querySelector('#search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));const filter=document.querySelector('#song_filter');filter.value='all';filter.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        try{await waitFor("all-music Library for overlapping playlist assignment",async()=>await cdp.evaluate(`!document.querySelector('#view_library').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelectorAll('#library_content tbody tr').length===${Math.min(Object.keys(assignmentLibrary.songs).length,200)}`));}
+        catch(error){const diagnostic=await cdp.evaluate("({view:document.querySelector('#view_library')?.hidden,phase:document.querySelector('#connection_details')?.dataset.phase,rows:document.querySelectorAll('#library_content tbody tr').length,search:document.querySelector('#search')?.value,scope:document.querySelector('#library_scope')?.value,filter:document.querySelector('#song_filter')?.value,title:document.querySelector('#view_title')?.textContent,status:document.querySelector('#view_status')?.textContent,toast:document.querySelector('#toast')?.textContent})");throw new Error(`${error.message}; assignment Library state: ${JSON.stringify(diagnostic)}`)}
         let libraryPerformance=null;
         if(fixtureCount>=1000){
             const queryStartedAt=Date.now();

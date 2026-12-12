@@ -51,7 +51,8 @@
             <header class="cmdbar">
                 <div class="cmd-top">
                     <button class="icon-btn" id="btn_toggle_rail" type="button" title="Toggle navigation" aria-label="Toggle navigation" aria-controls="navigation_rail" data-icon="menu"></button>
-                    <form class="cmd-search" id="cmd_search_wrap" role="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Search your music..." aria-label="Search your music"></form>
+                    <form class="cmd-search" id="cmd_search_wrap" role="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Filter Library tracks…" aria-label="Filter Library tracks"></form>
+                    <button class="icon-btn" id="btn_global_search" type="button" title="Search everywhere" aria-label="Search tracks, artists, albums, playlists and tags" data-icon="search"></button>
                     <details class="connection" id="connection_details" data-phase="loading">
                         <summary><span class="connection-dot" aria-hidden="true"></span><span id="connection_label">Connecting</span></summary>
                         <div class="connection-popover"><p id="connection_message">Loading your music library…</p><p id="connection_last_success"></p><button class="btn btn-secondary btn-sm" id="btn_refresh" type="button">Retry / refresh</button><button class="btn btn-secondary btn-sm" id="connection_settings" type="button">Connection settings</button></div>
@@ -101,11 +102,19 @@
                 </div>
             </section>
 
+            <section class="view global-search-view" id="view_search" hidden aria-label="Global search">
+                <section class="panel panel-compact global-search-panel">
+                    <div class="panel-header"><div><div class="panel-title">Search your music</div><div class="home-section-count">Tracks, artists, albums, playlists and personal tags in libraries you can access.</div></div><button class="btn btn-secondary btn-sm" id="global_search_back" type="button">Back</button></div>
+                    <label class="global-search-box"><span data-icon="search" aria-hidden="true"></span><input id="global_search_input" type="search" placeholder="Search tracks, artists, albums, playlists and tags…" aria-label="Search all accessible music"></label>
+                    <div id="global_search_results" aria-live="polite"></div>
+                </section>
+            </section>
+
             <!-- Library view -->
             <section class="view" id="view_library" hidden>
                 <div class="panel panel-compact">
                     <div class="panel-header">
-                        <div class="panel-title" id="library_title">Songs</div><div class="panel-tools"><button class="btn btn-primary btn-sm" id="library_play_all" type="button">Play all</button><button class="btn btn-secondary btn-sm" id="library_select_all" type="button">Select all matching</button><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button></div>
+                        <div><button class="btn btn-secondary btn-sm" id="library_back_global_search" type="button" hidden>Back to Search results</button><div class="panel-title" id="library_title">Songs</div></div><div class="panel-tools"><button class="btn btn-primary btn-sm" id="library_play_all" type="button">Play all</button><button class="btn btn-secondary btn-sm" id="library_select_all" type="button">Select all matching</button><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button></div>
                     </div>
 
                     <div id="library_filter_chips" class="library-filter-chips" aria-label="Active filters" hidden></div>
@@ -159,6 +168,7 @@
 
             <!-- Playlists view -->
             <section class="view" id="view_playlists" hidden>
+                <button class="btn btn-secondary btn-sm global-search-return" id="playlists_back_global_search" type="button" hidden>Back to Search results</button>
                 <div class="split">
                     <div class="panel split-left">
                         <div class="panel-header">
@@ -722,7 +732,7 @@
         ];
 
         const state = {
-            view: "library", // home | library | import | playlists | stats | account | admin
+            view: "library", // home | search | library | import | playlists | stats | account | admin
             adminSection: "overview",
             library: null,
             playlists: [],
@@ -736,6 +746,12 @@
             homeDefaultSections: HOME_SECTIONS.map(([id]) => id),
             homeDraft: null,
             homeCollection: null,
+            globalSearchQuery: "",
+            globalSearchReturnView: "library",
+            globalSearchDetailReturn: false,
+            globalSearchPreviousPlaylist: null,
+            globalSearchCollection: null,
+            globalSearchRecentTimer: null,
             homeRequest: 0,
             editingHomeSectionId: null,
             ruleEditorMode: "smart", ruleEditorVersion: 0, rulePreviewRequest: 0,
@@ -2036,6 +2052,7 @@
             $("#nav_account").classList.toggle("active", view === "account");
 
             $("#view_home").hidden = view !== "home";
+            $("#view_search").hidden = view !== "search";
             $("#view_library").hidden = view !== "library";
             $("#view_import").hidden = view !== "import";
             $("#view_playlists").hidden = view !== "playlists";
@@ -2043,6 +2060,8 @@
             $("#view_account").hidden = view !== "account";
             $("#view_admin").hidden = view !== "admin";
             $("#library_controls").hidden = view !== "library";
+            $("#library_back_global_search").hidden = !(view === "library" && state.globalSearchDetailReturn);
+            $("#playlists_back_global_search").hidden = !(view === "playlists" && state.globalSearchDetailReturn);
             for (const button of $$(".rail-nav .rail-item")) {
                 if (button.classList.contains("active")) button.setAttribute("aria-current", "page");
                 else button.removeAttribute("aria-current");
@@ -2053,6 +2072,11 @@
                 setText($("#view_title"), "Home");
                 setText($("#view_status"), state.catalogReady ? `${MusicShell.countLabel(state.songs.length,"track")} in your library` : MusicShell.connectionPresentation(state.connectionPhase, false)[0]);
                 renderHome();
+            } else if (view === "search") {
+                setText($("#view_title"), "Search");
+                setText($("#view_status"), "Search your accessible music and playlists");
+                renderGlobalSearch();
+                requestAnimationFrame(() => { if (state.view === "search") $("#global_search_input").focus(); });
             } else if (view === "library") {
                 setText($("#view_title"), state.homeCollection ? homeLabel(state.homeCollection.id) : "Library");
                 updateCommandStatus();
@@ -2234,6 +2258,7 @@
             renderQueue();
             renderRecent();
             if (state.view === "home") renderHome();
+            if (state.view === "search") renderGlobalSearch();
             if(state.libraryRule){
                 const rule=state.libraryRule,request=++state.libraryRuleRequest;
                 const matched=await apiSend("/api/library/query","POST",rule);
@@ -2792,6 +2817,172 @@
                     setQueue("Recent", ids, idx);
                 });
             });
+        }
+
+        function globalSearchRecentKey() {
+            return `sp_global_searches:${location.origin}:${state.library?.context?.user_id || "anonymous"}`;
+        }
+        function readGlobalSearchRecents() {
+            try {
+                const value=JSON.parse(localStorage.getItem(globalSearchRecentKey())||"[]");
+                return Array.isArray(value)?[...new Set(value.filter(item=>typeof item==="string"&&item.trim()).map(item=>item.trim()))].slice(0,8):[];
+            } catch (_) { return []; }
+        }
+        function writeGlobalSearchRecents(items) {
+            try { localStorage.setItem(globalSearchRecentKey(),JSON.stringify(items.slice(0,8))); } catch (_) {}
+        }
+        function scheduleGlobalSearchRecent(query) {
+            clearTimeout(state.globalSearchRecentTimer);
+            const value=String(query||"").trim();
+            if(!value)return;
+            const account=state.library?.context?.user_id||"anonymous",origin=location.origin;
+            state.globalSearchRecentTimer=setTimeout(()=>{
+                if(account!==(state.library?.context?.user_id||"anonymous")||origin!==location.origin)return;
+                const next=[value,...readGlobalSearchRecents().filter(item=>item.toLocaleLowerCase()!==value.toLocaleLowerCase())].slice(0,8);
+                writeGlobalSearchRecents(next);
+                if(state.view==="search"&&!String($("#global_search_input").value||"").trim())renderGlobalSearch();
+            },600);
+        }
+        function globalSearchSection(container,label,count) {
+            const heading=document.createElement("div");heading.className="global-search-section-title";
+            const title=document.createElement("strong");title.textContent=label;
+            const total=document.createElement("span");total.textContent=MusicShell.countLabel(count,"result");
+            heading.append(title,total);container.append(heading);
+        }
+        function globalSearchEmpty(titleText,copyText) {
+            const empty=document.createElement("div");empty.className="empty";
+            const title=document.createElement("strong");title.textContent=titleText;
+            const copy=document.createElement("span");copy.textContent=copyText;
+            empty.append(title,copy);return empty;
+        }
+        function globalSearchTrackRow(container,track,allIds) {
+            const row=document.createElement("div");row.className="global-search-track";
+            const main=document.createElement("button");main.type="button";main.className="global-search-track-main";
+            const title=document.createElement("strong");title.textContent=getSongTitle(track.video_id);
+            const subtitle=document.createElement("span");subtitle.textContent=track.artist||"Unknown artist";
+            main.append(title,subtitle);
+            main.addEventListener("click",()=>{
+                const playable=allIds.filter(isPlayable),index=playable.indexOf(track.video_id);
+                if(index<0)return toast("This track is unavailable.");
+                setQueue("Search results",playable,index);
+            });
+            const actions=document.createElement("div");actions.className="global-search-track-actions";
+            const play=document.createElement("button");play.type="button";play.className="icon-btn";MusicShell.setIcon(play,"play",`Play ${getSongTitle(track.video_id)}`);
+            play.addEventListener("click",()=>{
+                const playable=allIds.filter(isPlayable),index=playable.indexOf(track.video_id);
+                if(index<0)return toast("This track is unavailable.");
+                setQueue("Search results",playable,index);
+            });
+            const more=document.createElement("button");more.type="button";more.className="icon-btn";MusicShell.setIcon(more,"more",`More actions for ${getSongTitle(track.video_id)}`);
+            more.addEventListener("click",()=>openRowMenu(more,track.video_id,{context:"search"}));
+            actions.append(play,more);row.append(main,actions);container.append(row);
+        }
+        function globalSearchGroupRow(container,label,subtext,ids) {
+            const row=document.createElement("div");row.className="global-search-group";
+            const identity=document.createElement("div");identity.className="global-search-group-identity";
+            const title=document.createElement("strong");title.textContent=label;
+            const detail=document.createElement("span");detail.textContent=subtext;
+            identity.append(title,detail);
+            const actions=document.createElement("div");actions.className="global-search-group-actions";
+            const browse=document.createElement("button");browse.type="button";browse.className="btn btn-secondary btn-sm";browse.textContent="Browse";
+            browse.addEventListener("click",()=>{
+                state.globalSearchCollection={label,ids};renderGlobalSearch();
+            });
+            const play=document.createElement("button");play.type="button";play.className="btn btn-primary btn-sm";play.textContent="Play";
+            play.addEventListener("click",()=>{
+                const playable=ids.filter(isPlayable);if(!playable.length)return toast("No matching playable tracks.");
+                setQueue(label,playable,0);
+            });
+            actions.append(browse,play);row.append(identity,actions);container.append(row);
+        }
+        function renderGlobalSearch() {
+            const host=$("#global_search_results");if(!host)return;
+            host.replaceChildren();
+            const query=String($("#global_search_input")?.value||state.globalSearchQuery||"").trim();
+            state.globalSearchQuery=query;
+            if(state.globalSearchCollection){
+                const collection=state.globalSearchCollection, back=document.createElement("button");
+                back.type="button";back.className="btn btn-secondary btn-sm global-search-back-results";back.textContent="Back to search results";
+                back.addEventListener("click",()=>{state.globalSearchCollection=null;state.statsFocus=null;renderGlobalSearch();});
+                host.append(back);
+                const rows=collection.ids.map(id=>state.songs.find(song=>song.video_id===id)).filter(Boolean);
+                globalSearchSection(host,collection.label,rows.length);
+                if(!rows.length)host.append(globalSearchEmpty("No tracks in this result", "The library may have changed since this search."));
+                rows.slice(0,200).forEach(track=>globalSearchTrackRow(host,track,rows.map(row=>row.video_id)));
+                return;
+            }
+            if(!query){
+                const recent=readGlobalSearchRecents();
+                if(!recent.length){host.append(globalSearchEmpty("Search your music", "Find tracks, artists, albums, playlists and personal tags."));return;}
+                const heading=document.createElement("div");heading.className="global-search-recent-heading";
+                const label=document.createElement("strong");label.textContent="Recent searches";
+                const clear=document.createElement("button");clear.type="button";clear.className="btn btn-secondary btn-sm";clear.textContent="Clear all";
+                clear.addEventListener("click",()=>{writeGlobalSearchRecents([]);renderGlobalSearch();});
+                heading.append(label,clear);host.append(heading);
+                for(const value of recent){
+                    const row=document.createElement("div");row.className="global-search-recent-row";
+                    const run=document.createElement("button");run.type="button";run.className="global-search-recent-query";run.textContent=value;
+                    run.addEventListener("click",()=>{$("#global_search_input").value=value;state.globalSearchCollection=null;state.globalSearchQuery=value;renderGlobalSearch();scheduleGlobalSearchRecent(value);});
+                    const remove=document.createElement("button");remove.type="button";remove.className="icon-btn";remove.setAttribute("aria-label",`Remove recent search ${value}`);remove.textContent="×";
+                    remove.addEventListener("click",()=>{writeGlobalSearchRecents(recent.filter(item=>item.toLocaleLowerCase()!==value.toLocaleLowerCase()));renderGlobalSearch();});
+                    row.append(run,remove);host.append(row);
+                }
+                return;
+            }
+            const folded=query.toLocaleLowerCase();
+            const tracks=state.songs||[];
+            const tagsFor=track=>Array.isArray(track.tags)?track.tags:[];
+            const matches=tracks.filter(track=>[track.title,track.artist,track.album,track.genre,...tagsFor(track)].some(value=>String(value||"").toLocaleLowerCase().includes(folded)));
+            const ids=matches.map(track=>track.video_id);
+            globalSearchSection(host,"Tracks",matches.length);
+            if(!matches.length)host.append(globalSearchEmpty("No matching tracks", "Try a different title, artist, album or personal tag."));
+            matches.slice(0,30).forEach(track=>globalSearchTrackRow(host,track,ids));
+            const grouping=(keyOf,labelOf)=>{
+                const groups=new Map();
+                for(const track of tracks){const key=String(keyOf(track)||"").trim();if(!key)continue;if(!key.toLocaleLowerCase().includes(folded))continue;const group=groups.get(key)||[];group.push(track.video_id);groups.set(key,group);}
+                globalSearchSection(host,labelOf,groups.size);
+                if(!groups.size){const empty=document.createElement("p");empty.textContent=`No matching ${labelOf.toLocaleLowerCase()}.`;host.append(empty);}
+                for(const [label,groupIds] of [...groups.entries()].slice(0,20))globalSearchGroupRow(host,label,MusicShell.countLabel(groupIds.length,"track"),groupIds);
+            };
+            grouping(track=>track.artist,"Artists");
+            grouping(track=>track.album,"Albums");
+            const playlistMatches=(state.playlists||[]).filter(playlist=>String(playlist.name||"").toLocaleLowerCase().includes(folded));
+            const smartMatches=(state.smartPlaylists||[]).filter(playlist=>String(playlist.name||"").toLocaleLowerCase().includes(folded));
+            globalSearchSection(host,"Playlists",playlistMatches.length+smartMatches.length);
+            if(!playlistMatches.length&&!smartMatches.length){const empty=document.createElement("p");empty.textContent="No matching playlists.";host.append(empty);}
+            for(const playlist of playlistMatches.slice(0,20)){
+                const row=document.createElement("div");row.className="global-search-group";
+                const identity=document.createElement("div");identity.className="global-search-group-identity";
+                const title=document.createElement("strong");title.textContent=playlist.name;
+                const detail=document.createElement("span");detail.textContent=`${playlist.type==="imported"?"Imported":"Manual"} · ${MusicShell.countLabel(playlist.track_count||0,"track")}`;
+                identity.append(title,detail);
+                const open=document.createElement("button");open.type="button";open.className="btn btn-secondary btn-sm";open.textContent="Open";
+                open.addEventListener("click",()=>{state.globalSearchPreviousPlaylist={selected:state.selectedPlaylist?{...state.selectedPlaylist}:null,data:state.currentPlaylistData};state.globalSearchDetailReturn=true;setView("playlists");selectPlaylist(playlist.type,playlist.id).catch(error=>toast(error.message||error));});
+                const play=document.createElement("button");play.type="button";play.className="btn btn-primary btn-sm";play.textContent="Play";
+                play.addEventListener("click",()=>playSearchPlaylist(playlist.type,playlist.id).catch(error=>toast(error.message||error)));
+                const actions=document.createElement("div");actions.className="global-search-group-actions";actions.append(open,play);row.append(identity,actions);host.append(row);
+            }
+            for(const playlist of smartMatches.slice(0,20)){
+                const row=document.createElement("div");row.className="global-search-group";
+                const identity=document.createElement("div");identity.className="global-search-group-identity";
+                const title=document.createElement("strong");title.textContent=playlist.name;
+                const detail=document.createElement("span");detail.textContent=`Smart · ${MusicShell.countLabel(playlist.count||0,"track")}`;identity.append(title,detail);
+                const open=document.createElement("button");open.type="button";open.className="btn btn-secondary btn-sm";open.textContent="Open";
+                open.addEventListener("click",()=>{state.globalSearchPreviousPlaylist={selected:state.selectedPlaylist?{...state.selectedPlaylist}:null,data:state.currentPlaylistData};state.globalSearchDetailReturn=true;setView("playlists");selectPlaylist("smart",playlist.id).catch(error=>toast(error.message||error));});
+                const play=document.createElement("button");play.type="button";play.className="btn btn-primary btn-sm";play.textContent="Play";
+                play.addEventListener("click",()=>playSearchPlaylist("smart",playlist.id).catch(error=>toast(error.message||error)));
+                const actions=document.createElement("div");actions.className="global-search-group-actions";actions.append(open,play);row.append(identity,actions);host.append(row);
+            }
+            const tagGroups=new Map();
+            for(const track of tracks)for(const tag of tagsFor(track)){const value=String(tag||"").trim();if(value&&value.toLocaleLowerCase().includes(folded)){const group=tagGroups.get(value)||[];group.push(track.video_id);tagGroups.set(value,group);}}
+            globalSearchSection(host,"Personal tags",tagGroups.size);
+            if(!tagGroups.size){const empty=document.createElement("p");empty.textContent="No matching personal tags.";host.append(empty);}
+            for(const [label,groupIds] of [...tagGroups.entries()].slice(0,20))globalSearchGroupRow(host,label,MusicShell.countLabel(groupIds.length,"track"),groupIds);
+        }
+
+        async function playSearchPlaylist(type,id) {
+            const data=await fetchPlaylistDetail(type,id);
+            playPlaylistRows(data,data.tracks||[]);
         }
 
         function renderPlaylistsList() {
@@ -3906,15 +4097,43 @@
         $("#connection_settings").addEventListener("click", () => { $("#connection_details").open = false; setView("account"); switchSettingsTab("connection"); });
         $("#cmd_search_wrap").addEventListener("submit", event => {
             event.preventDefault();
+            state.globalSearchReturnView="library";
             if (state.view !== "library" || state.homeCollection) { $("#song_filter").value = "all"; state.filterMode = "all"; clearLibraryRule();state.importedFilterIds=null; }
             state.homeCollection = null;state.statsFocus=null;
             state.lastClickedIndex = null; setView("library");
         });
         $("#playlist_search").addEventListener("input", () => { if (state.currentPlaylistData) renderPlaylistTracks(state.currentPlaylistData); });
-        $("#nav_home").addEventListener("click", () => setView("home"));
-        $("#nav_library").addEventListener("click", () => { state.homeCollection = null;state.statsFocus=null; setView("library"); });
-        $("#nav_playlists").addEventListener("click", () => setView("playlists"));
-        $("#nav_stats").addEventListener("click", () => setView("stats"));
+        $("#btn_global_search").addEventListener("click",()=>{
+            if(state.view!=="search")state.globalSearchReturnView=state.view;
+            state.globalSearchDetailReturn=false;
+            state.globalSearchCollection=null;setView("search");
+        });
+        $("#global_search_back").addEventListener("click",()=>{
+            const target=["home","library","import","playlists","stats","account","admin"].includes(state.globalSearchReturnView)?state.globalSearchReturnView:"library";
+            state.globalSearchDetailReturn=false;state.globalSearchCollection=null;setView(target);
+        });
+        $("#global_search_input").addEventListener("input",()=>{
+            state.globalSearchQuery=$("#global_search_input").value;
+            state.globalSearchCollection=null;
+            renderGlobalSearch();scheduleGlobalSearchRecent(state.globalSearchQuery);
+        });
+        $("#playlists_back_global_search").addEventListener("click",()=>{
+            const previous=state.globalSearchPreviousPlaylist;
+            if(previous){
+                state.selectedPlaylist=previous.selected;
+                state.currentPlaylistData=previous.data;
+                state.playlistRequest++;
+                renderPlaylistTracks(previous.data);
+                renderPlaylistsList();
+            }
+            state.globalSearchPreviousPlaylist=null;
+            state.globalSearchDetailReturn=false;state.globalSearchCollection=null;setView("search");
+        });
+        $("#library_back_global_search").addEventListener("click",()=>{state.globalSearchDetailReturn=false;state.statsFocus=null;state.globalSearchCollection=null;setView("search");});
+        $("#nav_home").addEventListener("click", () => {state.globalSearchReturnView="home";state.globalSearchDetailReturn=false;setView("home");});
+        $("#nav_library").addEventListener("click", () => { state.globalSearchReturnView="library";state.globalSearchDetailReturn=false;state.homeCollection = null;state.statsFocus=null; setView("library"); });
+        $("#nav_playlists").addEventListener("click", () => {state.globalSearchReturnView="playlists";state.globalSearchDetailReturn=false;setView("playlists");});
+        $("#nav_stats").addEventListener("click", () => {state.globalSearchReturnView="stats";state.globalSearchDetailReturn=false;setView("stats");});
         $("#stat_period").addEventListener("change",()=>{const period=$("#stat_period").value;if(!["30d","12m","all"].includes(period))return;state.statsPeriod=period;loadStatsActivity();});
         $("#stat_metric").addEventListener("change",()=>{const metric=$("#stat_metric").value;if(!["listened_ms","meaningful_plays","plays"].includes(metric))return;state.statsMetric=metric;renderStats();});
         $("#stat_refresh").addEventListener("click",()=>loadStatsActivity());
@@ -3925,7 +4144,7 @@
             if(d.statPlay&&isPlayable(d.statPlay))return setQueue("Statistics",[d.statPlay],0);
             if(d.statBucket)setText($("#stat_chart_detail"),d.statBucket);
         });
-        $("#nav_account").addEventListener("click", () => { setView("account"); switchSettingsTab("account"); });
+        $("#nav_account").addEventListener("click", () => { state.globalSearchReturnView="account";state.globalSearchDetailReturn=false;setView("account"); switchSettingsTab("account"); });
         $("#clear_home_collection").addEventListener("click",()=>{state.homeCollection=null;setView("library");});
         $("#home_configure").addEventListener("click", openHomePreferences);
         $("#home_import_music").addEventListener("click",()=>{setView("import");$("#import_music_files").click();});
@@ -4095,7 +4314,7 @@
         $("#import_view_tracks").addEventListener("click",()=>{
             clearLibraryFilters();state.importedFilterIds=state.importedTrackIds.slice();setView("library");
         });
-        $("#nav_import").addEventListener("click",()=>setView("import"));
+        $("#nav_import").addEventListener("click",()=>{state.globalSearchReturnView="import";state.globalSearchDetailReturn=false;setView("import")});
         $("#btn_import_music").addEventListener("click", () => $("#import_music_files").click());
         $("#btn_new_collection").addEventListener("click", createLibraryCollection);
         $("#import_music_files").addEventListener("change", event => {
