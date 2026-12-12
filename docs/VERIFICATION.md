@@ -988,3 +988,12 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Browser unit and source checks | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_ui_shell.js` — 50/50; `git diff --check`. |
 | Integrated Chrome/API playlist assignment | Pass | `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks with 0 JavaScript exceptions and no measured horizontal overflow. Chrome creates three manual playlists through the UI and assigns 30, 20 and 15 selected tracks with 10- and 5-track overlaps (50 unique tracks total). A simulated HTTP 503 produces no phantom membership and retains selection; retry succeeds. A second account's write to an owner's private playlist returns 404, leaving owner membership unchanged. |
 | Scope | Pass | All writes and generated audio/database fixtures use the disposable FastAPI test root; the physical Pixel is untouched. |
+
+## 2026-12-12 — V2 Chrome 1,000-track workflow and performance (`ed42e93`)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Browser unit and source checks | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_ui_shell.js` — 50/50; `git diff --check`. |
+| Real Chrome/API 1,000-track workflow | Pass | `$env:UX_FIXTURE_COUNT='1000'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against generated WAV fixtures and isolated loopback FastAPI. It includes import, metadata repair/search, playback, playlists, three overlapping manual playlists (50 unique tracks), failed-write retry, a denied cross-account write, responsive layouts, no JavaScript exceptions, and no horizontal overflow. The bounded Library initially renders 200 of 1,000 rows. |
+| Browser performance measurements | Pass | Same run, Windows 10.0.26300, Node 26.7, headless Chrome at 1366×768: Library navigation/render 41 ms; local artist query 6 ms; scrolling the final rendered row into view 2.6 ms; Select all matching across 1,001 remaining authorized tracks 14 ms. Timings use browser harness wall time except scroll, which is measured with `performance.now()` through the next animation frame. These are one run's observed timings, not guarantees. |
+| Remaining scale coverage | Partial | Android emulator already measured 1k/10k. Actual Chrome 10k rendering/query/scroll/select remains unmeasured; the 10k browser fixture remains model/DOM-harness coverage. |
