@@ -1,5 +1,13 @@
 # Verification plan: M4–M9
 
+## Website import organization checkpoint — 2026-12-12 (`b94e539`)
+
+- `$env:MODE='local'; $env:PYTHONPATH='tests'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 90 passed; 1 environment-related Windows symlink-fixture skip. Coverage includes migration 10, per-account album override isolation/clear, title override preservation, input validation and duplicate import track IDs.
+- `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 53/53 passed.
+- `$env:UX_FIXTURE_COUNT='120'; node tests/browser_smoke.cjs` — passed against disposable generated tracks/accounts. The flow imports synthetic audio, reuses an existing exact duplicate, handles a repeat within the same batch, assigns different staged subsets to two manual playlists, preserves preexisting personal tags, checks collection counts, downstream playback and mobile review/actions; zero JavaScript exceptions and no horizontal overflow were observed.
+- Focused import API tests and Chrome flow use isolated test databases/media. No live library or phone was used. `git diff --check` passed before the source checkpoint was committed. Source checkpoint `b94e539` is pushed to `origin/ui/website-shell`.
+- Remaining W06/D03 gaps are pre-import server-side audio/metadata/hash review and actual unique-byte/quota/free-space preflight, plus invalid/rejected/concurrent quota and broader injected organization-failure tests. Existing import commit paths still revalidate authorization and storage quotas. This checkpoint does not complete V2 or refresh the Android APK.
+
 `ROADMAP.md` defines scope; `STATUS.md` records current implementation and evidence. This plan consolidates automated checks, not a declaration that all checks have passed. Reconcile status with current evidence before each milestone.
 
 ## Android Download all visibility — 2026-12-12 (`664d0e96adcfd4abb2765851be63e2b5c3d04707`)
