@@ -204,6 +204,12 @@
                                 <button class="filter-chip" type="button" data-playlist-filter="imported" aria-pressed="false">Imported</button>
                             </div>
                             <select class="select select-sm" id="playlist_type_filter" aria-label="Playlist type" hidden><option value="all">All</option><option value="local">Manual</option><option value="smart">Smart</option><option value="imported">Imported</option></select>
+                            <div class="playlist-type-chips playlist-owner-chips" id="playlist_owner_chips" role="group" aria-label="Filter by ownership">
+                                <button class="filter-chip" type="button" data-playlist-owner-filter="all" aria-pressed="true">All playlists</button>
+                                <button class="filter-chip" type="button" data-playlist-owner-filter="mine" aria-pressed="false">My playlists</button>
+                                <button class="filter-chip" type="button" data-playlist-owner-filter="shared" aria-pressed="false">Shared with me</button>
+                            </div>
+                            <select class="select select-sm" id="playlist_owner_filter" aria-label="Playlist ownership" hidden><option value="all">All playlists</option><option value="mine">My playlists</option><option value="shared">Shared with me</option></select>
                             <button class="btn btn-secondary btn-sm" type="button" id="playlist_view_toggle" aria-pressed="false">Grid view</button>
                             <select class="select select-sm" id="playlist_overview_sort" aria-label="Playlist order"><option value="pinned">Pinned first</option><option value="updated">Recently updated</option><option value="name">Name A–Z</option><option value="count">Most tracks</option></select>
                         </div>
@@ -219,6 +225,7 @@
                                 <button class="btn btn-secondary btn-sm" id="btn_rename_playlist" type="button" hidden>Rename</button>
                                 <button class="btn btn-secondary btn-sm" id="btn_build_playlist" type="button" hidden>Build playlist</button>
                                 <button class="btn btn-secondary btn-sm" id="btn_edit_smart_playlist" type="button" hidden>Edit rules</button>
+                                <button class="btn btn-secondary btn-sm" id="btn_toggle_playlist_visibility" type="button" hidden>Share with users</button>
                                 <button class="btn btn-secondary btn-sm" id="btn_convert_smart_playlist" type="button" hidden>Make manual copy</button>
                                 <button class="btn btn-danger btn-sm" id="btn_delete_playlist" type="button" hidden>Delete</button>
                             </div>
@@ -1651,7 +1658,7 @@
             if (!m || !anchorEl) return;
             const rect = anchorEl.getBoundingClientRect();
             const isPlaylist = ctx && ctx.context === "playlist" && state.currentPlaylistData;
-            const canRemoveFromPlaylist = isPlaylist && state.currentPlaylistData.type !== "smart";
+            const canRemoveFromPlaylist = isPlaylist && state.currentPlaylistData.type !== "smart" && !state.currentPlaylistData.read_only;
             const homeContext = ctx?.context === "home";
             const favorite = isSongFavorite(videoId);
 
@@ -2428,8 +2435,8 @@
         function homeLabel(id) { return state.homeCollection?.id===id&&state.homeCollection.label?state.homeCollection.label:HOME_SECTIONS.find(([key]) => key === id)?.[1] || "Collection"; }
         function homeShortcutOptions() {
             const sections = HOME_SECTIONS.filter(([id]) => id !== "manual_playlists" && id !== "smart_playlists").map(([id,label]) => ({id:"section:"+id,label}));
-            const playlists = state.playlists.map(row => ({id:"manual:"+row.id,label:"Playlist · "+row.name}));
-            const smart = state.smartPlaylists.map(row => ({id:"smart:"+row.id,label:"Smart · "+row.name}));
+            const playlists = state.playlists.filter(row=>row.type==="local").map(row => ({id:"manual:"+row.id,label:(row.is_owner===false?"Shared · ":"Playlist · ")+row.name}));
+            const smart = state.smartPlaylists.map(row => ({id:"smart:"+row.id,label:(row.is_owner===false?"Shared smart · ":"Smart · ")+row.name}));
             return sections.concat(playlists,smart);
         }
         function renderHomeShortcuts() {
@@ -2483,7 +2490,8 @@
             const playlistRows = (rows,smart) => rows.slice(0,5).map(pl => {
                 const type = smart ? "smart" : pl.type;
                 const attrs = ' data-home-playlist="'+escapeHtml(pl.id)+'" data-home-playlist-type="'+escapeHtml(type)+'"';
-                return '<div class="home-song-row home-collection-row"><button class="home-song-main" type="button"'+attrs+'>'+MusicShell.icon("list")+'<span><strong>'+escapeHtml(pl.name)+'</strong><small>'+escapeHtml(smart?"Smart playlist":type==="local"?"Manual playlist":"Imported playlist")+' · '+MusicShell.countLabel(Number(pl.count)||0,"track")+'</small></span></button><button type="button" class="icon-btn icon-btn-xs" data-home-play-playlist="'+escapeHtml(pl.id)+'" data-home-playlist-type="'+escapeHtml(type)+'" aria-label="Play '+escapeHtml(pl.name)+'">'+MusicShell.icon("play")+'</button></div>';
+                const ownerNote=pl.is_owner===false?" · Shared by "+(pl.owner_username||"another account"):" · "+(pl.visibility==="shared"?"Shared":"Private");
+                return '<div class="home-song-row home-collection-row"><button class="home-song-main" type="button"'+attrs+'>'+MusicShell.icon("list")+'<span><strong>'+escapeHtml(pl.name)+'</strong><small>'+escapeHtml(smart?"Smart playlist":type==="local"?"Manual playlist":"Imported playlist")+' · '+MusicShell.countLabel(Number(pl.count)||0,"track")+escapeHtml(ownerNote)+'</small></span></button><button type="button" class="icon-btn icon-btn-xs" data-home-play-playlist="'+escapeHtml(pl.id)+'" data-home-playlist-type="'+escapeHtml(type)+'" aria-label="Play '+escapeHtml(pl.name)+'">'+MusicShell.icon("play")+'</button></div>';
             }).join("") || '<div class="empty">No collections yet.</div>';
             $("#home_playlists").innerHTML = playlistRows(state.playlists,false);
             $("#home_smart").innerHTML = playlistRows(state.smartPlaylists,true);
@@ -2563,8 +2571,9 @@
         }
         async function playHomePlaylist(type,id) {
             const request = ++state.homeRequest;
-            const playlist = type==="smart" ? state.smartPlaylists.find(p=>p.id===id) : state.playlists.find(p=>p.id===id && p.type===type);
-            const data = type==="smart" ? await apiGet("/api/smart-playlists/"+encodeURIComponent(id)+"/tracks") : (await apiGet("/api/playlist/"+encodeURIComponent(type)+"/"+encodeURIComponent(id))).tracks;
+            const apiType=type==="manual"?"local":type;
+            const playlist = type==="smart" ? state.smartPlaylists.find(p=>p.id===id) : state.playlists.find(p=>p.id===id && p.type===apiType);
+            const data = type==="smart" ? await apiGet("/api/smart-playlists/"+encodeURIComponent(id)+"/tracks") : (await apiGet("/api/playlist/"+encodeURIComponent(apiType)+"/"+encodeURIComponent(id))).tracks;
             if(request!==state.homeRequest || state.view!=="home") return;
             const ids=(data||[]).map(row=>row.video_id).filter(vid=>state.library?.songs?.[vid] && state.library.songs[vid].health_status!=="missing_file");
             if (!ids.length) return toast("No matching playable tracks.");
@@ -3045,6 +3054,11 @@
             const typeFilter=$("#playlist_type_filter").value||"all";
             for(const chip of $$("#playlist_type_chips [data-playlist-filter]"))chip.setAttribute("aria-pressed",String(chip.dataset.playlistFilter===typeFilter));
             const account=state.library?.context?.user_id||"anonymous";
+            let ownerFilter=$("#playlist_owner_filter").value||"all";
+            try { ownerFilter=localStorage.getItem(`sp_playlist_owner:${account}`)||ownerFilter; } catch (_) {}
+            if(!["all","mine","shared"].includes(ownerFilter))ownerFilter="all";
+            $("#playlist_owner_filter").value=ownerFilter;
+            for(const chip of $$("#playlist_owner_chips [data-playlist-owner-filter]"))chip.setAttribute("aria-pressed",String(chip.dataset.playlistOwnerFilter===ownerFilter));
             let viewMode="list";
             try { viewMode=localStorage.getItem(`sp_playlist_view:${account}`)==="grid"?"grid":"list"; } catch (_) {}
             list.dataset.view=viewMode;
@@ -3052,7 +3066,8 @@
             viewToggle.textContent=viewMode==="grid"?"List view":"Grid view";
             viewToggle.setAttribute("aria-pressed",String(viewMode==="grid"));
             viewToggle.setAttribute("aria-label",viewMode==="grid"?"Switch to list view":"Switch to grid view");
-            const overview=MusicShell.playlistOverview(state.playlists,state.smartPlaylists,$("#playlist_overview_search").value,typeFilter,$("#playlist_overview_sort").value||"pinned");
+            const overview=MusicShell.playlistOverview(state.playlists,state.smartPlaylists,$("#playlist_overview_search").value,typeFilter,$("#playlist_overview_sort").value||"pinned").filter(playlist=>ownerFilter==="all"||(ownerFilter==="mine"&&playlist.is_owner!==false)||(ownerFilter==="shared"&&playlist.is_owner===false));
+            setText($("#view_status"),MusicShell.countLabel(overview.length,"playlist"));
             if(!overview.length){
                 if(!state.playlists.length&&!state.smartPlaylists.length&&typeFilter==="all"&&!$("#playlist_overview_search").value.trim())list.innerHTML='<div class="empty playlist-empty"><strong>No playlists yet</strong><span>Make a manual playlist or describe rules for a smart collection.</span><div><button class="btn btn-primary btn-sm" type="button" data-empty-create-manual>Create playlist</button><button class="btn btn-secondary btn-sm" type="button" data-empty-create-smart>Create smart playlist</button></div></div>';
                 else list.innerHTML='<div class="empty">No playlists match this view.</div>';
@@ -3061,7 +3076,9 @@
                 const row=document.createElement("div");row.className="list-row"+(viewMode==="grid"?" collection-tile":"");row.dataset.playlistId=pl.id;
                 const active=state.selectedPlaylist?.type===pl.type&&state.selectedPlaylist.id===pl.id;
                 const item=document.createElement("button");item.type="button";item.className="list-item collection-tile-main"+(active?" active":"");
-                item.innerHTML='<div class="li-title">'+escapeHtml(pl.name)+'</div><div class="li-sub">'+(pl.type==="smart"?"Smart":pl.type==="local"?"Manual":"Imported")+' · '+MusicShell.countLabel(Number(pl.count)||0,"track")+'</div>';
+                const ownerLabel=pl.is_owner===false?`Shared by ${pl.owner_username||"another account"}`:"You";
+                const visibilityLabel=pl.visibility==="shared"?"Shared":"Private";
+                item.innerHTML='<div class="li-title">'+escapeHtml(pl.name)+'</div><div class="li-sub">'+(pl.type==="smart"?"Smart":pl.type==="local"?"Manual":"Imported")+' · '+MusicShell.countLabel(Number(pl.count)||0,"track")+' · '+escapeHtml(ownerLabel)+' · '+visibilityLabel+'</div>';
                 item.addEventListener("click",()=>selectPlaylist(pl.type,pl.id).catch(err=>toast(err.message||err)));
                 const play=document.createElement("button");play.type="button";play.className="icon-btn";MusicShell.setIcon(play,"play","Play "+pl.name);
                 play.addEventListener("click",()=>playPlaylistById(pl.type,pl.id).catch(err=>toast(err.message||err)));
@@ -3124,13 +3141,17 @@
         function renderPlaylistTracks(data) {
             setText($("#playlist_title"), data ? `${data.name}` : "Playlist");
             const smart = data?.type === "smart";
-            $("#btn_rename_playlist").hidden = !data || smart;
-            $("#btn_build_playlist").hidden = !data || data.type !== "local";
-            $("#btn_edit_smart_playlist").hidden = !smart;
-            $("#btn_convert_smart_playlist").hidden = !smart;
-            $("#btn_delete_playlist").hidden = !data;
+            const isOwner=data?.is_owner!==false&&!data?.read_only;
+            $("#btn_rename_playlist").hidden = !data || smart || !isOwner;
+            $("#btn_build_playlist").hidden = !data || data.type !== "local" || !isOwner;
+            $("#btn_edit_smart_playlist").hidden = !smart || !isOwner;
+            $("#btn_convert_smart_playlist").hidden = !smart || !isOwner;
+            $("#btn_delete_playlist").hidden = !data || !isOwner;
+            const visibilityButton=$("#btn_toggle_playlist_visibility");
+            visibilityButton.hidden=!data||!isOwner;
+            visibilityButton.textContent=data?.visibility==="shared"?"Make private":"Share with users";
             for(const id of ["playlist_play_all","playlist_shuffle"]){$("#"+id).hidden=!data;$("#"+id).disabled=!(data?.tracks||[]).some(t=>state.library?.songs?.[t.video_id]?.health_status==="ok");}
-            setText($("#playlist_detail_summary"),data?`${smart?"Smart · dynamic membership":data.type==="local"?"Manual":"Imported"} · ${MusicShell.countLabel(data.tracks.length,"track")} · ${MusicShell.durationSummary(data.tracks).label}`:"");
+            setText($("#playlist_detail_summary"),data?`${smart?"Smart · dynamic membership":data.type==="local"?"Manual":"Imported"} · ${MusicShell.countLabel(data.tracks.length,"track")} · ${MusicShell.durationSummary(data.tracks).label} · ${data.visibility==="shared"?"Shared":"Private"}${data.is_owner===false?` · Shared by ${data.owner_username||"another account"}`:""}`:"");
             $("#playlist_search").hidden=!data;
 
             const content = $("#playlist_content");
@@ -3208,7 +3229,7 @@
 
         async function openPlaylistBuilder() {
             const playlist=state.currentPlaylistData;
-            if(!playlist||playlist.type!=="local"||state.builderBusy)return;
+            if(!playlist||playlist.type!=="local"||playlist.read_only||playlist.is_owner===false||state.builderBusy)return;
             state.builderSession++;state.builderPlaylistId=playlist.id;
             state.builderData=playlist;
             state.builderSelectedTracks=new Set();state.builderRightSelected=new Set();
@@ -3293,7 +3314,7 @@
             input.hidden = playlistField;
             playlistInput.hidden = !playlistField;
             if (playlistField) {
-                const options = (state.playlists || []).map(playlist =>
+                const options = (state.playlists || []).filter(playlist=>playlist.is_owner!==false).map(playlist =>
                     `<option value="${escapeHtml(playlist.id)}">${escapeHtml(playlist.name)}</option>`
                 ).join("");
                 playlistInput.innerHTML = `<option value="">Choose a playlist</option>${options}`;
@@ -3447,8 +3468,8 @@
             playlistValue.className="select smart-rule-playlist";
             playlistValue.setAttribute("aria-label","Playlist");
             playlistValue.add(new Option("Choose a playlist",""));
-            for(const pl of state.playlists)playlistValue.add(new Option(pl.name,pl.id));
-            if(rule.field==="playlist_ids" && typeof rule.value==="string" && rule.value && !state.playlists.some(pl=>pl.id===rule.value))playlistValue.add(new Option("Unavailable saved playlist",rule.value));
+            for(const pl of state.playlists.filter(item=>item.is_owner!==false))playlistValue.add(new Option(pl.name,pl.id));
+            if(rule.field==="playlist_ids" && typeof rule.value==="string" && rule.value && !state.playlists.some(pl=>pl.id===rule.value&&pl.is_owner!==false))playlistValue.add(new Option("Unavailable saved playlist",rule.value));
             playlistValue.value=typeof rule.value==="string"?rule.value:"";
             if (rule.field === "favorite") value.placeholder = "true or false";
             const excludeLabel = document.createElement("label");
@@ -4276,7 +4297,7 @@
             if (!button) return;
             const d = button.dataset;
             const fail = err=>toast(err.message || err);
-            if(d.homeShortcut||d.homeShortcutPlay){const key=d.homeShortcut||d.homeShortcutPlay;const [type,id]=key.split(":",2);if(type==="section")return openHomeCollection(id,d.homeShortcutPlay?"play":"view").catch(fail);if(d.homeShortcutPlay)return playHomePlaylist(type,id).catch(fail);setView("playlists");return selectPlaylist(type,id).catch(fail);}
+            if(d.homeShortcut||d.homeShortcutPlay){const key=d.homeShortcut||d.homeShortcutPlay;const [type,id]=key.split(":",2);if(type==="section")return openHomeCollection(id,d.homeShortcutPlay?"play":"view").catch(fail);if(d.homeShortcutPlay)return playHomePlaylist(type,id).catch(fail);setView("playlists");return selectPlaylist(type==="manual"?"local":type,id).catch(fail);}
             if (d.homePlayAll) return openHomeCollection(d.homePlayAll,"play").catch(fail);
             if (d.homeView) return openHomeCollection(d.homeView,"view").catch(fail);
             if (d.homeTrack) return openHomeCollection(d.section,"play",d.homeTrack).catch(fail);
@@ -4453,11 +4474,22 @@
 
 
         for(const id of ["playlist_overview_search","playlist_type_filter","playlist_overview_sort"])$("#"+id).addEventListener(id==="playlist_overview_search"?"input":"change",renderPlaylistsList);
+        $("#playlist_owner_filter").addEventListener("change",()=>{
+            const account=state.library?.context?.user_id||"anonymous";
+            try { localStorage.setItem(`sp_playlist_owner:${account}`,$("#playlist_owner_filter").value); } catch (_) {}
+            renderPlaylistsList();
+        });
         $("#playlist_type_chips").addEventListener("click",event=>{
             const chip=event.target.closest?.("[data-playlist-filter]")||event.target;
             const type=chip.dataset?.playlistFilter;if(!type)return;
             $("#playlist_type_filter").value=type;
             renderPlaylistsList();
+        });
+        $("#playlist_owner_chips").addEventListener("click",event=>{
+            const chip=event.target.closest?.("[data-playlist-owner-filter]");
+            if(!chip)return;
+            $("#playlist_owner_filter").value=chip.dataset.playlistOwnerFilter;
+            $("#playlist_owner_filter").dispatchEvent(new Event("change"));
         });
         $("#playlist_view_toggle").addEventListener("click",()=>{
             const account=state.library?.context?.user_id||"anonymous";
@@ -4477,6 +4509,18 @@
         $("#btn_edit_smart_playlist").addEventListener("click", () => {
             const playlist = (state.smartPlaylists || []).find(item => item.id === state.selectedPlaylist?.id);
             if (playlist) openSmartPlaylistEditor(playlist);
+        });
+        $("#btn_toggle_playlist_visibility").addEventListener("click",async()=>{
+            const data=state.currentPlaylistData;
+            if(!data||data.is_owner===false||data.read_only)return;
+            const visibility=data.visibility==="shared"?"private":"shared";
+            try{
+                if(data.type==="smart")await apiSend(`/api/smart-playlists/${encodeURIComponent(data.id)}`,"PATCH",{visibility});
+                else await apiSend(`/api/playlists/${encodeURIComponent(data.type)}/${encodeURIComponent(data.id)}`,"PATCH",{visibility});
+                await refresh();
+                await selectPlaylist(data.type,data.id);
+                toast(visibility==="shared"?"Playlist shared with signed-in users":"Playlist is private");
+            }catch(error){toast(error.message||error);}
         });
         $("#btn_convert_smart_playlist").addEventListener("click", async () => {
             const id = state.selectedPlaylist?.id;

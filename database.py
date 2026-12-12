@@ -826,7 +826,7 @@ def record_listening_event(
             "JOIN collections ON collections.id=library_items.collection_id "
             "LEFT JOIN collection_members ON collection_members.collection_id=collections.id "
             "WHERE track_source_ids.source='legacy' AND track_source_ids.source_id=? "
-            "AND (collections.owner_user_id=? OR collection_members.user_id=?)",
+            "AND (collections.owner_user_id=? OR (collection_members.user_id=? AND collection_members.can_read=1))",
             (legacy_track_id, user_id, user_id),
         ).fetchone()
         if row is None and allow_legacy_admin_fallback:
@@ -1192,7 +1192,7 @@ def accessible_track_sources(path: str | os.PathLike[str], user_id: str) -> set[
             "JOIN track_source_ids ON track_source_ids.track_id=library_items.track_id "
             "LEFT JOIN collection_members ON collection_members.collection_id=collections.id "
             "WHERE track_source_ids.source='legacy' "
-            "AND (collections.owner_user_id=? OR collection_members.user_id=?)",
+            "AND (collections.owner_user_id=? OR (collection_members.user_id=? AND collection_members.can_read=1))",
             (user_id, user_id),
         ).fetchall()
     return {str(row["source_id"]) for row in rows}
@@ -1211,7 +1211,7 @@ def accessible_media_manifest(path: str | os.PathLike[str], user_id: str) -> dic
             "JOIN track_source_ids ON track_source_ids.track_id=tracks.id "
             "LEFT JOIN collection_members ON collection_members.collection_id=collections.id "
             "WHERE track_source_ids.source='legacy' "
-            "AND (collections.owner_user_id=? OR collection_members.user_id=?)",
+            "AND (collections.owner_user_id=? OR (collection_members.user_id=? AND collection_members.can_read=1))",
             (user_id, user_id),
         ).fetchall()
         if not rows:

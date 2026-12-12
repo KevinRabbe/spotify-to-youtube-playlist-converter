@@ -1441,6 +1441,62 @@ async function main() {
         assert.equal(deniedAssignment.status,404,"a different account must not add tracks to an owner's private playlist");
         const ownerPlaylistAfterDenied=await(await fetch(`${base}/api/playlist/local/${encodeURIComponent(assignmentPlaylists[0].id)}`,{headers:{cookie}})).json();
         assert.equal(ownerPlaylistAfterDenied.tracks.length,assignmentSets[0].length,"denied cross-account writes must preserve owner playlist membership");
+
+        // Verify the approved owner/listener playlist presentation and the
+        // single-action Private/Shared visibility control in the real browser.
+        const ownerPlaylistId=assignmentPlaylists[0].id;
+        const beforeGrant=await(await fetch(`${base}/api/playlists`,{headers:{cookie:readerCookie}})).json();
+        assert.ok(!beforeGrant.some(row=>row.id===ownerPlaylistId),"shared playlists with no tracks already authorized to the listener stay undiscoverable");
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:1366,height:768,deviceScaleFactor:1,mobile:false});
+        await cdp.send("Network.setCookie",{name:"session",value:cookie.slice("session=".length),url:base,httpOnly:true,sameSite:"Lax"});
+        await cdp.send("Page.navigate",{url:base});
+        await waitFor("owner playlist view for visibility control",async()=>await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready'"));
+        await cdp.evaluate(`(()=>{document.querySelector('#nav_playlists').click();const row=[...document.querySelectorAll('#playlist_list .list-item')].find(item=>item.innerText.includes('V2 assignment A'));row?.click()})()`);
+        await waitFor("owner can control shared playlist visibility",async()=>await cdp.evaluate("!document.querySelector('#btn_toggle_playlist_visibility').hidden && document.querySelector('#btn_toggle_playlist_visibility').textContent.trim()==='Make private'"));
+        await cdp.evaluate("document.querySelector('#btn_toggle_playlist_visibility').click()");
+        await waitFor("owner privacy change",async()=>await cdp.evaluate("document.querySelector('#btn_toggle_playlist_visibility')?.textContent.trim()==='Share with users'"));
+        const privateToggle=await(await fetch(`${base}/api/playlist/local/${encodeURIComponent(ownerPlaylistId)}`,{headers:{cookie}})).json();
+        assert.equal(privateToggle.visibility,"private");
+        const hiddenAfterPrivate=await(await fetch(`${base}/api/playlists`,{headers:{cookie:readerCookie}})).json();
+        assert.ok(!hiddenAfterPrivate.some(row=>row.id===ownerPlaylistId),"making a playlist private removes listener discovery");
+        await cdp.evaluate("document.querySelector('#btn_toggle_playlist_visibility').click()");
+        await waitFor("owner shares playlist again",async()=>await cdp.evaluate("document.querySelector('#btn_toggle_playlist_visibility')?.textContent.trim()==='Make private'"));
+        const sharedGrant=await fetch(`${base}/api/collections/private:u_default/members`,{method:"POST",headers:{cookie,"content-type":"application/json"},body:JSON.stringify({user_id:(await (await fetch(`${base}/api/users`,{headers:{cookie}})).json()).users.find(user=>user.username==="browser-reader").id})});
+        await requireStatus(sharedGrant,200,"authorized track collection grant for listener");
+        const visibleToReader=await(await fetch(`${base}/api/playlists`,{headers:{cookie:readerCookie}})).json();
+        const sharedListing=visibleToReader.find(row=>row.id===ownerPlaylistId);
+        assert.equal(sharedListing?.count,assignmentSets[0].length,"listener gets only the playlist tracks already authorized by the shared collection");
+        const sharedDetails=await(await fetch(`${base}/api/playlist/local/${encodeURIComponent(ownerPlaylistId)}`,{headers:{cookie:readerCookie}})).json();
+        assert.equal(sharedDetails.read_only,true);
+        assert.ok(sharedDetails.tracks.every(track=>assignmentSets[0].includes(track.video_id)));
+        const deniedRename=await fetch(`${base}/api/playlists/local/${encodeURIComponent(ownerPlaylistId)}`,{method:"PATCH",headers:{cookie:readerCookie,"content-type":"application/json"},body:JSON.stringify({name:"Listener edit"})});
+        assert.equal(deniedRename.status,404,"a listener cannot rename the owner's shared playlist through a direct API request");
+        await cdp.send("Network.setCookie",{name:"session",value:readerCookie.slice("session=".length),url:base,httpOnly:true,sameSite:"Lax"});
+        await cdp.send("Page.navigate",{url:base});
+        await waitFor("shared-listener browser playlist screen",async()=>await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready'"));
+        await cdp.evaluate("document.querySelector('#nav_playlists').click();document.querySelector('[data-playlist-owner-filter=shared]').click()");
+        await waitFor("Shared with me filter",async()=>await cdp.evaluate("document.querySelectorAll('#playlist_list .list-item').length>0 && [...document.querySelectorAll('#playlist_list .list-item')].some(item=>item.textContent.includes('V2 assignment A'))"));
+        await captureScreenshot(cdp,"desktop-playlist-shared-overview");
+        await cdp.evaluate(`(()=>document.querySelector('#playlist_list [data-playlist-id="${ownerPlaylistId}"] .pin-btn')?.click())()`);
+        await waitFor("listener personal pin state",async()=>{
+            const rows=await(await fetch(`${base}/api/playlists`,{headers:{cookie:readerCookie}})).json();
+            return rows.find(row=>row.id===ownerPlaylistId)?.pinned===true;
+        });
+        const ownerPlaylistRows=await(await fetch(`${base}/api/playlists`,{headers:{cookie}})).json();
+        const ownerPinAfterListenerPin=ownerPlaylistRows.find(row=>row.id===ownerPlaylistId);
+        assert.equal(ownerPinAfterListenerPin.pinned,false,"pinning from the listener account must not change the owner's playlist preference");
+        await cdp.evaluate(`(()=>document.querySelector('#playlist_list [data-playlist-id="${ownerPlaylistId}"] .pin-btn')?.click())()`);
+        await waitFor("listener personal unpin state",async()=>{
+            const rows=await(await fetch(`${base}/api/playlists`,{headers:{cookie:readerCookie}})).json();
+            return rows.find(row=>row.id===ownerPlaylistId)?.pinned===false;
+        });
+        await cdp.evaluate(`(()=>document.querySelector('#playlist_list [data-playlist-id="${ownerPlaylistId}"] .list-item')?.click())()`);
+        await waitFor("read-only shared playlist detail",async()=>await cdp.evaluate(`document.querySelector('#playlist_title')?.textContent.trim()==='V2 assignment A' && document.querySelector('#playlist_detail_summary')?.textContent.includes('Shared by browser-test') && document.querySelector('#btn_build_playlist').hidden && document.querySelector('#btn_delete_playlist').hidden && document.querySelector('#btn_toggle_playlist_visibility').hidden`));
+        await captureScreenshot(cdp,"desktop-playlist-shared-listener");
+        const rowMenu=await cdp.evaluate("(()=>{const button=document.querySelector('#playlist_content button[data-action=more]');if(!button)return {missing:true};button.click();return {remove:[...document.querySelectorAll('#row_menu [data-act]')].some(item=>item.dataset.act==='rm_pl'),menu:!document.querySelector('#row_menu').hidden}})()");
+        assert.equal(rowMenu.remove,false,"shared listener row actions must not offer membership removal");
+        await cdp.evaluate(`(()=>document.querySelector('#playlist_list [data-playlist-id="${ownerPlaylistId}"] .list-item')?.click())()`);
+        await waitFor("listener controls remain read-only",async()=>await cdp.evaluate(`document.querySelector('#playlist_title')?.textContent.trim()==='V2 assignment A' && document.querySelector('#btn_rename_playlist').hidden && document.querySelector('#btn_edit_smart_playlist').hidden && document.querySelector('#btn_delete_playlist').hidden`));
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
         console.log(JSON.stringify({ browser: path.basename(chrome), tracks: fixtureCount, screenshots: screenshotDir, apiHomeCounts: apiStats.home_collection_counts, desktop: home, wideHome, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, libraryPerformance, compactLibrary, playbackTransition, naturalTransition, browserEffects, browserCrossfade, pausedDuringFade, crossfadeQueueEdit, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, playlistAssignments: {memberships:assignmentMemberships,distinctTracks:allAssignedIds.size,overlaps:[firstOverlap,secondOverlap],deniedStatus:deniedAssignment.status,retryPreservedSelection:true}, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats, mobileLayout: mobileStatsLayout }, adminSettings, regularSettings, appearance, mobile, mobileLibrary, mobilePlaylists, mobileBuilderAvailable, mobileBuilderPlaylist, mobileAudioSettings, websiteRemoval:{removedFromLibrary:afterLibraryRemoval.songs?.[taggedTrackId]===undefined,serverCopyPreserved:fs.existsSync(managedAudioPath)}, exceptions: cdp.exceptions.length }, null, 2));

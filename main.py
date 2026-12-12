@@ -72,20 +72,39 @@ def _effective_home_rules(preferences: dict) -> dict[str, dict]:
     return rules
 
 
-def _available_home_shortcuts(library: dict) -> set[str]:
+def _available_home_shortcuts(library: dict, user_id: str = DEFAULT_USER_ID) -> set[str]:
     available = {f"section:{section}" for section in HOME_SHORTCUT_SECTION_IDS}
     manuals = library.get("local_playlists") if isinstance(library.get("local_playlists"), dict) else {}
     smart = library.get("smart_playlists") if isinstance(library.get("smart_playlists"), dict) else {}
     available.update(f"manual:{playlist_id}" for playlist_id in manuals)
     available.update(f"smart:{playlist_id}" for playlist_id in smart)
+    for owner_id, owner in _playlist_owner_index().items():
+        if owner_id == user_id or not isinstance(owner, dict) or not _playlist_owner_active(str(owner_id)):
+            continue
+        for key, prefix in (("local_playlists", "manual"), ("smart_playlists", "smart")):
+            values = owner.get(key) if isinstance(owner.get(key), dict) else {}
+            for playlist_id, playlist in values.items():
+                if not isinstance(playlist, dict) or _playlist_visibility(playlist) != "shared":
+                    continue
+                if key == "local_playlists":
+                    track_ids = playlist.get("video_ids") or []
+                else:
+                    try:
+                        owner_lib = CatalogService.load_user_library(str(owner_id))
+                        matched = evaluate_library_rules(_library_rule_rows(owner_lib, str(owner_id)), playlist.get("rules"))
+                        track_ids = [row.get("video_id") for row in matched]
+                    except RuleValidationError:
+                        track_ids = []
+                if _accessible_playlist_track_ids(user_id, {"video_ids": track_ids}):
+                    available.add(f"{prefix}:{playlist_id}")
     return available
 
 
-def _effective_home_shortcuts(preferences: dict, library: dict) -> list[str]:
+def _effective_home_shortcuts(preferences: dict, library: dict, user_id: str = DEFAULT_USER_ID) -> list[str]:
     saved = preferences.get("home_shortcuts")
     if not isinstance(saved, list):
         saved = HOME_DEFAULT_SHORTCUTS
-    available = _available_home_shortcuts(library)
+    available = _available_home_shortcuts(library, user_id)
     return list(dict.fromkeys(shortcut for shortcut in saved if isinstance(shortcut, str) and shortcut in available))[:HOME_SHORTCUT_LIMIT]
 
 
@@ -180,6 +199,63 @@ def _effective_user_id(request: Request | None = None) -> str:
         return DEFAULT_USER_ID
     uid = getattr(request.state, "user_id", None)
     return str(uid) if uid else DEFAULT_USER_ID
+
+
+def _playlist_owner_index() -> dict[str, dict]:
+    state = database.load_state(_database_path()) or {}
+    users = state.get("users") if isinstance(state.get("users"), dict) else {}
+    return users
+
+
+def _playlist_visibility(playlist: dict) -> str:
+    # Missing metadata on pre-feature playlists is deliberately private.
+    return "shared" if playlist.get("visibility") == "shared" else "private"
+
+
+def _playlist_record_for_viewer(request: Request, playlist_type: str, playlist_id: str) -> tuple[str, dict] | None:
+    viewer_id = _effective_user_id(request)
+    users = _playlist_owner_index()
+    for owner_id, user in users.items():
+        if not isinstance(user, dict):
+            continue
+        key = "smart_playlists" if playlist_type == "smart" else "local_playlists" if playlist_type == "local" else "playlists"
+        playlists = user.get(key) if isinstance(user.get(key), dict) else {}
+        playlist = playlists.get(playlist_id)
+        if not isinstance(playlist, dict):
+            continue
+        if owner_id == viewer_id:
+            return str(owner_id), playlist
+        if not _playlist_owner_active(str(owner_id)) or _playlist_visibility(playlist) != "shared":
+            continue
+        if playlist_type == "smart":
+            try:
+                owner_lib = CatalogService.load_user_library(str(owner_id))
+                matched = evaluate_library_rules(_library_rule_rows(owner_lib, str(owner_id)), playlist.get("rules"))
+            except RuleValidationError:
+                continue
+            matched_ids = [str(row.get("video_id")) for row in matched if row.get("video_id")]
+            if not _accessible_playlist_track_ids(viewer_id, {"video_ids": matched_ids}):
+                continue
+        elif not _accessible_playlist_track_ids(viewer_id, playlist):
+            continue
+        return str(owner_id), playlist
+    return None
+
+
+def _playlist_owner_name(owner_id: str) -> str:
+    user = database.get_user_by_id(_database_path(), owner_id)
+    return str(user.get("username") or "") if user else ""
+
+
+def _playlist_owner_active(owner_id: str) -> bool:
+    user = database.get_user_by_id(_database_path(), owner_id)
+    return bool(user and user.get("active"))
+
+
+def _accessible_playlist_track_ids(user_id: str, playlist: dict) -> list[str]:
+    accessible = database.accessible_track_sources(_database_path(), user_id)
+    songs = CatalogService.load_user_library(user_id).get("songs") or {}
+    return [str(track_id) for track_id in (playlist.get("video_ids") or []) if isinstance(track_id, str) and track_id in accessible and track_id in songs]
 
 
 def _canonical_to_legacy_view(canonical: dict, user_id: str = DEFAULT_USER_ID) -> dict:
@@ -1711,37 +1787,46 @@ def api_restore(request: Request, payload: dict = Body(...)):
 
 @app.get('/api/playlists')
 def api_playlists(request: Request):
-    lib = CatalogService.load_user_library(_effective_user_id(request))
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
     playlists = []
+    preferences = lib.get("preferences") if isinstance(lib.get("preferences"), dict) else {}
+    shared_pins = set(item for item in preferences.get("shared_playlist_pins", []) if isinstance(item, str))
 
-    for pid, pdata in (lib.get("playlists") or {}).items():
-        if not isinstance(pdata, dict):
+    owners = _playlist_owner_index()
+    usernames = {str(user["id"]): str(user["username"]) for user in database.list_users(_database_path())}
+    for owner_id, owner in owners.items():
+        if not isinstance(owner, dict):
             continue
-        pl_type = str(pdata.get("source") or "").strip() or ("legacy" if str(pid).startswith("legacy:") else "imported")
-        if str(pid).startswith("legacy:"):
-            pl_type = "legacy"
-        elif pl_type in {"spotify", "youtube"}:
-            pl_type = "imported"
-        playlists.append({
-            "type": pl_type,
-            "id": str(pid),
-            "name": str(pdata.get("name") or pid),
-            "count": len(pdata.get("video_ids") or []),
-            "pinned": bool(pdata.get("pinned") or False),
-            "updated_at": str(pdata.get("updated_at") or ""),
-        })
-
-    for pid, pdata in (lib.get("local_playlists") or {}).items():
-        if not isinstance(pdata, dict):
+        if owner_id != user_id and not _playlist_owner_active(str(owner_id)):
             continue
-        playlists.append({
-            "type": "local",
-            "id": str(pid),
-            "name": str(pdata.get("name") or pid),
-            "count": len(pdata.get("video_ids") or []),
-            "pinned": bool(pdata.get("pinned") or False),
-            "updated_at": str(pdata.get("updated_at") or ""),
-        })
+        for key, playlist_type in (("local_playlists", "local"), ("playlists", "imported")):
+            values = owner.get(key) if isinstance(owner.get(key), dict) else {}
+            for pid, pdata in values.items():
+                if not isinstance(pdata, dict) or (owner_id != user_id and _playlist_visibility(pdata) != "shared"):
+                    continue
+                if key == "playlists":
+                    playlist_type = str(pdata.get("source") or "imported")
+                    if str(pid).startswith("legacy:"):
+                        playlist_type = "legacy"
+                    elif playlist_type in {"spotify", "youtube"}:
+                        playlist_type = "imported"
+                track_ids = [str(track_id) for track_id in (pdata.get("video_ids") or []) if isinstance(track_id, str) and track_id in (lib.get("songs") or {})] if owner_id == user_id else _accessible_playlist_track_ids(user_id, pdata)
+                if owner_id != user_id and not track_ids:
+                    continue
+                is_owner = owner_id == user_id
+                playlists.append({
+                    "type": playlist_type,
+                    "id": str(pid),
+                    "name": str(pdata.get("name") or pid),
+                    "count": len(track_ids),
+                    "pinned": bool((pdata.get("pinned") or False) if is_owner else str(pid) in shared_pins),
+                    "updated_at": str(pdata.get("updated_at") or ""),
+                    "owner_user_id": str(owner_id),
+                    "owner_username": usernames.get(str(owner_id), ""),
+                    "visibility": _playlist_visibility(pdata),
+                    "is_owner": is_owner,
+                })
 
     playlists.sort(key=lambda x: (0 if x.get("pinned") else 1, x["type"], x["name"].lower()))
     return JSONResponse(playlists)
@@ -1921,13 +2006,14 @@ def api_set_songs_tags_bulk(request: Request, payload: dict = Body(...)):
 
 @app.get("/api/preferences")
 def api_get_preferences(request: Request):
-    lib = CatalogService.load_user_library(_effective_user_id(request))
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
     preferences = lib.get("preferences") if isinstance(lib.get("preferences"), dict) else {}
     sections = preferences.get("home_sections")
     if not isinstance(sections, list):
         sections = list(HOME_SECTION_IDS)
     sections = [section for section in sections if section in HOME_SECTION_IDS]
-    shortcuts = _effective_home_shortcuts(preferences, lib)
+    shortcuts = _effective_home_shortcuts(preferences, lib, user_id)
     return JSONResponse({"home_sections": sections, "home_shortcuts": shortcuts, "home_default_shortcuts": list(HOME_DEFAULT_SHORTCUTS), "home_rules": _effective_home_rules(preferences), "home_default_sections": list(HOME_SECTION_IDS), "home_default_rules": _default_home_rules()})
 
 
@@ -1946,7 +2032,7 @@ def api_set_preferences(request: Request, payload: dict = Body(...)):
     preferences["home_sections"] = sections
     requested_shortcuts = (payload or {}).get("home_shortcuts")
     if "home_shortcuts" in (payload or {}):
-        available_shortcuts = _available_home_shortcuts(lib)
+        available_shortcuts = _available_home_shortcuts(lib, user_id)
         if not isinstance(requested_shortcuts, list) or len(requested_shortcuts) > HOME_SHORTCUT_LIMIT:
             _raise_bad_request(request, "invalid_home_shortcuts", f"Choose up to {HOME_SHORTCUT_LIMIT} Home shortcuts.")
         if any(not isinstance(shortcut, str) or shortcut not in available_shortcuts for shortcut in requested_shortcuts):
@@ -1973,7 +2059,7 @@ def api_set_preferences(request: Request, payload: dict = Body(...)):
         preferences["home_rules"] = merged_rules
     lib["preferences"] = preferences
     CatalogService.save_user_library(lib, user_id)
-    shortcuts = _effective_home_shortcuts(preferences, lib)
+    shortcuts = _effective_home_shortcuts(preferences, lib, user_id)
     return JSONResponse({"home_sections": sections, "home_shortcuts": shortcuts, "home_default_shortcuts": list(HOME_DEFAULT_SHORTCUTS), "home_rules": _effective_home_rules(preferences), "home_default_sections": list(HOME_SECTION_IDS), "home_default_rules": _default_home_rules()})
 
 
@@ -1994,6 +2080,8 @@ def api_smart_playlists(request: Request):
     saved = lib.get("smart_playlists") if isinstance(lib.get("smart_playlists"), dict) else {}
     rows = _library_rule_rows(lib, user_id)
     response = []
+    preferences = lib.get("preferences") if isinstance(lib.get("preferences"), dict) else {}
+    shared_pins = set(item for item in preferences.get("shared_playlist_pins", []) if isinstance(item, str))
     for playlist_id, playlist in saved.items():
         if not isinstance(playlist, dict):
             continue
@@ -2001,7 +2089,26 @@ def api_smart_playlists(request: Request):
             count = len(evaluate_library_rules(rows, playlist.get("rules") or {"logic": "and", "rules": []}))
         except RuleValidationError:
             count = 0
-        response.append({"id": playlist_id, "name": str(playlist.get("name") or playlist_id), "count": count, "rules": playlist.get("rules") or {"logic": "and", "rules": []}, "pinned": bool(playlist.get("pinned")), "updated_at": str(playlist.get("updated_at") or "")})
+        response.append({"id": playlist_id, "name": str(playlist.get("name") or playlist_id), "count": count, "rules": playlist.get("rules") or {"logic": "and", "rules": []}, "pinned": bool(playlist.get("pinned")), "updated_at": str(playlist.get("updated_at") or ""), "owner_user_id": user_id, "owner_username": _playlist_owner_name(user_id), "visibility": _playlist_visibility(playlist), "is_owner": True})
+    accessible = database.accessible_track_sources(_database_path(), user_id)
+    viewer_track_ids = set((lib.get("songs") or {}).keys())
+    owners = _playlist_owner_index()
+    for owner_id, owner in owners.items():
+        if owner_id == user_id or not isinstance(owner, dict) or not _playlist_owner_active(str(owner_id)):
+            continue
+        other = owner.get("smart_playlists") if isinstance(owner.get("smart_playlists"), dict) else {}
+        for playlist_id, playlist in other.items():
+            if not isinstance(playlist, dict) or _playlist_visibility(playlist) != "shared":
+                continue
+            owner_lib = CatalogService.load_user_library(str(owner_id))
+            try:
+                matched = evaluate_library_rules(_library_rule_rows(owner_lib, str(owner_id)), playlist.get("rules") or {"logic": "and", "rules": []})
+                count = sum(1 for row in matched if str(row.get("video_id") or "") in accessible and str(row.get("video_id") or "") in viewer_track_ids)
+            except RuleValidationError:
+                count = 0
+            if count == 0:
+                continue
+            response.append({"id": playlist_id, "name": str(playlist.get("name") or playlist_id), "count": count, "pinned": str(playlist_id) in shared_pins, "updated_at": str(playlist.get("updated_at") or ""), "owner_user_id": str(owner_id), "owner_username": _playlist_owner_name(str(owner_id)), "visibility": "shared", "is_owner": False})
     return JSONResponse(sorted(response, key=lambda row: row["name"].casefold()))
 
 
@@ -2018,7 +2125,7 @@ def api_smart_playlist_create(request: Request, payload: dict = Body(...)):
     lib = CatalogService.load_user_library(user_id)
     saved = lib.setdefault("smart_playlists", {})
     playlist_id = f"sp_{uuid.uuid4().hex[:12]}"
-    saved[playlist_id] = {"name": name, "rules": rules, "pinned": False, "created_at": now_iso(), "updated_at": now_iso()}
+    saved[playlist_id] = {"name": name, "rules": rules, "pinned": False, "visibility": "shared", "created_at": now_iso(), "updated_at": now_iso()}
     CatalogService.save_user_library(lib, user_id)
     return JSONResponse({"id": playlist_id, "name": name}, status_code=201)
 
@@ -2027,6 +2134,22 @@ def api_smart_playlist_create(request: Request, payload: dict = Body(...)):
 def api_smart_playlist_update(request: Request, playlist_id: str, payload: dict = Body(...)):
     user_id = _effective_user_id(request)
     lib = CatalogService.load_user_library(user_id)
+    record = _playlist_record_for_viewer(request, "smart", playlist_id)
+    requested_pin = (payload or {}).get("pinned")
+    requested_visibility = (payload or {}).get("visibility")
+    if record and record[0] != user_id:
+        if isinstance(requested_pin, bool) and set(payload or {}) == {"pinned"}:
+            preferences = lib.get("preferences") if isinstance(lib.get("preferences"), dict) else {}
+            pins = set(item for item in preferences.get("shared_playlist_pins", []) if isinstance(item, str))
+            if requested_pin:
+                pins.add(playlist_id)
+            else:
+                pins.discard(playlist_id)
+            preferences["shared_playlist_pins"] = sorted(pins)
+            lib["preferences"] = preferences
+            CatalogService.save_user_library(lib, user_id)
+            return JSONResponse({"ok": True, "pinned": requested_pin})
+        _raise_not_found(request, "smart_playlist_not_found", "Smart playlist not found.")
     playlist = (lib.get("smart_playlists") or {}).get(playlist_id)
     if not isinstance(playlist, dict):
         _raise_not_found(request, "smart_playlist_not_found", "Smart playlist not found.")
@@ -2044,6 +2167,10 @@ def api_smart_playlist_update(request: Request, playlist_id: str, payload: dict 
         if not isinstance(payload["pinned"], bool):
             _raise_bad_request(request, "invalid_smart_playlist_pin", "Pinned must be true or false.")
         playlist["pinned"] = payload["pinned"]
+    if "visibility" in (payload or {}):
+        if requested_visibility not in {"private", "shared"}:
+            _raise_bad_request(request, "invalid_playlist_visibility", "Visibility must be shared or private.")
+        playlist["visibility"] = requested_visibility
     playlist["updated_at"] = now_iso()
     CatalogService.save_user_library(lib, user_id)
     return JSONResponse({"ok": True})
@@ -2064,14 +2191,23 @@ def api_smart_playlist_delete(request: Request, playlist_id: str):
 @app.get("/api/smart-playlists/{playlist_id}/tracks")
 def api_smart_playlist_tracks(request: Request, playlist_id: str):
     user_id = _effective_user_id(request)
-    lib = CatalogService.load_user_library(user_id)
-    playlist = (lib.get("smart_playlists") or {}).get(playlist_id)
-    if not isinstance(playlist, dict):
+    record = _playlist_record_for_viewer(request, "smart", playlist_id)
+    if not record:
         _raise_not_found(request, "smart_playlist_not_found", "Smart playlist not found.")
+    owner_id, playlist = record
+    lib = CatalogService.load_user_library(owner_id)
     try:
-        rows = evaluate_library_rules(_library_rule_rows(lib, user_id), playlist.get("rules"))
+        rows = evaluate_library_rules(_library_rule_rows(lib, owner_id), playlist.get("rules"))
     except RuleValidationError as exc:
         _raise_bad_request(request, "invalid_library_rules", str(exc))
+    if owner_id != user_id:
+        viewer_lib = CatalogService.load_user_library(user_id)
+        songs = viewer_lib.get("songs") if isinstance(viewer_lib.get("songs"), dict) else {}
+        allowed = database.accessible_track_sources(_database_path(), user_id) & set(songs)
+        rows = [
+            {"video_id": row["video_id"], "title": str((songs.get(row["video_id"]) or {}).get("title_override") or (songs.get(row["video_id"]) or {}).get("title") or row["video_id"]), "artist": str((songs.get(row["video_id"]) or {}).get("artist") or ""), "album": str((songs.get(row["video_id"]) or {}).get("album") or ""), "duration_seconds": int((songs.get(row["video_id"]) or {}).get("duration_seconds") or 0)}
+            for row in rows if row.get("video_id") in allowed and isinstance(songs.get(row.get("video_id")), dict)
+        ]
     return JSONResponse(rows)
 
 
@@ -2092,7 +2228,7 @@ def api_smart_playlist_convert(request: Request, playlist_id: str, payload: dict
     local = lib.setdefault("local_playlists", {})
     manual_id = f"lp_{uuid.uuid4().hex[:10]}"
     manual_name = requested_name or str(playlist.get("name") or "Smart playlist")
-    local[manual_id] = {"name": manual_name, "video_ids": [row["video_id"] for row in rows], "created_at": now_iso(), "updated_at": now_iso()}
+    local[manual_id] = {"name": manual_name, "video_ids": [row["video_id"] for row in rows], "visibility": "shared", "created_at": now_iso(), "updated_at": now_iso()}
     CatalogService.save_user_library(lib, user_id)
     return JSONResponse({"id": manual_id, "name": manual_name, "count": len(rows)}, status_code=201)
 
@@ -2101,13 +2237,29 @@ def api_smart_playlist_convert(request: Request, playlist_id: str, payload: dict
 def api_playlist_rename(request: Request, playlist_type: str, playlist_id: str, payload: dict = Body(...)):
     name = (payload or {}).get("name")
     pin_value = (payload or {}).get("pinned")
+    visibility = (payload or {}).get("visibility")
     has_name = isinstance(name, str) and bool(name.strip())
     has_pin = isinstance(pin_value, bool)
-    if not has_name and not has_pin:
+    has_visibility = isinstance(visibility, str)
+    if not has_name and not has_pin and not has_visibility:
         _raise_bad_request(request, "missing_update_fields", "Missing update fields")
 
     user_id = _effective_user_id(request)
     lib = CatalogService.load_user_library(user_id)
+    record = _playlist_record_for_viewer(request, playlist_type, playlist_id)
+    if record and record[0] != user_id:
+        if has_pin and not has_name and not has_visibility:
+            preferences = lib.get("preferences") if isinstance(lib.get("preferences"), dict) else {}
+            pins = set(item for item in preferences.get("shared_playlist_pins", []) if isinstance(item, str))
+            if pin_value:
+                pins.add(playlist_id)
+            else:
+                pins.discard(playlist_id)
+            preferences["shared_playlist_pins"] = sorted(pins)
+            lib["preferences"] = preferences
+            CatalogService.save_user_library(lib, user_id)
+            return JSONResponse({"ok": True, "pinned": pin_value})
+        _raise_not_found(request, "playlist_not_found", "Playlist not found", {"playlist_type": playlist_type, "playlist_id": playlist_id})
     if playlist_type == "local":
         local = lib.get("local_playlists") or {}
         pdata = local.get(playlist_id)
@@ -2117,6 +2269,10 @@ def api_playlist_rename(request: Request, playlist_type: str, playlist_id: str, 
             pdata["name"] = str(name).strip()
         if has_pin:
             pdata["pinned"] = pin_value
+        if has_visibility:
+            if visibility not in {"private", "shared"}:
+                _raise_bad_request(request, "invalid_playlist_visibility", "Visibility must be shared or private.")
+            pdata["visibility"] = visibility
         pdata["updated_at"] = now_iso()
         CatalogService.save_user_library(lib, user_id)
         return JSONResponse({"ok": True})
@@ -2129,6 +2285,10 @@ def api_playlist_rename(request: Request, playlist_type: str, playlist_id: str, 
         pdata["name"] = str(name).strip()
     if has_pin:
         pdata["pinned"] = pin_value
+    if has_visibility:
+        if visibility not in {"private", "shared"}:
+            _raise_bad_request(request, "invalid_playlist_visibility", "Visibility must be shared or private.")
+        pdata["visibility"] = visibility
     pdata["updated_at"] = now_iso()
     CatalogService.save_user_library(lib, user_id)
     return JSONResponse({"ok": True})
@@ -2691,20 +2851,14 @@ def api_stats(request: Request):
 
 @app.get('/api/playlist/{playlist_type}/{playlist_id}')
 def api_playlist(request: Request, playlist_type: str, playlist_id: str):
-    lib = CatalogService.load_user_library(_effective_user_id(request))
-
-    if playlist_type == "local":
-        pdata = UserLibraryService.playlists(lib, local=True).get(playlist_id)
-        if not isinstance(pdata, dict):
-            raise HTTPException(status_code=404, detail="Playlist not found")
-        video_ids = list(pdata.get("video_ids") or [])
-        name = str(pdata.get("name") or playlist_id)
-    else:
-        pdata = UserLibraryService.playlists(lib, local=False).get(playlist_id)
-        if not isinstance(pdata, dict):
-            raise HTTPException(status_code=404, detail="Playlist not found")
-        video_ids = list(pdata.get("video_ids") or [])
-        name = str(pdata.get("name") or playlist_id)
+    user_id = _effective_user_id(request)
+    lib = CatalogService.load_user_library(user_id)
+    record = _playlist_record_for_viewer(request, playlist_type, playlist_id)
+    if not record:
+        raise HTTPException(status_code=404, detail="Playlist not found")
+    owner_id, pdata = record
+    video_ids = list(pdata.get("video_ids") or []) if owner_id == user_id else _accessible_playlist_track_ids(user_id, pdata)
+    name = str(pdata.get("name") or playlist_id)
 
     songs = CatalogService.songs(lib)
     tracks = []
@@ -2721,7 +2875,7 @@ def api_playlist(request: Request, playlist_type: str, playlist_id: str):
                 "filename": s.get("filename") or f"{vid}.mp3",
                 "favorite": bool(s.get("favorite") or False),
             })
-        else:
+        elif owner_id == user_id:
             tracks.append({
                 "video_id": vid,
                 "title": vid,
@@ -2732,6 +2886,7 @@ def api_playlist(request: Request, playlist_type: str, playlist_id: str):
                 "filename": f"{vid}.mp3",
                 "favorite": False,
             })
+        # A listener sees only tracks present in their authorized library.
 
     return JSONResponse({
         "type": playlist_type,
@@ -2739,6 +2894,11 @@ def api_playlist(request: Request, playlist_type: str, playlist_id: str):
         "name": name,
         "video_ids": video_ids,
         "tracks": tracks,
+        "owner_user_id": owner_id,
+        "owner_username": _playlist_owner_name(owner_id),
+        "visibility": _playlist_visibility(pdata),
+        "is_owner": owner_id == user_id,
+        "read_only": owner_id != user_id,
     })
 
 
@@ -2875,6 +3035,7 @@ def api_local_playlist_create(request: Request, payload: dict = Body(...)):
     local[pid] = {
         "name": name,
         "video_ids": [],
+        "visibility": "shared",
         "created_at": now_iso(),
         "updated_at": now_iso(),
     }

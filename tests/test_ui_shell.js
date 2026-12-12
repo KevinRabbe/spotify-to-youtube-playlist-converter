@@ -84,7 +84,7 @@ test("actual inline browser script parses and IDs remain unique",()=>{
     assert.equal((html.match(/<audio id="audio"/g)||[]).length,1);
 });
 test("approved shell bindings and distinct playlist search are present",()=>{
-    for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_open_audio_studio","btn_close_inspector","inspector_tab_now","inspector_tab_queue","inspector_tab_audio","inspector_view_now","inspector_view_queue","inspector_view_audio","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search","library_scope","library_column_album","library_column_plays","library_column_duration","library_columns_reset","settings_tab_connection","settings_panel_connection","settings_connection_server","settings_connection_transport","settings_connection_status","settings_connection_message","settings_connection_last_success","settings_connection_retry","settings_connection_retry_status","settings_density","settings_audio_eq_enabled","settings_audio_normalization","settings_audio_reset","settings_audio_band_60","settings_audio_band_250","settings_audio_band_1000","settings_audio_band_4000","settings_audio_band_16000","account_open_admin","view_admin","admin_tab_overview","admin_tab_storage","admin_tab_users","admin_tab_sharing","admin_tab_backups","admin_tab_diagnostics","admin_panel_overview","admin_panel_storage","admin_panel_users","admin_panel_sharing","admin_panel_backups","admin_panel_diagnostics","admin_run_diagnostics","admin_diagnostics_results","admin_share_submit","admin_share_user_select","account_share_submit","account_storage_usage","server_storage_summary","server_storage_global_limit","server_storage_accounts","server_storage_save"]) assert.match(html,new RegExp('id="'+id+'"'));
+    for(const id of ["nav_favorites","pinned_shortcuts","btn_toggle_rail","btn_toggle_inspector","btn_open_audio_studio","btn_close_inspector","inspector_tab_now","inspector_tab_queue","inspector_tab_audio","inspector_view_now","inspector_view_queue","inspector_view_audio","rail_resize","queue_resize","connection_details","library_state_panel","playlist_search","playlist_owner_chips","playlist_owner_filter","btn_toggle_playlist_visibility","library_scope","library_column_album","library_column_plays","library_column_duration","library_columns_reset","settings_tab_connection","settings_panel_connection","settings_connection_server","settings_connection_transport","settings_connection_status","settings_connection_message","settings_connection_last_success","settings_connection_retry","settings_connection_retry_status","settings_density","settings_audio_eq_enabled","settings_audio_normalization","settings_audio_reset","settings_audio_band_60","settings_audio_band_250","settings_audio_band_1000","settings_audio_band_4000","settings_audio_band_16000","account_open_admin","view_admin","admin_tab_overview","admin_tab_storage","admin_tab_users","admin_tab_sharing","admin_tab_backups","admin_tab_diagnostics","admin_panel_overview","admin_panel_storage","admin_panel_users","admin_panel_sharing","admin_panel_backups","admin_panel_diagnostics","admin_run_diagnostics","admin_diagnostics_results","admin_share_submit","admin_share_user_select","account_share_submit","account_storage_usage","server_storage_summary","server_storage_global_limit","server_storage_accounts","server_storage_save"]) assert.match(html,new RegExp('id="'+id+'"'));
     assert.match(html,/<section class="view page-frame admin-workspace" id="view_admin"[\s\S]*?<form id="create_user_form"/);
     const accountStart=html.indexOf('id="settings_panel_account"'),adminStart=html.indexOf('id="view_admin"');
     assert.ok(accountStart>=0&&adminStart>accountStart);
@@ -153,6 +153,15 @@ test("playlist overview and details reuse collection tile and header owners",()=
     assert.match(html,/class="playlist-detail-summary collection-summary"/);
     assert.match(html,/MusicShell\.trackIdentity\(title,t\.artist\|\|"Unknown artist"/);
     assert.match(css,/\.collection-tile\{[^}]*background:var\(--surface\)/);
+});
+test("shared playlist controls distinguish ownership and keep listeners read-only",()=>{
+    assert.match(html,/data-playlist-owner-filter="all"/);
+    assert.match(html,/data-playlist-owner-filter="mine"/);
+    assert.match(html,/data-playlist-owner-filter="shared"/);
+    assert.match(html,/const ownerLabel=pl\.is_owner===false\?`Shared by/);
+    assert.match(html,/const isOwner=data\?\.is_owner!==false&&!data\?\.read_only/);
+    assert.match(html,/!state\.currentPlaylistData\.read_only/);
+    assert.match(html,/const visibility=data\.visibility==="shared"\?"private":"shared"/);
 });
 test("track actions reuse the shared token-owned action menu",()=>{
     const css=fs.readFileSync(path.join(__dirname,"../static/ui-shell.css"),"utf8");
