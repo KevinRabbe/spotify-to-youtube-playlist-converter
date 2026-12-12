@@ -141,6 +141,24 @@ test("library collection scope filters rows and column choices persist by accoun
     assert.equal(a.app.state.libraryDensity,"compact");
     assert.equal(a.storage.get("sp_lite_density:test-user"),"compact");
 });
+test("large website libraries render bounded pages while selection covers all matches",async()=>{
+    const a=createHarness(html,ui);await settle();
+    a.app.state.songs=Array.from({length:10_000},(_,index)=>({
+        video_id:`stress-${String(index).padStart(5,"0")}`,
+        title:`Stress Track ${String(index).padStart(5,"0")}`,
+        artist:`Stress Artist ${index%100}`,album:`Stress Album ${index%500}`,
+        duration_seconds:180,play_count:0,added_at:"2026-01-01T00:00:00Z",tags:[],health_status:"ok",
+    }));
+    a.app.renderSongs();
+    const renderedRows=()=> (a.get("library_content").innerHTML.match(/<tr data-index=/g)||[]).length;
+    assert.equal(a.app.state.visibleSongIds.length,10_000,"the full matching ID set remains available to collection actions");
+    assert.equal(renderedRows(),200,"initial table rendering should be bounded to one page");
+    a.get("library_select_all").emit("click");
+    assert.equal(a.app.state.selectedSongs.size,10_000,"Select all matching should include every offscreen track");
+    a.get("library_load_more").listeners.click.at(-1)();
+    assert.equal(renderedRows(),400,"Load more should reveal only the next page");
+    assert.equal(a.app.state.selectedSongs.size,10_000,"paging must preserve the explicit full-match selection");
+});
 
 function createHarness(html, ui, width=1366, initialFailure=false) {
     class Element {

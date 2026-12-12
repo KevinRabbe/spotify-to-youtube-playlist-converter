@@ -84,6 +84,8 @@ class MainActivity : ComponentActivity() {
     private var playlists: List<MusicPlaylist> = emptyList()
     private var libraryCollections: List<MusicCollection> = emptyList()
     private var visibleTracks: List<Track> = emptyList()
+    private var libraryPageLimit = LIBRARY_PAGE_SIZE
+    private var libraryRenderedItemCount = 0
     private var favoritesOnly = false
     private var downloadedOnly = false
     private var libraryRuleSet: JSONObject? = null
@@ -179,6 +181,7 @@ class MainActivity : ComponentActivity() {
         selectedEditorTrackIds.addAll(savedInstanceState?.getStringArrayList(STATE_PLAYLIST_EDITOR_SELECTION).orEmpty())
         downloadedSearchQuery = savedInstanceState?.getString(STATE_DOWNLOAD_SEARCH).orEmpty()
         selectedDownloadedTrackIds.addAll(savedInstanceState?.getStringArrayList(STATE_DOWNLOAD_SELECTION).orEmpty())
+        libraryPageLimit = savedInstanceState?.getInt(STATE_LIBRARY_PAGE_LIMIT, LIBRARY_PAGE_SIZE) ?: LIBRARY_PAGE_SIZE
         WindowCompat.setDecorFitsSystemWindows(window, false)
         api = ServerApiProvider.create(applicationContext)
         offlineStore = OfflineStore(applicationContext)
@@ -206,6 +209,7 @@ class MainActivity : ComponentActivity() {
         outState.putStringArrayList(STATE_PLAYLIST_EDITOR_SELECTION, ArrayList(selectedEditorTrackIds))
         outState.putString(STATE_DOWNLOAD_SEARCH, downloadedSearchQuery)
         outState.putStringArrayList(STATE_DOWNLOAD_SELECTION, ArrayList(selectedDownloadedTrackIds))
+        outState.putInt(STATE_LIBRARY_PAGE_LIMIT, libraryPageLimit)
         super.onSaveInstanceState(outState)
     }
 
@@ -3157,7 +3161,10 @@ class MainActivity : ComponentActivity() {
 
     private fun showTracks() {
         songs.removeAllViews()
-        visibleTracks = visibleLibraryTracks()
+        val nextVisibleTracks = visibleLibraryTracks()
+        if (visibleTracks.map { it.id } != nextVisibleTracks.map { it.id }) libraryPageLimit = LIBRARY_PAGE_SIZE
+        visibleTracks = nextVisibleTracks
+        libraryRenderedItemCount = 0
         showLibraryActions()
         if (::librarySummary.isInitialized) {
             val durationSummary = DurationSummary.fromSeconds(visibleTracks.map { it.durationSeconds })
@@ -3177,19 +3184,47 @@ class MainActivity : ComponentActivity() {
                 renderDestination("library")
             })
             songs.addView(AndroidUi.label(this, selected.name, 18f, bold = true).apply { setPadding(3.dp, 10.dp, 3.dp, 8.dp) })
-            visibleTracks.forEach { track -> songs.addView(trackRow(track, showDownload = !offlineMode) { playTracks(visibleTracks, track.id, selected.name) }) }
+            appendLibraryPage(visibleTracks, "track") { track -> songs.addView(trackRow(track, showDownload = !offlineMode) { playTracks(visibleTracks, track.id, selected.name) }) }
             return
         }
         when (libraryMode) {
-            "artists" -> LibraryBrowserModel.artists(visibleTracks).forEach { group -> addLibraryGroup(group) }
-            "albums" -> LibraryBrowserModel.albums(visibleTracks).forEach { group -> addLibraryGroup(group) }
+            "artists" -> appendLibraryPage(LibraryBrowserModel.artists(visibleTracks), "artist", ::addLibraryGroup)
+            "albums" -> appendLibraryPage(LibraryBrowserModel.albums(visibleTracks), "album", ::addLibraryGroup)
             "tags" -> {
                 val groups = LibraryBrowserModel.tags(visibleTracks)
                 if (groups.isEmpty()) songs.addView(emptyState("No personal tags yet", "Tags assigned in the browser will be available here."))
-                groups.forEach { group -> addLibraryGroup(group) }
+                appendLibraryPage(groups, "tag", ::addLibraryGroup)
             }
-            else -> visibleTracks.forEach { track -> songs.addView(trackRow(track, showDownload = !offlineMode) { playTracks(visibleTracks, track.id, "Library") }) }
+            else -> appendLibraryPage(visibleTracks, "track") { track -> songs.addView(trackRow(track, showDownload = !offlineMode) { playTracks(visibleTracks, track.id, "Library") }) }
         }
+    }
+
+    private fun <T> appendLibraryPage(items: List<T>, itemLabel: String = "track", renderItem: (T) -> Unit) {
+        val end = minOf(items.size, libraryPageLimit, libraryRenderedItemCount + LIBRARY_PAGE_SIZE)
+        for (index in libraryRenderedItemCount until end) renderItem(items[index])
+        libraryRenderedItemCount = end
+        if (end >= items.size) return
+        if (end < libraryPageLimit) {
+            appendLibraryPage(items, itemLabel, renderItem)
+            return
+        }
+
+        val nextLimit = minOf(items.size, libraryRenderedItemCount + LIBRARY_PAGE_SIZE)
+        val nextCount = nextLimit - end
+        val remaining = items.size - end
+        lateinit var loadMore: TextView
+        loadMore = AndroidUi.action(this, "Load more · ${CountLabels.of(nextCount, itemLabel)}") {
+            songs.removeView(loadMore)
+            libraryPageLimit = nextLimit
+            appendLibraryPage(items, itemLabel, renderItem)
+        }.apply {
+            contentDescription = "Load the next ${CountLabels.of(nextCount, itemLabel)}; ${CountLabels.of(remaining, itemLabel)} remaining"
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 4.dp
+                bottomMargin = 12.dp
+            }
+        }
+        songs.addView(loadMore)
     }
 
     private fun showLibraryActions() {
@@ -3684,6 +3719,8 @@ class MainActivity : ComponentActivity() {
         const val STATE_PLAYLIST_EDITOR_SELECTION = "personal_music.playlist_editor_selection"
         const val STATE_DOWNLOAD_SEARCH = "personal_music.download_search"
         const val STATE_DOWNLOAD_SELECTION = "personal_music.download_selection"
+        const val STATE_LIBRARY_PAGE_LIMIT = "personal_music.library_page_limit"
+        const val LIBRARY_PAGE_SIZE = 200
         val RESTORABLE_DESTINATIONS = setOf("home", "library", "playlists", "downloads", "account", "statistics", "search", "queue", "now_playing", "playlist_editor")
     }
 

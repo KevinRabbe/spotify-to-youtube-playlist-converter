@@ -805,6 +805,7 @@
             connectionPhase: "loading",
             lastSuccessfulRefresh: null,
             visibleSongIds: [],
+            libraryRenderLimit: 200,
             queueFlashVideoId: null,
         };
 
@@ -3447,8 +3448,10 @@
             const selectedScope=(state.library.collections||[]).find(collection=>collection.id===state.libraryScopeId);
             setText($("#library_title"), state.homeCollection ? `${homeLabel(state.homeCollection.id)} (${rows.length})` : selectedScope ? `${selectedScope.name} (${rows.length})` : `Songs (${rows.length})`);
             const previousVisible=state.visibleSongIds;
-            state.visibleSongIds = rows.map(x => x.video_id);
-            if(previousVisible.length!==state.visibleSongIds.length||previousVisible.some((id,i)=>id!==state.visibleSongIds[i]))state.lastClickedIndex=null;
+            const nextVisibleIds = rows.map(x => x.video_id);
+            const visibleChanged = previousVisible.length!==nextVisibleIds.length||previousVisible.some((id,i)=>id!==nextVisibleIds[i]);
+            if(visibleChanged){state.lastClickedIndex=null;state.libraryRenderLimit=200;}
+            state.visibleSongIds = nextVisibleIds;
             const selectionContext = [state.library?.context?.user_id || "anonymous", state.libraryScopeId || "", state.homeCollection?.id || "", state.importedFilterIds ? "imported" : "", state.statsFocus ? `stats:${state.statsFocus.label || "collection"}` : ""].join("|");
             if (state.selectionContext && state.selectionContext !== selectionContext) state.selectedSongs.clear();
             state.selectionContext = selectionContext;
@@ -3480,7 +3483,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        ${rows.map((t, idx) => {
+                        ${rows.slice(0, state.libraryRenderLimit).map((t, idx) => {
                             const title = t.title || t.video_id;
                             const dur = (t.duration_seconds && Number(t.duration_seconds) > 0) ? fmtDuration(t.duration_seconds) : "--";
                             const fav = !!t.favorite;
@@ -3505,8 +3508,15 @@
                         }).join("")}
                     </tbody>
                 </table>
+                ${rows.length > state.libraryRenderLimit ? `<button class="btn btn-secondary library-load-more" id="library_load_more" type="button">Load more · ${Math.min(200, rows.length - state.libraryRenderLimit)} tracks <span class="t-sub">${rows.length - state.libraryRenderLimit} remaining</span></button>` : ""}
             `;
             content.querySelectorAll("[data-library-column]").forEach(column => { column.hidden = !state.libraryColumns.includes(column.dataset.libraryColumn); });
+
+            const loadMore = $("#library_load_more");
+            if (loadMore) loadMore.addEventListener("click", () => {
+                state.libraryRenderLimit = Math.min(rows.length, state.libraryRenderLimit + 200);
+                renderSongs();
+            });
 
             content.querySelectorAll("button[data-action]").forEach(btn => {
                 btn.addEventListener("click", async () => {

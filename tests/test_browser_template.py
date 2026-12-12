@@ -7,7 +7,8 @@ class BrowserTemplateTests(unittest.TestCase):
     def test_literal_id_selectors_exist_in_the_library_template(self):
         root = Path(__file__).resolve().parents[1]
         html = (root / "templates" / "library.html").read_text(encoding="utf-8")
-        ids = re.findall(r"\bid=[\"']([^\"']+)[\"']", html)
+        # Match the complete HTML attribute name; ``data-id`` is not an element ID.
+        ids = re.findall(r"(?<![\w-])id=[\"']([^\"']+)[\"']", html)
         selectors = re.findall(
             r"(?:\$|querySelector(?:All)?)\(\s*[\"']#([A-Za-z][\w-]*)[\"']",
             html,

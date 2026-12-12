@@ -126,6 +126,8 @@ body.app-console {
 .app-console .selection-bar { position:sticky;top:0;padding:7px;z-index:6;border-radius:5px;background:#28323d;backdrop-filter:none; }
 .app-console .sel-actions { display:flex;flex-wrap:wrap;gap:4px; }
 .app-console .table-wrap { overflow:auto; }
+.app-console .library-load-more { display:block; min-width:min(100%, 22rem); margin:1rem auto; }
+.app-console .library-load-more .t-sub { display:block; margin-top:.15rem; }
 .app-console .list-item { padding:8px;border-radius:5px; }
 .app-console .list-item.active { background:#364e4b;border-color:#58766e; }
 .app-console .li-title { font-weight:600;overflow-wrap:anywhere; }

@@ -419,6 +419,145 @@ class MainActivityUiTest {
     }
 
     @Test
+    fun largeLibraryRendersInBoundedPagesAndKeepsFullMatchingCount() = uiAutomator {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        clearQaAppState(context)
+        wakeAndUnlockUncredentialedDevice(context, device)
+        device.pressHome()
+        watchFor(PermissionDialog) { clickAllow() }
+
+        val account = "offline-library-stress-fixture"
+        val tracks = (0 until 10_000).map { index ->
+            Track(
+                id = "stress-${index.toString().padStart(5, '0')}",
+                title = "Stress Track ${index.toString().padStart(5, '0')}",
+                artist = "Stress Artist ${index % 100}",
+                album = "Stress Album ${index % 500}",
+                durationSeconds = 180,
+                artworkUrl = "",
+                contentSha256 = "",
+                byteSize = 0,
+                favorite = index % 4 == 0,
+            )
+        }
+        val snapshot = LibrarySnapshot(account, tracks, emptyList())
+        startActivityIntent(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        onElement { textAsString() == "Connect to your music server" }
+
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val oneThousandSnapshot = LibrarySnapshot(account, tracks.take(1_000), emptyList())
+        val oneThousandRenderMs = LongArray(1)
+        instrumentation.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            val started = android.os.SystemClock.elapsedRealtime()
+            MainActivity::class.java.getDeclaredMethod("showLibrary", LibrarySnapshot::class.java, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(activity, oneThousandSnapshot, false)
+            MainActivity::class.java.getDeclaredMethod("showDestination", String::class.java)
+                .apply { isAccessible = true }.invoke(activity, "library")
+            oneThousandRenderMs[0] = android.os.SystemClock.elapsedRealtime() - started
+            val rows = MainActivity::class.java.getDeclaredField("songs").apply { isAccessible = true }.get(activity) as LinearLayout
+            assertEquals("1,000 tracks should render one bounded page plus continuation", 201, rows.childCount)
+        }
+        val thousandQueryAndSelectMs = LongArray(2)
+        instrumentation.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            val query = MainActivity::class.java.getDeclaredField("searchInput").apply { isAccessible = true }.get(activity) as android.widget.EditText
+            val started = android.os.SystemClock.elapsedRealtime()
+            query.setText("Stress")
+            thousandQueryAndSelectMs[0] = android.os.SystemClock.elapsedRealtime() - started
+            val visibleTracks = MainActivity::class.java.getDeclaredField("visibleTracks").apply { isAccessible = true }.get(activity) as List<*>
+            assertEquals("Local search should operate on all matching 1,000 tracks", 1_000, visibleTracks.size)
+            val selectStarted = android.os.SystemClock.elapsedRealtime()
+            MainActivity::class.java.getDeclaredMethod("selectVisibleTracks").apply { isAccessible = true }.invoke(activity)
+            thousandQueryAndSelectMs[1] = android.os.SystemClock.elapsedRealtime() - selectStarted
+            val selection = MainActivity::class.java.getDeclaredField("selectedTrackIds").apply { isAccessible = true }.get(activity) as Set<*>
+            assertEquals("Select visible must select every matching row, including those beyond the rendered page", 1_000, selection.size)
+        }
+
+        val renderStarted = android.os.SystemClock.elapsedRealtime()
+        instrumentation.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            MainActivity::class.java.getDeclaredMethod("showLibrary", LibrarySnapshot::class.java, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(activity, snapshot, false)
+            MainActivity::class.java.getDeclaredMethod("showDestination", String::class.java)
+                .apply { isAccessible = true }.invoke(activity, "library")
+        }
+        val initialRowsSummaryAndRenderMs = arrayOfNulls<Any>(3)
+        instrumentation.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            val rows = MainActivity::class.java.getDeclaredField("songs").apply { isAccessible = true }.get(activity) as LinearLayout
+            val summary = MainActivity::class.java.getDeclaredField("librarySummary").apply { isAccessible = true }.get(activity) as android.widget.TextView
+            val visibleTracks = MainActivity::class.java.getDeclaredField("visibleTracks").apply { isAccessible = true }.get(activity) as List<*>
+            initialRowsSummaryAndRenderMs[0] = rows.childCount
+            initialRowsSummaryAndRenderMs[1] = summary.text.toString()
+            initialRowsSummaryAndRenderMs[2] = android.os.SystemClock.elapsedRealtime() - renderStarted
+            assertEquals("All matching tracks remain available to playback and bulk actions", 10_000, visibleTracks.size)
+        }
+        assertEquals("Only one bounded page and its Load more action should become row views", 201, initialRowsSummaryAndRenderMs[0])
+        assertTrue("Library summary should retain the full matching count", (initialRowsSummaryAndRenderMs[1] as String).startsWith(CountLabels.tracks(10_000)))
+        assertTrue("10,000-track initial Library render should complete without constructing every row (${initialRowsSummaryAndRenderMs[2]}ms)", (initialRowsSummaryAndRenderMs[2] as Long) < 10_000L)
+
+        val tenThousandQueryAndSelectMs = LongArray(1)
+        val scrollAndSelectMs = LongArray(1)
+        instrumentation.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            val query = MainActivity::class.java.getDeclaredField("searchInput").apply { isAccessible = true }.get(activity) as android.widget.EditText
+            val queryStarted = android.os.SystemClock.elapsedRealtime()
+            query.setText("Stress Track 09999")
+            val visibleAfterQuery = MainActivity::class.java.getDeclaredField("visibleTracks").apply { isAccessible = true }.get(activity) as List<*>
+            assertEquals("Search should filter the 10,000-track source correctly", 1, visibleAfterQuery.size)
+            query.setText("")
+            val scroll = activity.findViewById<View>(android.R.id.content).let { root ->
+                fun find(view: View): ScrollView? {
+                    if (view is ScrollView) return view
+                    if (view is ViewGroup) for (index in 0 until view.childCount) find(view.getChildAt(index))?.let { return it }
+                    return null
+                }
+                find(root) ?: error("Library scroll container missing")
+            }
+            scroll.scrollTo(0, scroll.getChildAt(0).height)
+            scrollAndSelectMs[0] = android.os.SystemClock.elapsedRealtime() - queryStarted
+            val rows = MainActivity::class.java.getDeclaredField("songs").apply { isAccessible = true }.get(activity) as LinearLayout
+            assertEquals("Scrolling should not eagerly create all 10,000 rows", 201, rows.childCount)
+            val selectStarted = android.os.SystemClock.elapsedRealtime()
+            MainActivity::class.java.getDeclaredMethod("selectVisibleTracks").apply { isAccessible = true }.invoke(activity)
+            tenThousandQueryAndSelectMs[0] = android.os.SystemClock.elapsedRealtime() - selectStarted
+            val selected = MainActivity::class.java.getDeclaredField("selectedTrackIds").apply { isAccessible = true }.get(activity) as Set<*>
+            assertEquals("Select all must cover all 10,000 matching tracks, not only the current page", 10_000, selected.size)
+        }
+        android.util.Log.i("V2_G04", "Android emulator timings: 1k initial=${oneThousandRenderMs[0]}ms, 1k query=${thousandQueryAndSelectMs[0]}ms, 1k select=${thousandQueryAndSelectMs[1]}ms, 10k initial=${initialRowsSummaryAndRenderMs[2]}ms, 10k query+scroll=${scrollAndSelectMs[0]}ms, 10k select=${tenThousandQueryAndSelectMs[0]}ms")
+
+        instrumentation.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).single() as MainActivity
+            val rows = MainActivity::class.java.getDeclaredField("songs").apply { isAccessible = true }.get(activity) as LinearLayout
+            val loadMore = rows.getChildAt(rows.childCount - 1)
+            check(loadMore.contentDescription.toString().startsWith("Load the next 200 tracks"))
+            loadMore.performClick()
+        }
+        val loadedRows = IntArray(1)
+        instrumentation.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            val rows = MainActivity::class.java.getDeclaredField("songs").apply { isAccessible = true }.get(activity) as LinearLayout
+            loadedRows[0] = rows.childCount
+        }
+        assertEquals("Loading another page should add only the next 200 rows plus its continuation action", 401, loadedRows[0])
+        val summaryAfterNextPage = arrayOfNulls<String>(1)
+        instrumentation.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            val summary = MainActivity::class.java.getDeclaredField("librarySummary").apply { isAccessible = true }.get(activity) as android.widget.TextView
+            summaryAfterNextPage[0] = summary.text.toString()
+        }
+        assertTrue("Loading more rows must not change the full matching count", summaryAfterNextPage[0].orEmpty().startsWith(CountLabels.tracks(10_000)))
+    }
+
+    @Test
     fun offlineShellRemainsReachableWithLargeSystemFont() = uiAutomator {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         clearQaAppState(context)
