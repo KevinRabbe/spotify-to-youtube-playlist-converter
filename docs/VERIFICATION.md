@@ -1,5 +1,13 @@
 # Verification plan: M4–M9
 
+## Import storage preflight checkpoint — 2026-12-12 (`ca3e411`)
+
+- `$env:MODE='local'; $env:PYTHONPATH='tests'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 96 passed; 1 environment-related Windows symlink-fixture skip. API tests verify existing/repeated/new content byte estimates, duplicate reuse, account quota presentation and that regular users receive no global quota or filesystem totals.
+- `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 53/53 passed.
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed with 120 synthetic tracks, 0 JavaScript exceptions, no measured horizontal overflow. It computes actual Web Crypto SHA-256 values for staged audio, verifies existing and repeated duplicate counts, new logical/physical bytes and account quota text, then completes the organization/import and downstream playback workflows.
+- `node --check tests/browser_smoke.cjs` and `git diff --check` passed. `docs/V2_EVIDENCE/current/desktop-import-storage-preflight.png` was inspected; screenshot outputs are ignored. No live library or phone was used. `ca3e411` is pushed to `origin/ui/website-shell`.
+- Preflight is not a storage reservation; quotas and space remain checked during commit. Import metadata/audio validity/duration preview, invalid-file/concurrent quota/partial-failure matrix and the remaining V2 UI, integration and performance gates remain open.
+
 ## Filename metadata fallback and review checkpoint — 2026-12-12 (`66104ed`)
 
 - `$env:MODE='local'; $env:PYTHONPATH='tests'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 94 passed; 1 environment-related Windows symlink-fixture skip. The full run includes migration 11 and filename tag/fallback regressions. After adding explicit allowed/rejected/unauthorized apply assertions, the focused `test_metadata_import test_import_organization test_database_migrations` suite passed 16/16.
