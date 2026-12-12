@@ -729,6 +729,28 @@ async function main() {
         }
         const keptFilenameConflicts = (await (await fetch(`${base}/api/library`, { headers: { cookie } })).json()).songs;
         assert.equal(Object.keys(keptFilenameConflicts).length, fixtureCount + 2, "choosing keep should preserve both distinct recordings");
+        await cdp.evaluate("document.querySelector('#nav_import').click()");
+        await waitFor("Import workspace before upload recovery test",async()=>await cdp.evaluate("!document.querySelector('#view_import').hidden"));
+        const recoveryDuplicate=Buffer.from(wavFixture(0)).toString("base64");
+        await cdp.evaluate(`(()=>{const select=document.querySelector('#import_destination');select.value=${JSON.stringify(destinationCollectionId)};select.dispatchEvent(new Event('change',{bubbles:true}));const bytes=Uint8Array.from(atob('${recoveryDuplicate}'),ch=>ch.charCodeAt(0)),file=new File([bytes],'Retry duplicate.wav',{type:'audio/wav'}),transfer=new DataTransfer();transfer.items.add(file);const input=document.querySelector('#import_music_files');Object.defineProperty(input,'files',{configurable:true,value:transfer.files});input.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+        await waitFor("single staged duplicate for cancel recovery",async()=>await cdp.evaluate("document.querySelectorAll('#import_file_rows .import-file-row').length===1 && !document.querySelector('#import_start').disabled"));
+        const recoveryBefore=await(await fetch(`${base}/api/library`,{headers:{cookie}})).json();
+        const recoveryBeforeCount=Object.keys(recoveryBefore.songs).length;
+        const recoveryBeforeMembership=(recoveryBefore.collections||[]).find(collection=>collection.id===destinationCollectionId)?.source_ids||[];
+        assert.ok(recoveryBeforeMembership.includes(fixtureTrackIds[0]),"the exact-duplicate recovery fixture should already belong to its destination");
+        await cdp.evaluate("(()=>{window.__musicOriginalSend=XMLHttpRequest.prototype.send;window.__musicOriginalAbort=XMLHttpRequest.prototype.abort;window.__musicPendingXhr=null;let failFirst=true;XMLHttpRequest.prototype.send=function(body){if(failFirst){failFirst=false;window.__musicPendingXhr=this;setTimeout(()=>this.upload.dispatchEvent(new ProgressEvent('progress',{lengthComputable:true,loaded:1,total:100})),0);return}return window.__musicOriginalSend.call(this,body)};XMLHttpRequest.prototype.abort=function(){if(this===window.__musicPendingXhr){this.dispatchEvent(new Event('abort'));return}return window.__musicOriginalAbort.call(this)}})()");
+        await cdp.evaluate("document.querySelector('#import_start').click()");
+        await waitFor("upload cancel control is available",async()=>await cdp.evaluate("!document.querySelector('#import_cancel').hidden && document.querySelector('#import_result')?.dataset.phase==='running'"));
+        await cdp.evaluate("document.querySelector('#import_cancel').click()");
+        await waitFor("canceled import remains retryable",async()=>await cdp.evaluate("document.querySelector('#import_result')?.dataset.phase==='error' && document.querySelector('#import_result_text').textContent.includes('Some files need attention') && document.querySelector('#import_file_rows .import-file-organization')?.textContent.includes('Upload canceled or interrupted') && !document.querySelector('#import_start').disabled"));
+        const cancelRecoveryState=await cdp.evaluate("({message:document.querySelector('#import_result_text').textContent.trim(),item:document.querySelector('#import_file_rows .import-file-organization')?.textContent,staged:document.querySelectorAll('#import_file_rows .import-file-row').length,startEnabled:!document.querySelector('#import_start').disabled})");
+        assert.match(cancelRecoveryState.item,/Upload canceled or interrupted/);assert.equal(cancelRecoveryState.staged,1);assert.equal(cancelRecoveryState.startEnabled,true);
+        await captureScreenshot(cdp,"desktop-import-cancel-retry");
+        await cdp.evaluate("XMLHttpRequest.prototype.send=window.__musicOriginalSend;XMLHttpRequest.prototype.abort=window.__musicOriginalAbort;document.querySelector('#import_start').click()");
+        await waitFor("real import retry completes",async()=>await cdp.evaluate("document.querySelector('#import_result')?.dataset.phase==='done' && document.querySelector('#import_staged_review').hidden && document.querySelector('#import_result_text').textContent.includes('duplicate already in destination')"),60000);
+        const recoveryAfter=await(await fetch(`${base}/api/library`,{headers:{cookie}})).json();
+        assert.equal(Object.keys(recoveryAfter.songs).length,recoveryBeforeCount,"retrying an exact duplicate must not create another media catalog row");
+        assert.deepEqual((recoveryAfter.collections||[]).find(collection=>collection.id===destinationCollectionId)?.source_ids||[],recoveryBeforeMembership,"retrying a duplicate must not repeat its collection membership");
         if (fixtureCount > 12) {
             const seeded = seedSyntheticMetadata(path.join(dataRoot, "music.sqlite3"), fixtureCount + 2, true);
             assert.equal(seeded, fixtureCount + 2, "the new subset import and preserved same-name recording should also have realistic metadata");
