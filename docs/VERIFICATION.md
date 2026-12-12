@@ -1067,3 +1067,21 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Android JVM tests and debug build | Pass | From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:testQaUnitTest :app:compileQaAndroidTestKotlin :app:assembleDebug --offline --console=plain` — 89 JVM tests passed; instrumentation Kotlin compiled; debug APK assembled. |
 | Android emulator integration | Pass | From `android/`, `pwsh.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify_fastapi_android_integration.ps1 -SkipCoreIntegration` — `AndroidLibrarySwipeIntegrationTest.downloadsScreenDownloadsAllAndLibraryRemovalKeepsServerAudio` passed 1/1 on `emulator-5554` with isolated HTTPS FastAPI and synthetic media. The workflow verifies row assignment, in-flow playlist creation, existing-membership skipping, persisted target memberships, a stale-target failure, and retry preselection of only the failed target; it also exercises Download all and safe library-only removal. |
 | Visual review and scope | Pass | `docs/V2_EVIDENCE/current/android-playlist-multiselect-picker.png` visually inspected on Android 17 `Pixel_9_Pro_XL`. The physical Pixel was not contacted or modified. Website integration is covered by prior checkpoints; website visual review and Android entry points beyond the track row remain open. |
+
+## 2026-12-12 — Android Home empty-state and settings navigation (`689ea95`)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Android JVM/build regression | Pass | From `android/`, `$env:JAVA_HOME='F:\android_studio\jbr'; .\gradlew.bat :app:testQaUnitTest :app:compileQaAndroidTestKotlin :app:assembleDebug --offline --console=plain` — 89 JVM tests passed, 0 failures/skips; instrumentation Kotlin compiled; debug APK assembled. |
+| Android offline Home UI | Pass | After building/installing current QA APK through `android/scripts/verify_fastapi_android_integration.ps1 -SkipCoreIntegration`, `adb -s emulator-5554 shell am instrument -w -r -e class com.kevin.personalmusic.MainActivityUiTest com.kevin.personalmusic.qa.test/androidx.test.runner.AndroidJUnitRunner` — 7/7 passed, including large font, populated 120-track library, hidden empty Home collections, playlist creation/navigation and offline states. |
+| Android online Home settings | Pass | The guarded isolated HTTPS/UI Automator journey passed 1/1 on `emulator-5554`; it opened Account → Customize Home and confirmed the saved layout editor. |
+| Visual review and scope | Pass for captured state | The freshly extracted screenshot `docs/V2_EVIDENCE/current/qa-home-preview.png` was inspected from the rebuilt QA app. Empty Favorites and Recently played cards and the direct Home customization button are absent; populated Recently added and playlist content remain visible. Empty online onboarding, ordinary font, landscape and broader Home screen states remain pending. The physical Pixel was untouched. |
+
+## 2026-12-12 — V2 regression checkpoint (`78682c0` source set)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Python backend | Pass | `$env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 99 tests passed, 0 failures, 1 environment-related Windows fixture skip. |
+| Browser unit and source | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_ui_shell.js` — 50/50; `git diff --check`. |
+| Rendered Chrome/API | Pass | `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks, 0 JavaScript exceptions, no measured overflow; verifies website playback, playlist assignment/retry/security, import, metadata, statistics, settings and responsive layouts. |
+| Full Android instrumentation | Pass with harness assumptions | Guarded ADB invocation pinned to `emulator-5554` and verified `ro.kernel.qemu=1`; `am instrument -w -r` completed 41 cases with 0 failures. Dedicated HTTPS and 100-track batch cases require their explicit isolated backend arguments and are run separately by the guarded script. Physical Pixel untouched. |
