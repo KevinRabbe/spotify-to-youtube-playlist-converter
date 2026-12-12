@@ -1,5 +1,11 @@
 # Project status
 
+## V2 website Connection settings — checkpoint `58e5dc7` (2026-12-12)
+
+- Added a categorized Connection tab to website Settings and changed the header connection shortcut to open it. The tab reports the current site origin, actual HTTP/HTTPS transport, live connection state, last successful refresh and a retry action without exposing credentials.
+- Verification: browser UI 49/49; the isolated 120-track Chrome/API workflow passed Connection retry, account-role/storage isolation and 30-day/12-month Statistics checks with 0 JavaScript exceptions and no measured horizontal overflow. Connection, Appearance and Statistics desktop captures plus mobile Statistics were inspected.
+- W09 is partial: the native Android Settings/Statistics screens remain visually and behaviorally unaccepted. No Android source/APK changed and the physical phone was untouched.
+
 ## V2 stabilization — checkpoint `692fdb6` (2026-12-12)
 
 - A disposable legacy database reproduced a listening-history defect: the default admin could see and stream a catalog track while its event was rejected because normalized library links were absent. Event writes now honor that same admin-only compatibility view when there are no normalized links. The new regression checks actual advertised hash/size against streamed bytes, idempotent retry, and rejection for another account.
