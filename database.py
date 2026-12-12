@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 
 MIGRATIONS = {
@@ -218,6 +218,9 @@ MIGRATIONS = {
     ),
     10: (
         "ALTER TABLE user_track_state ADD COLUMN album_override TEXT;",
+    ),
+    11: (
+        "ALTER TABLE user_track_state ADD COLUMN artist_override TEXT;",
     ),
 }
 
@@ -571,6 +574,7 @@ def save_state(
                 "favorite": bool((song or {}).get("favorite")),
                 "title_override": (song or {}).get("title_override"),
                 "album_override": (song or {}).get("album_override"),
+                "artist_override": (song or {}).get("artist_override"),
                 "play_count": int((song or {}).get("play_count") or 0),
                 "last_played_at": str((song or {}).get("last_played_at") or ""),
                 "original_filename": str((song or {}).get("original_filename") or ""),
@@ -713,9 +717,9 @@ def save_state(
                             )
                 if source_id in (user_states.get(uid) or {}):
                     conn.execute(
-                        "INSERT INTO user_track_state(user_id, track_id, favorite, title_override, album_override, play_count, last_played_at, original_filename) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                        (uid, track_id, int(bool(prefs.get("favorite"))), prefs.get("title_override"), prefs.get("album_override"), int(prefs.get("play_count") or 0), str(prefs.get("last_played_at") or ""), str(prefs.get("original_filename") or "")),
+                        "INSERT INTO user_track_state(user_id, track_id, favorite, title_override, album_override, artist_override, play_count, last_played_at, original_filename) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (uid, track_id, int(bool(prefs.get("favorite"))), prefs.get("title_override"), prefs.get("album_override"), prefs.get("artist_override"), int(prefs.get("play_count") or 0), str(prefs.get("last_played_at") or ""), str(prefs.get("original_filename") or "")),
                     )
 
             playlist_groups = (

@@ -94,6 +94,57 @@ class ImportOrganizationTests(unittest.TestCase):
         self.assertEqual(self.client.patch(f"/api/songs/{track_id}", json={"album_override": 42}).status_code, 400)
         self.assertEqual(self.client.patch(f"/api/songs/{track_id}", json={"album_override": "a" * 201}).status_code, 400)
 
+    def test_filename_metadata_preview_is_review_only_and_account_scoped(self):
+        track_id = self.import_track("Artist Name - Song - Extended Mix.wav", seed=7)
+        library = main.CatalogService.load_user_library(main.DEFAULT_USER_ID)
+        library["songs"][track_id]["title"] = "Artist Name - Song - Extended Mix"
+        library["songs"][track_id]["artist"] = ""
+        main.CatalogService.save_user_library(library, main.DEFAULT_USER_ID)
+
+        preview = self.client.post("/api/library/metadata/filename-preview", json={"track_ids": [track_id]})
+        self.assertEqual(preview.status_code, 200, preview.text)
+        row = preview.json()["tracks"][0]
+        self.assertEqual(row["current_title"], "Artist Name - Song - Extended Mix")
+        self.assertEqual(row["suggested_title"], "Song - Extended Mix")
+        self.assertEqual(row["suggested_artist"], "Artist Name")
+        # Preview must not mutate metadata; the user explicitly applies chosen fields.
+        unchanged = self.client.get("/api/library").json()["songs"][track_id]
+        self.assertEqual(unchanged["title"], "Artist Name - Song - Extended Mix")
+        self.assertEqual(unchanged["artist"], "")
+        rejected = self.client.post("/api/library/metadata/filename-apply", json={"updates": [{
+            "track_id": track_id, "title": "Unreviewed title", "artist": "Unreviewed artist",
+        }]})
+        self.assertEqual(rejected.status_code, 200, rejected.text)
+        self.assertEqual(rejected.json(), {"applied": 0, "skipped": 2})
+        accepted = self.client.post("/api/library/metadata/filename-apply", json={"updates": [{
+            "track_id": track_id, "title": "Song - Extended Mix", "artist": "Artist Name",
+        }]})
+        self.assertEqual(accepted.json(), {"applied": 1, "skipped": 0})
+        repaired = self.client.get("/api/library").json()["songs"][track_id]
+        self.assertEqual(repaired["title_override"], "Song - Extended Mix")
+        self.assertEqual(repaired["artist"], "Artist Name")
+
+        created = self.client.post("/api/users", json={
+            "username": "unshared-reader", "password": "reader-password-123", "role": "user",
+        })
+        self.assertEqual(created.status_code, 201, created.text)
+        reader = AuthenticatedTestClient(main.app)
+        self.assertEqual(reader.post("/auth/login", json={
+            "username": "unshared-reader", "password": "reader-password-123",
+        }).status_code, 200)
+        self.assertEqual(reader.post("/api/library/metadata/filename-preview", json={"track_ids": [track_id]}).json()["tracks"], [])
+        self.assertEqual(reader.post("/api/library/metadata/filename-apply", json={"updates": [{
+            "track_id": track_id, "title": "Song - Extended Mix", "artist": "Artist Name",
+        }]}).json(), {"applied": 0, "skipped": 1})
+
+    def test_artist_override_is_persisted_without_changing_shared_metadata(self):
+        track_id = self.import_track("Tagged Filename.wav", seed=8)
+        self.assertEqual(self.client.patch(f"/api/songs/{track_id}", json={"artist_override": "Personal Artist"}).status_code, 200)
+        self.assertEqual(self.client.get("/api/library").json()["songs"][track_id]["artist"], "Personal Artist")
+        state = main.database.load_state(main._database_path())
+        self.assertEqual(state["catalog"]["songs"][track_id]["artist"], "")
+        self.assertEqual(state["user_track_states"][main.DEFAULT_USER_ID][track_id]["artist_override"], "Personal Artist")
+
 
 if __name__ == "__main__":
     unittest.main()

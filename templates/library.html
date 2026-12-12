@@ -115,6 +115,7 @@
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_play">Play selected</button><button class="btn btn-secondary btn-sm" type="button" id="sel_add_queue">Add to queue</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_add_playlist">Add to playlist</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_tags">Edit tags</button>
+                            <button class="btn btn-secondary btn-sm" type="button" id="sel_repair_metadata">Review filenames</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_clean">Clean titles</button>
                             <button class="btn btn-danger btn-sm" type="button" id="sel_delete">Remove from library</button>
                             <button class="btn btn-secondary btn-sm" type="button" id="sel_clear">Clear</button>
@@ -591,6 +592,24 @@
         </div>
     </div>
 
+    <!-- Modal: review conservative filename-based metadata suggestions -->
+    <div class="modal-backdrop" id="metadata_repair_backdrop" hidden></div>
+    <div class="modal" id="metadata_repair_modal" hidden role="dialog" aria-modal="true" aria-labelledby="metadata_repair_title">
+        <div class="modal-header">
+            <div class="modal-title" id="metadata_repair_title">Review filename metadata</div>
+            <button class="icon-btn" id="metadata_repair_close" type="button" title="Close">x</button>
+        </div>
+        <div class="modal-body">
+            <div class="confirm-text">Suggestions only fill missing fields or replace a title that is just the filename. Embedded tags and existing personal edits are preserved. Review each change before applying.</div>
+            <div id="metadata_repair_rows" class="metadata-repair-rows"></div>
+            <div class="stat-sub" id="metadata_repair_status" role="status"></div>
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-secondary" id="metadata_repair_cancel" type="button">Cancel</button>
+            <button class="btn btn-primary" id="metadata_repair_apply" type="button">Apply selected</button>
+        </div>
+    </div>
+
     <!-- Modal: remove a track from this library -->
     <div class="modal-backdrop" id="modal4_backdrop" hidden></div>
     <div class="modal" id="modal4" hidden role="dialog" aria-modal="true" aria-labelledby="modal4_title">
@@ -694,6 +713,7 @@
             deleteSongTarget: null,
             pendingTagVideoId: null,
             pendingTagVideoIds: [],
+            metadataRepairRows: [],
             inspectorHidden: false,
             catalogReady: false,
             playbackSessionInitialized: false,
@@ -1474,6 +1494,50 @@
             $("#tags_modal").hidden = true;
             state.pendingTagVideoId = null;
             state.pendingTagVideoIds = [];
+        }
+
+        async function openFilenameMetadataReview(videoIds) {
+            const ids=[...new Set(videoIds)].slice(0,500);
+            if(!ids.length)return;
+            try {
+                const result=await apiSend("/api/library/metadata/filename-preview","POST",{track_ids:ids});
+                state.metadataRepairRows=result.tracks||[];
+                const host=$("#metadata_repair_rows");
+                host.innerHTML=state.metadataRepairRows.map(row=>{
+                    const title=row.suggested_title?'<label><input type="checkbox" data-repair-field="title" data-repair-track="'+escapeHtml(row.track_id)+'" checked><span><strong>Title</strong>: '+escapeHtml(row.current_title||"Unknown")+' → '+escapeHtml(row.suggested_title)+'</span></label>':'';
+                    const artist=row.suggested_artist?'<label><input type="checkbox" data-repair-field="artist" data-repair-track="'+escapeHtml(row.track_id)+'" checked><span><strong>Artist</strong>: '+escapeHtml(row.current_artist||"Unknown")+' → '+escapeHtml(row.suggested_artist)+'</span></label>':'';
+                    return '<div class="metadata-repair-row"><strong>'+escapeHtml(row.original_filename||"Original filename unavailable")+'</strong>'+(title||artist?'<div class="metadata-repair-field">'+title+artist+'</div>':'<span class="metadata-repair-value">No safe filename change found.</span>')+'</div>';
+                }).join("")||'<div class="empty">No selected tracks are available for review.</div>';
+                setText($("#metadata_repair_status"),`${state.metadataRepairRows.filter(row=>row.suggested_title||row.suggested_artist).length} tracks have suggested changes.`);
+                $("#metadata_repair_apply").disabled=!host.querySelector("[data-repair-field]");
+                $("#metadata_repair_backdrop").hidden=false;
+                $("#metadata_repair_modal").hidden=false;
+                $("#metadata_repair_cancel").focus();
+            } catch(error) { toast(error.message||String(error)); }
+        }
+
+        function closeFilenameMetadataReview() {
+            $("#metadata_repair_backdrop").hidden=true;
+            $("#metadata_repair_modal").hidden=true;
+            state.metadataRepairRows=[];
+        }
+
+        async function applyFilenameMetadataReview() {
+            const updates=new Map();
+            for(const input of $$("#metadata_repair_rows [data-repair-field]:checked")) {
+                if(!updates.has(input.dataset.repairTrack))updates.set(input.dataset.repairTrack,{track_id:input.dataset.repairTrack});
+                const proposal=state.metadataRepairRows.find(row=>row.track_id===input.dataset.repairTrack);
+                updates.get(input.dataset.repairTrack)[input.dataset.repairField]=proposal?.["suggested_"+input.dataset.repairField]||null;
+            }
+            if(!updates.size)return toast("Select at least one suggested field.");
+            const button=$("#metadata_repair_apply");button.disabled=true;
+            try {
+                const result=await apiSend("/api/library/metadata/filename-apply","POST",{updates:[...updates.values()]});
+                closeFilenameMetadataReview();
+                await refresh();
+                toast(`${result.applied} track${result.applied===1?"":"s"} updated · ${result.skipped} field${result.skipped===1?"":"s"} skipped`);
+            } catch(error) { toast(error.message||String(error)); }
+            finally { button.disabled=false; }
         }
 
         function getSongTitle(videoId) {
@@ -3786,6 +3850,11 @@
             state.pendingBatchAdd = ids;
         });
         $("#sel_tags").addEventListener("click", () => openBulkTagsModal(MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs)));
+        $("#sel_repair_metadata").addEventListener("click",()=>openFilenameMetadataReview(MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs)));
+        $("#metadata_repair_cancel").addEventListener("click",closeFilenameMetadataReview);
+        $("#metadata_repair_close").addEventListener("click",closeFilenameMetadataReview);
+        $("#metadata_repair_backdrop").addEventListener("click",closeFilenameMetadataReview);
+        $("#metadata_repair_apply").addEventListener("click",applyFilenameMetadataReview);
         $("#sel_clean").addEventListener("click", async () => {
             const ids = MusicShell.orderedSelection(state.visibleSongIds,state.selectedSongs);
             if (!ids.length) return;

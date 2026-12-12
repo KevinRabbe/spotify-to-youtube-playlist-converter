@@ -45,6 +45,7 @@ class DatabaseMigrationTests(unittest.TestCase):
             columns = {row[1] for row in conn.execute("PRAGMA table_info(user_track_state)")}
             self.assertIn("original_filename", columns)
             self.assertIn("album_override", columns)
+            self.assertIn("artist_override", columns)
 
     def test_v7_original_filename_migration_preserves_existing_track_state(self):
         with closing(sqlite3.connect(self.db_path)) as conn:
@@ -64,6 +65,7 @@ class DatabaseMigrationTests(unittest.TestCase):
         with closing(sqlite3.connect(self.db_path)) as conn:
             self.assertEqual(conn.execute("SELECT favorite, play_count, original_filename FROM user_track_state WHERE user_id='u1' AND track_id='t1'").fetchone(), (1, 4, ""))
             self.assertIsNone(conn.execute("SELECT album_override FROM user_track_state WHERE user_id='u1' AND track_id='t1'").fetchone()[0])
+            self.assertIsNone(conn.execute("SELECT artist_override FROM user_track_state WHERE user_id='u1' AND track_id='t1'").fetchone()[0])
 
     def test_v8_storage_migration_preserves_existing_media_without_inventing_attribution(self):
         with closing(sqlite3.connect(self.db_path)) as conn:

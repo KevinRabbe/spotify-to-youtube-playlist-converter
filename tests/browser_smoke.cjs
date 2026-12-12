@@ -76,7 +76,7 @@ function fixtureFilename(index) {
     return `${fixtureTitles[(index - 2) % fixtureTitles.length]} ${String(index + 1).padStart(3, "0")}.wav`;
 }
 
-function seedSyntheticMetadata(databasePath, count) {
+function seedSyntheticMetadata(databasePath, count, includeLegacyRepairCase = false) {
     const seedScript = [
         "import sqlite3, sys",
         "import json",
@@ -94,12 +94,20 @@ function seedSyntheticMetadata(databasePath, count) {
         "    song=songs.get(source_id)",
         "    if isinstance(song,dict): song.update({'artist':artist,'album':album,'duration_seconds':duration})",
         "    connection.execute('UPDATE tracks SET artist=?, album=?, duration_seconds=? WHERE id=?', (artist,album,duration,track_id))",
+        "if sys.argv[3]=='1' and rows:",
+        "    source_id,track_id=rows[min(20,len(rows)-1)]",
+        "    legacy_name='Legacy Artist - Legacy Song - Extended Mix.wav'",
+        "    song=songs.get(source_id)",
+        "    if isinstance(song,dict): song.update({'title':'Legacy Artist - Legacy Song - Extended Mix','artist':''})",
+        "    for track_states in state.get('user_track_states',{}).values():",
+        "        if source_id in track_states: track_states[source_id]['original_filename']=legacy_name",
+        "    connection.execute(\"UPDATE tracks SET title=?, artist=? WHERE id=?\", ('Legacy Artist - Legacy Song - Extended Mix','',track_id))",
         "connection.execute('UPDATE legacy_state SET state_json=? WHERE id=1', (json.dumps(state,ensure_ascii=False,separators=(',',':')),))",
         "connection.commit()",
         "connection.close()",
         "print(len(rows))",
     ].join("\n");
-    const result = spawnSync(python, ["-c", seedScript, databasePath, String(count)], { cwd: root, encoding: "utf8", env: process.env });
+    const result = spawnSync(python, ["-c", seedScript, databasePath, String(count), includeLegacyRepairCase ? "1" : "0"], { cwd: root, encoding: "utf8", env: process.env });
     if (result.status !== 0) throw new Error(`Synthetic metadata seed failed: ${result.stderr || result.stdout}`);
     return Number(result.stdout.trim());
 }
@@ -458,14 +466,31 @@ async function main() {
         const keptFilenameConflicts = (await (await fetch(`${base}/api/library`, { headers: { cookie } })).json()).songs;
         assert.equal(Object.keys(keptFilenameConflicts).length, fixtureCount + 2, "choosing keep should preserve both distinct recordings");
         if (fixtureCount > 12) {
-            const seeded = seedSyntheticMetadata(path.join(dataRoot, "music.sqlite3"), fixtureCount + 2);
+            const seeded = seedSyntheticMetadata(path.join(dataRoot, "music.sqlite3"), fixtureCount + 2, true);
             assert.equal(seeded, fixtureCount + 2, "the new subset import and preserved same-name recording should also have realistic metadata");
-            const refreshedLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
-            assert.ok(Object.values(refreshedLibrary.songs).every(song => song.artist && song.album), "all distinct same-name recordings should remain distinguishable by metadata");
+            const legacyRepairLibrary = await (await fetch(`${base}/api/library`, { headers: { cookie } })).json();
+            const legacyRepairTrackId = fixtureTrackIds[Math.min(20,fixtureTrackIds.length-1)];
+            assert.equal(legacyRepairLibrary.songs[legacyRepairTrackId].artist,"","the repair fixture should have a genuinely missing artist");
+            assert.equal(legacyRepairLibrary.songs[legacyRepairTrackId].original_filename,"Legacy Artist - Legacy Song - Extended Mix.wav");
             await cdp.send("Page.navigate", { url: base });
             await waitFor("catalog metadata refresh after kept filename conflict", async () => await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelectorAll('#home_added .home-song-row').length>0"));
             await cdp.evaluate("document.querySelector('#nav_library').click()");
             await waitFor("realistic same-name tracks in Library", async () => await cdp.evaluate(`!document.querySelector('#view_library').hidden && document.querySelectorAll('#library_content tbody tr').length===${fixtureCount + 2}`));
+            await cdp.evaluate(`(() => {const id=${JSON.stringify(legacyRepairTrackId)};const row=[...document.querySelectorAll('#library_content tbody tr')].find(item=>item.querySelector('button[data-action=more]')?.dataset.video===id);row.querySelector('.rowcheck').click();document.querySelector('#sel_repair_metadata').click()})()`);
+            await waitFor("filename metadata review", async () => await cdp.evaluate("!document.querySelector('#metadata_repair_modal').hidden && document.querySelector('#metadata_repair_rows').textContent.includes('Legacy Song - Extended Mix')"));
+            const repairPreview=await cdp.evaluate("document.querySelector('#metadata_repair_rows').textContent");
+            assert.match(repairPreview,/Legacy Artist/);assert.match(repairPreview,/Legacy Song - Extended Mix/);
+            await captureScreenshot(cdp,"desktop-metadata-repair-review");
+            await cdp.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(120);
+            const repairMobile=await cdp.evaluate("(()=>{const modal=document.querySelector('#metadata_repair_modal').getBoundingClientRect();return {width:document.documentElement.scrollWidth,viewport:innerWidth,modalLeft:modal.left,modalRight:modal.right,modalWidth:modal.width,visible:!document.querySelector('#metadata_repair_modal').hidden}})()");
+            assert.equal(repairMobile.visible,true);assert.ok(repairMobile.width<=repairMobile.viewport+1,`metadata review overflows mobile: ${JSON.stringify(repairMobile)}`);assert.ok(repairMobile.modalLeft>=0&&repairMobile.modalRight<=repairMobile.viewport+1,`metadata review modal is clipped: ${JSON.stringify(repairMobile)}`);
+            await captureScreenshot(cdp,"mobile-metadata-repair-review");
+            await cdp.send("Emulation.setDeviceMetricsOverride",{width:1366,height:768,deviceScaleFactor:1,mobile:false});await sleep(120);
+            await cdp.evaluate("document.querySelector('#metadata_repair_apply').click()");
+            await waitFor("filename metadata applied", async () => await cdp.evaluate("document.querySelector('#metadata_repair_modal').hidden && document.querySelector('#connection_details')?.dataset.phase==='ready'"));
+            const repaired=(await (await fetch(`${base}/api/library`,{headers:{cookie}})).json()).songs[legacyRepairTrackId];
+            assert.equal(repaired.artist,"Legacy Artist");assert.equal(repaired.title_override,"Legacy Song - Extended Mix");
+            assert.equal(Object.values((await (await fetch(`${base}/api/library`,{headers:{cookie}})).json()).songs).every(song=>song.artist&&song.album),true,"all distinct same-name tracks should remain distinguishable after the targeted repair");
         }
 
         await cdp.evaluate("document.querySelector('#library_content tbody tr button[data-action=more]').click()");

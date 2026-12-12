@@ -216,10 +216,11 @@ def _canonical_to_legacy_view(canonical: dict, user_id: str = DEFAULT_USER_ID) -
             songs[source_id] = song
         elif user_id != DEFAULT_USER_ID:
             song = dict(song)
-            song.update({"favorite": False, "title_override": None, "album_override": None, "play_count": 0, "last_played_at": ""})
+            song.update({"favorite": False, "title_override": None, "album_override": None, "artist_override": None, "play_count": 0, "last_played_at": ""})
             songs[source_id] = song
         song = dict(songs[source_id])
         song["album"] = str(song.get("album_override") or song.get("album") or "")
+        song["artist"] = str(song.get("artist_override") or song.get("artist") or "")
         songs[source_id] = song
     view = {
         "songs": songs,
@@ -271,12 +272,14 @@ def _legacy_view_to_canonical(lib_view: dict, user_id: str = DEFAULT_USER_ID) ->
     )
     for source_id, raw_song in (lib_view.get("songs") or {}).items():
         song = dict(raw_song) if isinstance(raw_song, dict) else {}
-        user_state[str(source_id)] = {key: song.get(key) for key in ("favorite", "title_override", "album_override", "play_count", "last_played_at", "original_filename")}
-        # Keep shared catalog metadata separate from per-user title/album overrides and stats.
+        user_state[str(source_id)] = {key: song.get(key) for key in ("favorite", "title_override", "album_override", "artist_override", "play_count", "last_played_at", "original_filename")}
+        # Keep shared catalog metadata separate from per-user metadata overrides and stats.
         prior = dict(catalog_songs.get(str(source_id)) or {})
-        metadata = {key: value for key, value in song.items() if key not in {"favorite", "title_override", "album_override", "play_count", "last_played_at", "original_filename"}}
+        metadata = {key: value for key, value in song.items() if key not in {"favorite", "title_override", "album_override", "artist_override", "play_count", "last_played_at", "original_filename"}}
         if song.get("album_override"):
             metadata["album"] = prior.get("album") or ""
+        if song.get("artist_override"):
+            metadata["artist"] = prior.get("artist") or ""
         prior.update(metadata)
         catalog_songs[str(source_id)] = prior
     states[user_id] = user_state
@@ -456,6 +459,15 @@ def _fallback_audio_check(path: str, extension: str, title: str) -> tuple[str, s
         except (wave.Error, OSError):
             raise HTTPException(status_code=415, detail={"code": "audio_unreadable", "message": f"Could not read audio data: {os.path.basename(path)}"})
     return title, "", "", duration
+
+
+def _filename_metadata_fallback(original_filename: str) -> tuple[str, str]:
+    """Return conservative Artist/Title filename fallback, preserving later separators."""
+    stem = os.path.splitext(os.path.basename(str(original_filename or "")))[0].strip()
+    artist, separator, title = stem.partition(" - ")
+    if separator and artist.strip() and title.strip():
+        return artist.strip(), title.strip()
+    return "", stem or "Untitled track"
 
 
 def _extract_embedded_artwork(path: str) -> tuple[bytes, str] | None:
@@ -1208,8 +1220,9 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
                     uncommitted_media_paths.add(destination)
                 temp_paths.remove(temp_path)
 
-            title = os.path.splitext(original_name)[0].strip() or "Untitled track"
-            artist = ""
+            filename_artist, filename_title = _filename_metadata_fallback(original_name)
+            title = filename_title
+            artist = filename_artist
             album = ""
             duration_seconds = 0
             try:
@@ -1224,8 +1237,8 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
                     title, artist, album, duration_seconds = _fallback_audio_check(audio_path, storage_extension, title)
                 else:
                     tags = audio.tags or {}
-                    title = str((tags.get("title") or [title])[0])
-                    artist = str((tags.get("artist") or [""])[0])
+                    title = str((tags.get("title") or [filename_title])[0]).strip() or filename_title
+                    artist = str((tags.get("artist") or [filename_artist])[0]).strip() or filename_artist
                     album = str((tags.get("album") or [""])[0])
                     duration_seconds = int(float(getattr(audio.info, "length", 0) or 0))
             except ImportError:
@@ -1235,6 +1248,10 @@ async def api_library_import(request: Request, files: list[UploadFile] = File(..
                 raise
             except Exception as exc:
                 raise HTTPException(status_code=415, detail={"code": "audio_unreadable", "message": f"Could not read audio file: {original_name}"}) from exc
+            if not artist:
+                artist = filename_artist
+            if not title:
+                title = filename_title
             artwork_filename = ""
             artwork_mime = ""
             artwork = _extract_embedded_artwork(os.path.join(SONGS_DIR, filename))
@@ -2088,6 +2105,80 @@ def api_playlist_delete(request: Request, playlist_type: str, playlist_id: str):
     })
 
 
+def _filename_metadata_proposal(track_id: str, song: dict) -> dict:
+    original_filename = str(song.get("original_filename") or "")
+    fallback_artist, fallback_title = _filename_metadata_fallback(original_filename)
+    stem = os.path.splitext(os.path.basename(original_filename))[0].strip()
+    has_separator = bool(fallback_artist and fallback_title and " - " in stem)
+    current_title = str(song.get("title_override") or song.get("title") or "").strip()
+    current_artist = str(song.get("artist_override") or song.get("artist") or "").strip()
+    title_missing = current_title.casefold() in {"", "unknown", "unknown title", "untitled track"}
+    artist_missing = current_artist.casefold() in {"", "unknown", "unknown artist"}
+    title_is_filename = current_title.casefold() == stem.casefold()
+    suggested_title = None
+    suggested_artist = None
+    if not song.get("title_override") and has_separator and (title_missing or title_is_filename):
+        suggested_title = fallback_title
+    if not song.get("artist_override") and has_separator and artist_missing:
+        suggested_artist = fallback_artist
+    return {
+        "track_id": track_id,
+        "original_filename": original_filename,
+        "current_title": current_title,
+        "current_artist": current_artist,
+        "suggested_title": suggested_title,
+        "suggested_artist": suggested_artist,
+        "reason": "filename_fallback" if suggested_title or suggested_artist else "no_safe_change",
+    }
+
+
+@app.post("/api/library/metadata/filename-preview")
+async def api_filename_metadata_preview(request: Request):
+    payload = await request.json()
+    raw_ids = payload.get("track_ids") if isinstance(payload, dict) else None
+    if not isinstance(raw_ids, list) or len(raw_ids) > 500 or any(not isinstance(value, str) for value in raw_ids):
+        _raise_bad_request(request, "invalid_track_ids", "track_ids must be an array of at most 500 track IDs")
+    lib = CatalogService.load_user_library(_effective_user_id(request))
+    songs = lib.get("songs") if isinstance(lib.get("songs"), dict) else {}
+    rows = [_filename_metadata_proposal(track_id, songs[track_id]) for track_id in dict.fromkeys(raw_ids) if isinstance(songs.get(track_id), dict)]
+    return JSONResponse({"tracks": rows})
+
+
+@app.post("/api/library/metadata/filename-apply")
+async def api_filename_metadata_apply(request: Request):
+    payload = await request.json()
+    updates = payload.get("updates") if isinstance(payload, dict) else None
+    if not isinstance(updates, list) or len(updates) > 500 or any(not isinstance(row, dict) or not isinstance(row.get("track_id"), str) for row in updates):
+        _raise_bad_request(request, "invalid_metadata_updates", "updates must be an array of at most 500 track metadata choices")
+    lib = CatalogService.load_user_library(_effective_user_id(request))
+    songs = lib.get("songs") if isinstance(lib.get("songs"), dict) else {}
+    applied = 0
+    skipped = 0
+    for update in updates:
+        track_id = update["track_id"]
+        song = songs.get(track_id)
+        if not isinstance(song, dict):
+            skipped += 1
+            continue
+        proposal = _filename_metadata_proposal(track_id, song)
+        changed = False
+        for field, override_key in (("title", "title_override"), ("artist", "artist_override")):
+            chosen = update.get(field)
+            suggested = proposal.get("suggested_" + field)
+            if chosen is None:
+                continue
+            if not isinstance(chosen, str) or not suggested or chosen != suggested:
+                skipped += 1
+                continue
+            song[override_key] = chosen
+            song[field] = chosen
+            changed = True
+        applied += int(changed)
+    if applied:
+        CatalogService.save_user_library(lib, _effective_user_id(request))
+    return JSONResponse({"applied": applied, "skipped": skipped})
+
+
 @app.patch('/api/songs/{video_id}')
 def api_song_patch(request: Request, video_id: str, payload: dict = Body(...)):
     if not VIDEO_ID_RE.match(video_id):
@@ -2096,12 +2187,17 @@ def api_song_patch(request: Request, video_id: str, payload: dict = Body(...)):
     values = payload if isinstance(payload, dict) else {}
     override = values.get("title_override")
     album_override = values.get("album_override")
+    artist_override = values.get("artist_override")
     if "title_override" in values and override is not None and not isinstance(override, str):
         _raise_bad_request(request, "invalid_title_override", "title_override must be string or null")
     if "album_override" in values and album_override is not None and not isinstance(album_override, str):
         _raise_bad_request(request, "invalid_album_override", "album_override must be string or null")
+    if "artist_override" in values and artist_override is not None and not isinstance(artist_override, str):
+        _raise_bad_request(request, "invalid_artist_override", "artist_override must be string or null")
     if isinstance(album_override, str) and len(album_override.strip()) > 200:
         _raise_bad_request(request, "invalid_album_override", "album_override must be 200 characters or fewer")
+    if isinstance(artist_override, str) and len(artist_override.strip()) > 200:
+        _raise_bad_request(request, "invalid_artist_override", "artist_override must be 200 characters or fewer")
 
     user_id = _effective_user_id(request)
     lib = CatalogService.load_user_library(user_id)
@@ -2121,9 +2217,15 @@ def api_song_patch(request: Request, video_id: str, payload: dict = Body(...)):
             canonical = lib.get("_canonical") if isinstance(lib.get("_canonical"), dict) else {}
             base_song = ((canonical.get("catalog") or {}).get("songs") or {}).get(video_id)
             songs[video_id]["album"] = str((base_song or {}).get("album") or "")
+    if "artist_override" in values:
+        songs[video_id]["artist_override"] = artist_override.strip() if isinstance(artist_override, str) and artist_override.strip() else None
+        if not songs[video_id]["artist_override"]:
+            canonical = lib.get("_canonical") if isinstance(lib.get("_canonical"), dict) else {}
+            base_song = ((canonical.get("catalog") or {}).get("songs") or {}).get(video_id)
+            songs[video_id]["artist"] = str((base_song or {}).get("artist") or "")
 
     CatalogService.save_user_library(lib, user_id)
-    return JSONResponse({"ok": True, "album_override": songs[video_id].get("album_override")})
+    return JSONResponse({"ok": True, "album_override": songs[video_id].get("album_override"), "artist_override": songs[video_id].get("artist_override")})
 
 
 @app.patch('/api/songs/{video_id}/favorite')

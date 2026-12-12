@@ -135,6 +135,37 @@ class MetadataImportTests(unittest.TestCase):
         self.assertEqual(track["title"], "Browser Fixture 01")
         self.assertEqual(track["duration_seconds"], 1)
 
+    def test_import_uses_filename_fallback_for_missing_tags_and_preserves_later_title_separators(self):
+        fixture = io.BytesIO()
+        with wave.open(fixture, "wb") as audio:
+            audio.setnchannels(1)
+            audio.setsampwidth(2)
+            audio.setframerate(8000)
+            audio.writeframes(b"\x12\x00" * 8000)
+
+        response = self.client.post(
+            "/api/library/import",
+            files={"files": ("  Artist Name - Song - Extended Mix.wav", fixture.getvalue(), "audio/wav")},
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        track_id = response.json()["imported"][0]["track_id"]
+        track = self.client.get("/api/library").json()["songs"][track_id]
+        self.assertEqual(track["artist"], "Artist Name")
+        self.assertEqual(track["title"], "Song - Extended Mix")
+
+    def test_valid_embedded_tags_take_precedence_over_filename_fallback(self):
+        response = self.client.post(
+            "/api/library/import",
+            files={"files": ("Filename Artist - Filename Title.mp3", tagged_mp3_fixture(png_fixture()), "audio/mpeg")},
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        track_id = response.json()["imported"][0]["track_id"]
+        track = self.client.get("/api/library").json()["songs"][track_id]
+        self.assertEqual(track["artist"], "Synthetic Artist")
+        self.assertEqual(track["title"], "Synthetic Title")
+
     def test_artwork_extraction_recognizes_each_supported_image_signature(self):
         fixtures = (
             ("jpeg", b"\xff\xd8\xffsynthetic-jpeg", "image/jpeg"),
