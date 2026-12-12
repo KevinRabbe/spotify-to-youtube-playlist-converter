@@ -77,10 +77,12 @@ body.app-console {
 .app-console .rail-item:hover { background:#28323d; }
 .app-console .rail-item.active { background:var(--selected);border-color:var(--collection-teal-bg);color:var(--collection-teal-fg); }
 .app-console .ri-ic { display:grid;place-items:center;width:22px;height:22px;background:none;border:0;border-radius:0;flex:none; }
-.app-console .rail-foot { margin-top:auto;padding:0 6px;font-size:12px;min-height:0; }
+.app-console .rail-foot { display:grid;gap:4px;margin-top:auto;padding:0 6px;font-size:12px;min-height:0; }
+.app-console .rail-utility-nav { display:grid;gap:4px; }
 .app-console .rail-shortcuts { display:grid;gap:4px;border-top:1px solid #38434f;padding-top:12px; }
 .app-console .rail-label { color:var(--text-tertiary);font-size:11px;text-transform:uppercase;letter-spacing:.07em;padding:0 9px 5px;font-weight:600; }
 .app-console #pinned_shortcuts { display:grid;gap:4px; }
+.app-console .rail-playlists-label { padding-top:8px; }
 .app-console #pinned_shortcuts .rail-item { font-size:13px; }
 .app-console .ri-tx { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .app-console .rail-compact { padding:12px 6px; }

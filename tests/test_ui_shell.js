@@ -95,6 +95,17 @@ test("approved shell bindings and distinct playlist search are present",()=>{
     assert.ok(html.includes('playPlaylistRows(data,rows,rows[idx].video_id)'));
     assert.ok(!html.includes("setInspectorHidden("));
 });
+test("desktop navigation follows the approved core, collections and utility groups",()=>{
+    const core=html.slice(html.indexOf('<nav class="rail-nav">'),html.indexOf('</nav>',html.indexOf('<nav class="rail-nav">')));
+    const order=["nav_home","nav_library","nav_playlists","nav_stats"].map(id=>core.indexOf(`id="${id}"`));
+    assert.ok(order.every((index,indexOf)=>index>=0&&(indexOf===0||index>order[indexOf-1])));
+    const collections=html.indexOf('<div class="rail-shortcuts">');
+    const utilities=html.indexOf('<nav class="rail-utility-nav"');
+    assert.ok(collections>=0&&utilities>collections);
+    assert.match(html.slice(collections,utilities),/Your collections[\s\S]*id="nav_favorites"[\s\S]*id="pinned_shortcuts_heading"[\s\S]*>Playlists</);
+    assert.match(html.slice(utilities,html.indexOf('</nav>',utilities)),/id="nav_import"[\s\S]*id="nav_account"/);
+    assert.match(html,/heading\.hidden = !allPlaylists\.some\(playlist => playlist\.pinned\)/);
+});
 test("desktop shell separates global music search from Library-only filtering",()=>{
     const css=fs.readFileSync(path.join(__dirname,"../static/ui-shell.css"),"utf8");
     assert.match(html,/<button class="global-search-trigger" id="btn_global_search"[^>]*>[^<]*<span class="global-search-icon"[^>]*><\/span><span>Search your music<\/span><kbd>Ctrl K<\/kbd>/);

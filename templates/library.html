@@ -27,22 +27,29 @@
                 <button class="rail-item active" id="nav_library" type="button" title="Library">
                     <span class="ri-ic" data-icon="music"></span><span class="ri-tx">Library</span>
                 </button>
-                <button class="rail-item" id="nav_import" type="button" title="Import music">
-                    <span class="ri-ic" data-icon="upload"></span><span class="ri-tx">Import music</span>
-                </button>
                 <button class="rail-item" id="nav_playlists" type="button" title="Playlists">
                     <span class="ri-ic" data-icon="list"></span><span class="ri-tx">Playlists</span>
                 </button>
                 <button class="rail-item" id="nav_stats" type="button" title="Stats">
                     <span class="ri-ic" data-icon="stats"></span><span class="ri-tx">Statistics</span>
                 </button>
-                <button class="rail-item" id="nav_account" type="button" title="Account and settings">
-                    <span class="ri-ic" data-icon="settings"></span><span class="ri-tx">Settings</span>
-                </button>
             </nav>
 
-            <div class="rail-shortcuts"><div class="rail-label">Shortcuts</div><button class="rail-item" id="nav_favorites" type="button" title="Favorites"><span class="ri-ic" data-icon="heart"></span><span class="ri-tx">Favorites</span></button><div id="pinned_shortcuts"></div></div>
+            <div class="rail-shortcuts">
+                <div class="rail-label">Your collections</div>
+                <button class="rail-item" id="nav_favorites" type="button" title="Favorites"><span class="ri-ic" data-icon="heart"></span><span class="ri-tx">Favorites</span></button>
+                <div class="rail-label rail-playlists-label" id="pinned_shortcuts_heading" hidden>Playlists</div>
+                <div id="pinned_shortcuts" aria-label="Pinned playlists"></div>
+            </div>
             <div class="rail-foot">
+                <nav class="rail-utility-nav" aria-label="Utilities">
+                    <button class="rail-item" id="nav_import" type="button" title="Import music">
+                        <span class="ri-ic" data-icon="upload"></span><span class="ri-tx">Import music</span>
+                    </button>
+                    <button class="rail-item" id="nav_account" type="button" title="Account and settings">
+                        <span class="ri-ic" data-icon="settings"></span><span class="ri-tx">Settings</span>
+                    </button>
+                </nav>
                 <div class="rail-hint" id="rail_hint"></div>
             </div>
         </aside>
@@ -1578,6 +1585,7 @@
 
         function renderPinnedShortcuts() {
             const target = $("#pinned_shortcuts");
+            const heading = $("#pinned_shortcuts_heading");
             target.replaceChildren();
             const allPlaylists=[...(state.playlists||[]),...(state.smartPlaylists||[]).map(item=>({...item,type:"smart"}))];
             for (const playlist of allPlaylists.filter(item => item.pinned)) {
@@ -1593,6 +1601,7 @@
                 });
                 target.appendChild(button);
             }
+            heading.hidden = !allPlaylists.some(playlist => playlist.pinned);
         }
 
         function syncPlayerIcons() {
