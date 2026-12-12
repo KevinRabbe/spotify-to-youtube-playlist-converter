@@ -4332,7 +4332,7 @@
             closeRowMenu();
         });
         window.addEventListener("keydown", (e) => {
-            if (e.key === "Escape") { if (!$("#smart_modal").hidden) { closeSmartPlaylistEditor(); return; } closeRowMenu(); closeModal(); closeDeleteModal(); closeAddModal(); closeTagsModal(); closeHomePreferences(); closePlaylistBuilder(); }
+            if (e.key === "Escape") { if (!$("#smart_modal").hidden) { closeSmartPlaylistEditor(); return; } closeRowMenu(); closeModal(); closeDeleteModal(); closeAddModal(); closeTagsModal(); closeTrackMetadataEditor(); closeHomePreferences(); closePlaylistBuilder(); }
         });
         window.addEventListener("pagehide",()=>finishListeningEvent(false,false));
         window.addEventListener("online",()=>listeningOutbox.flush());
