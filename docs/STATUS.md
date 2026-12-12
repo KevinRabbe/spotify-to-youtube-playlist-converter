@@ -1,5 +1,11 @@
 # Project status
 
+## V2 implementation update — website Import workspace (2026-12-12)
+
+- Commit `98206aa` adds a single Import navigation destination and central website workspace with staged file/folder review, per-file destination collections, progress/cancel, server metadata/hash results, duplicate reuse, and failed-group retry. Import copies audio into managed server storage; it leaves the selected original files in place. Website library removal defaults to removing the account's library and playlist references while keeping managed audio; permanent server-file deletion remains a separate admin-only choice.
+- The 120-track isolated Chrome workflow passed through actual upload, cross-collection deduplication, filename-conflict skip/keep, and safe removal. The removal UI regression confirms the catalog entry is removed while the managed audio file remains. Node DOM tests passed 47/47 and visual desktop/staged screenshots were inspected. Physical phone was not used.
+- Import remains partial under V2: optional subset album/tags/multiple-playlist organization, quota/space preflight and granular per-file failure recovery are outstanding. Full matching selection beyond rendered Library rows also remains open. See `docs/V2_PROGRESS.md` and `docs/VERIFICATION.md` for evidence.
+
 ## Active V2 UX & QoL goal — documentation checkpoint (2026-12-12)
 
 - Owner-approved V2 design is now checked into `docs/MUSIC_LIBRARY_V2_UX_QOL_SPEC.md`; `docs/V2_ACCEPTANCE.md` adds requirement IDs, explicit screen structures, negative acceptance criteria, data/workflow contracts and mandatory gates. AGENTS.md directs the implementation agent to both.
