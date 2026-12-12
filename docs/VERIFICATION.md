@@ -1,5 +1,13 @@
 # Verification plan: M4–M9
 
+## Staged audio preview and corrupt-file checkpoint — 2026-12-12 (`782c539`)
+
+- `$env:PYTHONPATH='tests'; $env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 97 passed; 1 environment-related Windows symlink-fixture skip. The new malformed WAV test confirms the import is rejected with `audio_unreadable`, leaves the catalog unchanged and removes the server staging file.
+- `node --test tests/test_browser_audio.js tests/test_ui_shell.js` — 53/53. `node --check tests/browser_smoke.cjs`, `git diff --check`, and `.\.venv\Scripts\python.exe -m py_compile main.py database.py` passed.
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks. Staged valid WAVs display filename title suggestions and browser-read 0:03 duration; embedded tags and definitive validity are explicitly shown as server-checked during import. Mobile review verifies the preview row stays within the 390px viewport. The full import/organization, metadata, playback and library workflows completed with 0 JS exceptions and no measured horizontal overflow.
+- `docs/V2_EVIDENCE/current/mobile-import-audio-preview.png` was inspected; screenshot outputs are ignored. No live library, database, or phone was used. `782c539` is pushed to `origin/ui/website-shell`.
+- Still partial: browser-dependent duration is not a full embedded-tag preview or definitive validity check; the server remains authoritative during import. Unsupported codecs, malformed-format matrix, quota/concurrency/assignment fault recovery and cancellation remain open. This is not a V2 release candidate.
+
 ## Account-scoped manual metadata editor checkpoint — 2026-12-12 (`6bfac78`)
 
 - At backend checkpoint `8a63a9d`, `$env:PYTHONPATH='tests'; $env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 96 passed; 1 environment-related Windows symlink-fixture skip. The API now enforces 200-character title overrides, consistent with artist and album validation.

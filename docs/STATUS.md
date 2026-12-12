@@ -1,5 +1,12 @@
 # Project status
 
+## V2 staged audio review — checkpoint `782c539` (2026-12-12)
+
+- Website Import now shows a conservative filename title/artist suggestion and browser-readable duration for formats the current browser can preview. The UI states clearly that embedded tags and definitive audio validity are read by the server during import; a browser codec limitation does not block server validation.
+- A malformed WAV regression confirms the server rejects corrupt audio with no catalog changes or leftover staging file. The 120-track Chrome workflow verifies the 3-second WAV preview, mobile row bounds and the downstream import, organization, metadata and playback flows.
+- Full Python suite: 97 passed, 1 environment-related Windows symlink-fixture skip. Browser audio/UI suite: 53/53. Desktop/mobile screenshots were visually inspected; no physical phone was used. Commit `782c539` is pushed.
+- V2 import remains partial: embedded tags are not shown before import; unsupported-format, quota/concurrency, cancellation and partial-organization recovery matrices remain open.
+
 ## V2 account-scoped manual metadata editor — checkpoint `6bfac78` (2026-12-12)
 
 - The Library row menu now offers **Edit metadata** for account-scoped title, artist and album overrides. Blank values restore the shared catalog value; the editor is available at desktop and mobile widths and closes with Escape.
