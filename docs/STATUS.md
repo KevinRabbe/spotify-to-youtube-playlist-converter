@@ -1,5 +1,11 @@
 # Project status
 
+## Android playlist snapshot downloads — checkpoint `b5a7a7a` (2026-12-12)
+
+- Scoped bulk Download is also available on manual playlist details and resolved smart/Home collection snapshots. The same safe preflight reports the exact snapshot and eligible/local counts before starting.
+- The isolated emulator workflow now verifies whole-library, selected-track and manual-playlist preflights, then completes a hash-verified transfer and safe local removal. The updated debug APK is [app-debug.apk](../android/app/build/outputs/apk/debug/app-debug.apk), SHA-256 `F5D357C48F004DE8DE4868C4D03E98BAEEE7199E7C655978229026A33549D719`.
+- This adds no Android administration or import behavior. The physical Pixel remains untouched; install is pending final acceptance.
+
 ## Android scoped bulk downloads — checkpoint `a61d7a3` (2026-12-12)
 
 - Android Library now offers **Download all songs** for the full library and a scoped download action for the currently visible collection/filter. Selection mode also offers **Download selected**. Every bulk action uses the existing file verification, storage estimate, Wi-Fi policy and sequential/cancellable download path. Tracks without a verified server hash/size are skipped with an explicit status; server originals are not changed.
