@@ -783,3 +783,13 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Rendered screenshot | Pass | `mobile-playlist-builder-playlist.png` was inspected from the 390×844 Chrome capture directory recorded in `STATUS.md`; titles and row controls are readable without truncation. |
 | Reusable frontend regression | Pass | `node --check tests/browser_smoke.cjs`, `node --test tests/test_ui_shell.js` (46/46) and `git diff --check` passed. |
 | Scope | Verified | The emulator integration generated its own account, HTTPS certificate and synthetic WAV under a temporary directory. No production library or physical phone was accessed. The integration script now serializes PEM material without depending on newer .NET PEM-export extensions. |
+
+## 2026-12-12 — V2 website Home, Library and Playlists checkpoint (`fe8f226`)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Reusable website regression | Pass | `node tests/test_ui_shell.js` — 47/47. `node --check tests/browser_smoke.cjs` and `git diff --check` passed. |
+| Isolated website integration | Pass | `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — complete FastAPI/Chrome workflow passed with 120 synthetic tracks, 0 JavaScript exceptions, zero horizontal overflow, account-scoped Home shortcut save/defaults, full 22-track Rediscover queue, empty Home and playlist creation flows, playlist type filters and account-remembered grid/list mode. |
+| Visual review | Pass for W01/W03; partial for W02 | Chrome captures at 1366×768, 1920×1080 and 390×844 were visually inspected. Home now uses configured quick access, featured Rediscover and compact ordered previews; empty Home onboarding and full-width empty playlist overview were inspected. The mobile Library table measures 340px in a 340px content viewport and its controls collapse on demand. W02's separate single-entry Import workspace remains open under W06. Current synthetic captures are local under the ignored `docs/V2_EVIDENCE/current/` directory. |
+| Android emulator regression | Pass | From `android/`, `JAVA_HOME=F:\android_studio\jbr`, `ANDROID_SERIAL=emulator-5554`: `gradlew.bat :app:connectedQaAndroidTest :app:testQaUnitTest :app:assembleDebug --console=plain` succeeded on the Android 17 `Pixel_9_Pro_XL` AVD. Instrumentation: 38 cases, 0 failures/errors, 5 explicit harness/process-death skips. JVM: 79/79. Debug APK assembled at `android/app/build/outputs/apk/debug/app-debug.apk`. |
+| Scope | Verified | Browser data was isolated synthetic FastAPI state. Android tests were pinned to `emulator-5554`; no physical Pixel was targeted. The website-only checkpoint has been pushed to `ui/website-shell`. Physical device acceptance remains pending. |
