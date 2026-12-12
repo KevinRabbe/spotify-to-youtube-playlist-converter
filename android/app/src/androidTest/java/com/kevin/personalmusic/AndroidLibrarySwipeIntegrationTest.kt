@@ -144,6 +144,34 @@ class AndroidLibrarySwipeIntegrationTest {
         fixture = api.loadLibrary().tracks.single()
         assertEquals("The favorite toggle should be reversible", false, fixture.favorite)
 
+        val bulkPlaylistId = api.createManualPlaylist("AVD bulk download fixture")
+        api.addTrackToPlaylist(bulkPlaylistId, fixture.id)
+        val playlistSnapshot = api.loadLibrary()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            MainActivity::class.java.getDeclaredField("playlists").apply { isAccessible = true }.set(activity, playlistSnapshot.playlists)
+            MainActivity::class.java.getDeclaredMethod("renderDestination", String::class.java).apply { isAccessible = true }
+                .invoke(activity, "playlists")
+        }
+        onElement { contentDescription == "Playlists" }.click()
+        checkNotNull(device.wait(Until.findObject(By.desc("Open AVD bulk download fixture")), 5_000L)) {
+            "The synthetic manual playlist did not render."
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Download 1 track")), 5_000L)) {
+            "The playlist detail did not expose a scoped bulk-download action."
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Download 1 track from playlist AVD bulk download fixture?")), 5_000L)) {
+            "Playlist download did not identify its snapshot and use the shared preflight."
+        }
+        checkNotNull(device.findObject(By.textContains("Selected: 1 track"))) {
+            "Playlist preflight did not report its selected track count."
+        }
+        checkNotNull(device.findObjects(By.clazz(Button::class.java))
+            .firstOrNull { it.text?.equals("Cancel", ignoreCase = true) == true }) {
+            "Could not cancel the playlist download preflight."
+        }.click()
+
         onElement { contentDescription == "Downloads" }.click()
         checkNotNull(device.wait(Until.findObject(By.textContains("free in app storage")), 5_000L)) {
             "The Downloads screen did not show actual free app-storage space separately from downloaded music."
@@ -187,16 +215,16 @@ class AndroidLibrarySwipeIntegrationTest {
             )
 
             onElement { contentDescription == "Downloads" }.click()
-            val playlistId = api.createManualPlaylist("AVD offline-reference fixture")
-            api.addTrackToPlaylist(playlistId, fixture.id)
-            val playlistSnapshot = api.loadLibrary()
-            val playlist = checkNotNull(playlistSnapshot.playlists.singleOrNull { it.id == playlistId })
+            val offlinePlaylistId = api.createManualPlaylist("AVD offline-reference fixture")
+            api.addTrackToPlaylist(offlinePlaylistId, fixture.id)
+            val offlinePlaylistSnapshot = api.loadLibrary()
+            val playlist = checkNotNull(offlinePlaylistSnapshot.playlists.singleOrNull { it.id == offlinePlaylistId })
             offlineStore.setPlaylistSync(api.savedAccountId(), playlist, true)
             offlineStore.download(api, api.savedAccountId(), fixture, "playlist", playlist.id)
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
                     .filterIsInstance<MainActivity>().single()
-                MainActivity::class.java.getDeclaredField("playlists").apply { isAccessible = true }.set(activity, playlistSnapshot.playlists)
+                MainActivity::class.java.getDeclaredField("playlists").apply { isAccessible = true }.set(activity, offlinePlaylistSnapshot.playlists)
                 MainActivity::class.java.getDeclaredMethod("renderDestination", String::class.java).apply { isAccessible = true }
                     .invoke(activity, "downloads")
             }

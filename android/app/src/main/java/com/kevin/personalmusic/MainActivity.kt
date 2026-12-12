@@ -782,6 +782,13 @@ class MainActivity : ComponentActivity() {
         body.addView(playCollectionAction(homeCollectionTracks.size) { playTracks(homeCollectionTracks, null, homeCollectionTitle) }.apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 8.dp }
         })
+        if (!offlineMode && homeCollectionTracks.isNotEmpty()) {
+            body.addView(AndroidUi.action(this, "Download ${CountLabels.tracks(homeCollectionTracks.size)}", primary = true) {
+                confirmDownloadTracks(homeCollectionTracks, "collection $homeCollectionTitle")
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 6.dp }
+            })
+        }
         if (homeCollectionTracks.isEmpty()) body.addView(emptyState("This collection is empty", "Return to Home and choose another collection."))
         homeCollectionTracks.forEach { track -> body.addView(trackRow(track, showDownload = !offlineMode) { playTracks(homeCollectionTracks, track.id, homeCollectionTitle) }) }
     }
@@ -1200,7 +1207,12 @@ class MainActivity : ComponentActivity() {
             if (selected) {
                 card.addView(AndroidUi.divider(this))
                 if (ordered.isEmpty()) card.addView(emptyState("This playlist is empty", "Add tracks from the browser playlist builder."))
-                else ordered.forEach { track -> card.addView(trackRow(track, showDownload = false) { playTracks(ordered, track.id, playlist.name) }) }
+                else {
+                    if (!offlineMode) card.addView(AndroidUi.action(this, "Download ${CountLabels.tracks(ordered.size)}", primary = true) {
+                        confirmDownloadTracks(ordered, "playlist ${playlist.name}")
+                    }.apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 5.dp; bottomMargin = 7.dp } })
+                    ordered.forEach { track -> card.addView(trackRow(track, showDownload = false) { playTracks(ordered, track.id, playlist.name) }) }
+                }
             }
             body.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10.dp })
         }
