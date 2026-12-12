@@ -588,10 +588,14 @@ async function main() {
         assert.equal(library.rows, Math.min(fixtureCount, 200), `Library should render one bounded initial page from ${fixtureCount} imported tracks`);
         await cdp.evaluate("(()=>{const sort=document.querySelector('#song_sort');sort.value='az';sort.dispatchEvent(new Event('change',{bubbles:true}))})()");
         assert.equal(await cdp.evaluate(`localStorage.getItem(${JSON.stringify(`sp_lite_library_sort:${apiLibrary.context.user_id}`)})`),"az","Library sort should persist under the signed-in account key");
+        await cdp.evaluate("(()=>{const album=document.querySelector('#library_column_album');album.checked=false;album.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        assert.equal(await cdp.evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(`sp_lite_library_columns:${apiLibrary.context.user_id}`)})).includes('album')`),false,"Library column selection should persist under the signed-in account key");
         await cdp.send("Page.reload");
         await waitFor("Library sort preference reload",async()=>await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready'"));
         await cdp.evaluate("document.querySelector('#nav_library').click()");
-        await waitFor("Library restores saved sort",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden&&document.querySelector('#song_sort').value==='az'"));
+        await waitFor("Library restores saved preferences",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden&&document.querySelector('#song_sort').value==='az'&&document.querySelector('#library_column_album').checked===false&&document.querySelector('th[data-library-column=album]').hidden"));
+        await cdp.evaluate("document.querySelector('#library_columns_reset').click()");
+        assert.equal(await cdp.evaluate("document.querySelector('#library_column_album').checked&&document.querySelector('th[data-library-column=album]').hidden===false"),true,"Library column reset should restore the useful defaults");
         await cdp.evaluate("(()=>{const sort=document.querySelector('#song_sort');sort.value='recent';sort.dispatchEvent(new Event('change',{bubbles:true}))})()");
         await cdp.evaluate("(()=>{const search=document.querySelector('#search');search.value='Northbound';search.dispatchEvent(new Event('input',{bubbles:true}));const filter=document.querySelector('#song_filter');filter.value='all';filter.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#library_content tbody tr .library-title-select')?.click();const view=document.querySelector('#view_library');view.scrollTop=Math.min(240,view.scrollHeight-view.clientHeight)})()");
         await waitFor("Library selection saved before search",async()=>await cdp.evaluate("document.querySelector('#library_content tbody tr[aria-selected=true]')"));
@@ -1368,6 +1372,7 @@ async function main() {
         await cdp.send("Page.navigate", { url: base });
         await waitFor("regular account session", async () => await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready' && document.querySelector('#nav_account')"));
         assert.equal(await cdp.evaluate("document.querySelector('#song_sort').value"),"recent","Library sort must not leak between accounts");
+        assert.equal(await cdp.evaluate("document.querySelector('#library_column_album').checked"),true,"Library columns must not leak between accounts");
         await cdp.evaluate("document.querySelector('#nav_account').click()");
         await waitFor("regular-user access settings", async () => await cdp.evaluate("!document.querySelector('#view_account').hidden && document.querySelector('#account_identity')?.textContent.includes('browser-reader') && document.querySelector('#account_devices')?.children.length>0 && document.querySelector('#account_open_admin').hidden"));
         const regularSettings = await cdp.evaluate(`(() => ({username:document.querySelector('#account_identity').textContent.trim(),adminEntryHidden:document.querySelector('#account_open_admin').hidden,adminViewHidden:document.querySelector('#view_admin').hidden,adminUsers:document.querySelector('#account_users').textContent,ownStorageVisible:!!document.querySelector('#account_storage_usage')?.textContent.trim(),adminStorageRows:document.querySelectorAll('#server_storage_accounts [data-storage-user-limit]').length}))()`);
