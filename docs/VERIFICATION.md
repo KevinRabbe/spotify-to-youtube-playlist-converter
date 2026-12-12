@@ -803,3 +803,11 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Rendered Import workspace | Pass for current states | Actual Chrome captures at desktop 1366×768 show empty and staged review states; the 390×844 responsive staged view was inspected. The desktop workspace clearly says import copies audio and leaves original files in place. Screenshots are ignored local synthetic evidence under `docs/V2_EVIDENCE/current/`. |
 | Android swipe feature | Previously emulator-verified | Existing Android implementation exposes right-swipe favorite toggle and left-swipe confirmed library removal, with an explicit More-menu action. The prior isolated HTTPS/UI Automator run verified favorite-on/off, removal, and source/server-file preservation. No Android source changed in this checkpoint and the physical phone was not accessed. |
 | Scope still open | Partial | W06/D03 do not yet implement per-subset album, personal tags and multiple manual-playlist import organization, full preflight quota/space estimates or granular per-file rejection reporting. These remain active V2 work. |
+
+## 2026-12-12 — Mobile smart-rule editor reachability (`2a857e0`)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Responsive smart-rule editor | Pass | Screenshot review at 390×844 showed the Create action clipped below the viewport. Standard dialogs now use a viewport-constrained internal scroll region. The browser test scrolls the long nested editor to its end and asserts the Save/Create button is wholly within the viewport before continuing the save journey. Desktop and mobile top/action screenshots were inspected. |
+| Browser regressions | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_ui_shell.js` — 47/47; `git diff --check`; `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed; 120 synthetic tracks, 0 JS exceptions, no horizontal overflow. |
+| Scope still open | Partial | Nested conditions, OR logic, preview and save/reopen are verified; all supported fields/operators/templates and Android parity remain open. No physical phone was used. |
