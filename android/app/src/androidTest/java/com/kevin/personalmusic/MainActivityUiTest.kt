@@ -16,6 +16,7 @@ import androidx.media3.session.SessionToken
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ContentValues
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.view.View
@@ -348,6 +349,19 @@ class MainActivityUiTest {
         onElement { textAsString() == "Downloaded tracks" }
         onElement { contentDescription == "Home" }.click()
         onElement { textAsString() == "120 tracks · 30 favorites · 2 playlists" }
+
+        onElement { contentDescription == "Search tracks, artists, albums and playlists" }.click()
+        val globalSearch = checkNotNull(device.findObjects(By.clazz(EditText::class.java)).singleOrNull()) {
+            "Offline Global Search did not expose one search field."
+        }
+        globalSearch.text = "Synthetic Track 000"
+        checkNotNull(device.wait(Until.findObject(By.desc("Play Synthetic Track 000 by Artist 00")), 5_000L)) {
+            "Global Search could not find a cached offline track."
+        }
+        globalSearch.text = "Road trip mix"
+        checkNotNull(device.wait(Until.findObject(By.textContains("Road trip mix · 80 tracks")), 5_000L)) {
+            "Global Search could not find a cached offline playlist."
+        }
 
         onElement { contentDescription == "Library" }.click()
         onElement { textAsString().orEmpty().startsWith("120 tracks ·") }
