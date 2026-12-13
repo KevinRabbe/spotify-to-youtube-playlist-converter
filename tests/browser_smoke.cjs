@@ -668,6 +668,13 @@ async function main() {
         assert.ok(compactLibrary.visibleRows >= 12, `compact desktop Library should fit at least 12 complete tracks at 1366×768: ${JSON.stringify(compactLibrary)}`);
         assert.ok(compactLibrary.overflow <= 1, `compact desktop Library overflows horizontally: ${JSON.stringify(compactLibrary)}`);
         await captureScreenshot(cdp, "desktop-library-compact");
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:1093,height:614,deviceScaleFactor:1.25,mobile:false});await sleep(150);
+        const enlargedLibraryLayout=await cdp.evaluate("(()=>({width:innerWidth,height:innerHeight,overflow:document.documentElement.scrollWidth-innerWidth,libraryVisible:!document.querySelector('#view_library').hidden,contentWidth:document.querySelector('#view_library').getBoundingClientRect().width,playerVisible:document.querySelector('.playerbar').getBoundingClientRect().height>0,controlsVisible:document.querySelector('#library_controls_toggle').getBoundingClientRect().width>0||document.querySelector('#cmd_library_tools').getBoundingClientRect().height>0}))()");
+        assert.ok(enlargedLibraryLayout.overflow<=1,`125% desktop zoom should not create horizontal page overflow: ${JSON.stringify(enlargedLibraryLayout)}`);
+        assert.equal(enlargedLibraryLayout.libraryVisible,true,"Library remains reachable with 125% desktop zoom");
+        assert.ok(enlargedLibraryLayout.playerVisible&&enlargedLibraryLayout.controlsVisible,`persistent player and collapsed Library controls remain reachable at 125% zoom: ${JSON.stringify(enlargedLibraryLayout)}`);
+        await captureScreenshot(cdp,"desktop-library-125pct");
+        await cdp.send("Emulation.setDeviceMetricsOverride",{width:1366,height:768,deviceScaleFactor:1,mobile:false});await sleep(120);
         await cdp.evaluate("document.querySelector('#library_content tbody .library-title-select').focus()");
         await waitFor("focused Library track reveals its explicit Play action",async()=>await cdp.evaluate("getComputedStyle(document.querySelector('#library_content tbody .library-inline-play')).opacity==='1'"));
         await captureScreenshot(cdp,"desktop-library-row-focus");
