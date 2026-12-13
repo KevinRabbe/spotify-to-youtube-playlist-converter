@@ -370,7 +370,7 @@ async function main() {
                 const metrics = await cdp.evaluate(`(() => ({width:document.documentElement.scrollWidth,viewport:innerWidth,quickColumns:(getComputedStyle(document.querySelector('#home_quick_access')).gridTemplateColumns.match(/[0-9.]+px/g)||[]).length,sections:[...document.querySelectorAll('#view_home .home-section')].filter(s=>!s.hidden).map(s=>{const list=s.querySelector('.home-track-list'),rows=[...s.querySelectorAll('.home-song-row')],listRect=list.getBoundingClientRect(),rects=rows.map(r=>r.getBoundingClientRect());return {id:s.dataset.homeSection,rows:rows.length,clientWidth:list.clientWidth,scrollWidth:list.scrollWidth,vertical:rects.every((r,i)=>i===0||r.top>=rects[i-1].bottom-1),within:rects.every(r=>r.left>=listRect.left-1&&r.right<=listRect.right+1),longTitles:rows.filter(r=>r.querySelector('.track-identity-title')?.scrollHeight>20).length}})}))()`);
                 assert.ok(metrics.width <= metrics.viewport + 1, `${label} page should not overflow horizontally: ${JSON.stringify(metrics)}`);
                 assert.ok(metrics.sections.every(section => section.rows > 0 && section.scrollWidth <= section.clientWidth + 1 && section.vertical && section.within), `${label} should render only non-empty vertical previews within section bounds: ${JSON.stringify(metrics)}`);
-                if (metrics.viewport === 1920) assert.equal(metrics.quickColumns, 4, `${label} should use four quick-access columns when the workspace is wide`);
+                assert.equal(metrics.quickColumns, metrics.viewport < 650 ? 2 : 3, `${label} quick-access columns should match the approved desktop/phone grid: ${JSON.stringify(metrics)}`);
                 return metrics;
             };
             const captureHomePosition = async (name, scrolled) => {
@@ -450,7 +450,7 @@ async function main() {
         assert.equal(homeFeatures.subtitleText,"Your personal music collection","Home should use the approved shared PageHeader subtitle");
         assert.equal(homeFeatures.welcome,false,"Home should not repeat its page header in a second welcome card");
         assert.equal(homeFeatures.shortcuts,4,"the approved Home default should show a two-by-two quick-access grid");
-        assert.equal(homeFeatures.quickColumns,2,"default quick access should form the approved two-column grid at the standard desktop workspace width");
+        assert.equal(homeFeatures.quickColumns,3,"desktop quick access should follow the approved three-column grid");
         assert.ok(homeFeatures.rediscover&&!homeFeatures.featuredHidden,"Home should feature a non-empty Rediscover collection");
         assert.equal(homeFeatures.rediscoverEyebrow,"Rediscover your music","rediscovery should use the approved feature label");
         assert.ok(homeFeatures.rediscoverHeight<=110,`Home rediscovery should use the compact shared feature band: ${JSON.stringify(homeFeatures)}`);
