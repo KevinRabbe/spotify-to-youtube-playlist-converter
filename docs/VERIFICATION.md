@@ -1252,3 +1252,10 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Node regressions | Pass | node --check tests/browser_smoke.cjs; node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js - 75/75. |
 | Sparse Home visual fixture | Pass | BRAVE_PATH=C:\Users\kevin\AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe; UX_FIXTURE_COUNT=50; UX_FIXTURE_PROFILE=sparse-home; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs. Passed 1366x768 and 1920x1080 with inspector open/closed and 390x844; refreshed Home captures were inspected. Vertical previews, 3/3/2 shortcut columns, hidden empty sections and no horizontal page overflow passed. |
 | Limits | Partial | Native OS folder selection remains unverified; the folder chooser opened in Brave, but the computer-use window handle became unavailable before the synthetic folder could be selected. Direct approved-reference comparison and full owner visual acceptance remain open. |
+
+## 2026-12-13 - Brave 10,000-track Library performance (58f61eb)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Production Library stress | Pass | BRAVE_PATH=C:\Users\kevin\AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe; UX_FIXTURE_COUNT=120; UX_CHROME_STRESS_COUNT=10000; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs. Headless Brave against the isolated FastAPI page and a client-injected logical library rendered 200 initial rows in 72 ms, queried locally in 8 ms, scrolled in 5.8 ms and selected all 10,000 tracks in 59 ms; no horizontal overflow. The 10k synthetic records were not persisted in the backend. |
+| Visual review | Pass for captured state | `docs/V2_EVIDENCE/current/chrome-library-10k.png` was inspected; all 10,000 tracks are selected while row rendering stays bounded and the page has no horizontal overflow. |
