@@ -225,6 +225,25 @@ class AndroidLibrarySwipeIntegrationTest {
         var fixture = api.loadLibrary().tracks.single()
         assertTrue("The favorite must persist through the authenticated server API", fixture.favorite)
 
+        onElement { contentDescription == "Open library filters" }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Favorites")), 5_000L)) {
+            "The on-demand Library filters did not offer Favorites."
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.textContains("1 track · ")), 5_000L)) {
+            "The Favorites collection did not show its count and known duration."
+        }
+        val favoritePlaylistAction = checkNotNull(device.findObject(By.text("Add to playlists"))) {
+            "The Favorites collection did not expose a scoped playlist action."
+        }
+        assertTrue("Could not capture QA Favorites collection detail", device.takeScreenshot(File(context.cacheDir, "qa-favorites-collection-detail.png")))
+        favoritePlaylistAction.click()
+        checkNotNull(device.wait(Until.findObject(By.text("Add 1 track to playlists")), 5_000L)) {
+            "The Favorites playlist action did not include its scoped track count."
+        }
+        checkNotNull(device.findObject(By.text("Cancel"))) { "The Favorites playlist picker did not expose Cancel." }.click()
+        onElement { contentDescription == "Open library filters, 1 active" }.click()
+        checkNotNull(device.wait(Until.findObject(By.text("All")), 5_000L)) { "The filter reset did not offer All." }.click()
+
         onElement { contentDescription == "More actions for AVD FastAPI fixture" }.click()
         checkNotNull(device.wait(Until.findObject(By.text("Remove from favorites")), 5_000L)) {
             "The context actions did not expose the current favorite state."

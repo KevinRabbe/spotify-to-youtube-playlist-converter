@@ -114,6 +114,13 @@ class MainActivityUiTest {
                 if (!playingLocalFixture) android.os.SystemClock.sleep(50)
             }
             assertTrue("Offline track should reach Media3 READY from its verified local file", playingLocalFixture)
+            val miniPlayer = checkNotNull(device.wait(Until.findObject(By.desc("Mini player")), 5_000L)) {
+                "Active playback did not keep the persistent mini-player visible."
+            }
+            val miniPlayerHeightDp = miniPlayer.visibleBounds.height() / context.resources.displayMetrics.density
+            assertTrue("The mini-player should fit its compact two-row layout, observed ${miniPlayerHeightDp}dp", miniPlayerHeightDp <= 84f)
+            assertTrue("The compact mini-player should retain its Next action", device.findObject(By.desc("Next")) != null)
+            assertTrue("Could not capture QA compact offline mini-player", device.takeScreenshot(File(context.cacheDir, "qa-mini-player-offline.png")))
             instrumentation.runOnMainSync {
                 assertEquals("Offline playback must queue only verified local files", 1, controller.mediaItemCount)
                 assertEquals(track.id, controller.currentMediaItem?.mediaId)
