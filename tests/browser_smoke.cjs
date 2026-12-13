@@ -217,14 +217,20 @@ const keyboardFocusAudits=[];
 async function auditKeyboardFocus(cdp, screen, stops=16) {
     await cdp.evaluate("document.activeElement?.blur();document.body.focus()");
     const focused=[];
-    for(let index=0;index<stops;index++){
+    for(let index=0;index<stops+4&&focused.filter(item=>item.tag!=="BODY").length<stops;index++){
         await cdp.send("Input.dispatchKeyEvent",{type:"rawKeyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
         await cdp.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
         focused.push(await cdp.evaluate("(()=>{const el=document.activeElement,rect=el.getBoundingClientRect(),style=getComputedStyle(el);return {tag:el.tagName,id:el.id,role:el.getAttribute('role'),name:el.getAttribute('aria-label')||el.getAttribute('title')||el.innerText?.trim().slice(0,60)||el.value||'',focusVisible:el.matches(':focus-visible'),outlineStyle:style.outlineStyle,outlineWidth:style.outlineWidth,onscreen:rect.width>0&&rect.height>0&&rect.right>0&&rect.bottom>0&&rect.left<innerWidth&&rect.top<innerHeight}})()"));
     }
-    assert.ok(focused.filter(item=>item.tag!=="BODY").length>=Math.floor(stops*0.75),`${screen} should expose a usable keyboard path: ${JSON.stringify(focused)}`);
+    assert.equal(focused.filter(item=>item.tag!=="BODY").length,stops,`${screen} should expose ${stops} reachable keyboard controls: ${JSON.stringify(focused)}`);
     assert.ok(focused.every(item=>item.tag==="BODY"||(item.focusVisible&&item.outlineStyle!=="none"&&parseFloat(item.outlineWidth)>=1&&item.onscreen)),`${screen} keyboard focus should remain visible on-screen: ${JSON.stringify(focused)}`);
-    keyboardFocusAudits.push({screen,stops,focused:focused.filter(item=>item.tag!=="BODY").length});
+    keyboardFocusAudits.push({
+        screen,
+        controls:stops,
+        keyEvents:focused.length,
+        focused:focused.filter(item=>item.tag!=="BODY").length,
+        bodyStops:focused.map((item,index)=>item.tag==="BODY"?index+1:null).filter(Boolean),
+    });
     return focused;
 }
 
