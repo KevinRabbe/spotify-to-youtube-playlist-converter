@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 
 from library_rules import RuleValidationError, evaluate, validate_rules
 
@@ -37,6 +38,30 @@ class LibraryRuleTests(unittest.TestCase):
         ):
             with self.subTest(rule_set=rule_set), self.assertRaises(RuleValidationError):
                 validate_rules(rule_set)
+
+    def test_relative_date_re_evaluates_without_rewriting_saved_rules(self):
+        rules = {"logic": "or", "rules": [
+            {"field": "last_played_at", "operator": "eq", "value": ""},
+            {"field": "last_played_at", "operator": "older_than_days", "value": 90},
+        ]}
+        tracks = [
+            {"video_id": "old", "last_played_at": "2026-09-10T12:00:00Z"},
+            {"video_id": "new", "last_played_at": "2026-12-01T10:00:00"},
+            {"video_id": "never", "last_played_at": ""},
+        ]
+        before = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        after = datetime(2026, 12, 11, tzinfo=timezone.utc)
+        self.assertEqual([x["video_id"] for x in evaluate(tracks, rules, now=before)], ["never"])
+        self.assertEqual([x["video_id"] for x in evaluate(tracks, rules, now=after)], ["old", "never"])
+        self.assertEqual(rules["rules"][1]["value"], 90)
+        for field, value in (("artist", 90), ("last_played_at", 0), ("added_at", True), ("added_at", "90")):
+            with self.assertRaises(RuleValidationError):
+                validate_rules({"rules": [{"field": field, "operator": "older_than_days", "value": value}]})
+
+    def test_incompatible_ordering_and_nonfinite_numeric_values_are_rejected(self):
+        for field, operator, value in (("custom_tags", "gt", "warm"), ("playlist_ids", "lt", "lp_one"), ("favorite", "gte", True), ("play_count", "eq", float("inf")), ("duration_seconds", "gte", float("nan"))):
+            with self.subTest(field=field, operator=operator), self.assertRaises(RuleValidationError):
+                validate_rules({"logic": "and", "rules": [{"field": field, "operator": operator, "value": value}]})
 
     def test_rejects_excessive_depth_and_limits(self):
         rules = {"logic": "and", "rules": []}

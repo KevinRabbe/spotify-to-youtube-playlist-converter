@@ -12,8 +12,12 @@ internal object DownloadResponseWriter {
         partFile: File,
         plan: DownloadWritePlan,
         expectedSize: Long,
+        responseLength: Long? = null,
         onProgress: (Long, Long) -> Unit = { _, _ -> },
     ) {
+        if (responseLength != null && responseLength != plan.maxResponseBytes) {
+            throw IOException("The server returned a response with an unexpected audio length.")
+        }
         FileOutputStream(partFile, plan.append).use { output ->
             var written = if (plan.append) plan.responseStart else 0L
             var responseBytes = 0L
@@ -29,6 +33,9 @@ internal object DownloadResponseWriter {
                     responseBytes += count
                     written += count
                     onProgress(written, expectedSize)
+                    // A valid range is complete as soon as its authorized bytes arrive.
+                    // Do not wait for EOF: some streaming proxies keep the body open.
+                    if (responseBytes == plan.maxResponseBytes) break
                 }
             } finally {
                 // Preserve a resumable prefix even when the network stream is interrupted.

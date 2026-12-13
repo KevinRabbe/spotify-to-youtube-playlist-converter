@@ -24,6 +24,69 @@ class DatabaseMigrationTests(unittest.TestCase):
             self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], database.SCHEMA_VERSION)
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0], database.SCHEMA_VERSION)
 
+    def test_v6_smart_playlists_migrate_without_losing_rules(self):
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            conn.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+            for version in range(1, 7):
+                for statement in database.MIGRATIONS[version]:
+                    conn.executescript(statement)
+                conn.execute("INSERT INTO schema_migrations(version, applied_at) VALUES (?, 'test')", (version,))
+                conn.execute(f"PRAGMA user_version = {version}")
+            conn.execute("INSERT INTO users(id, username, role, created_at) VALUES ('u1', 'owner', 'admin', 'test')")
+            rules = '{"logic":"and","rules":[]}'
+            conn.execute("INSERT INTO smart_playlists(user_id, id, name, rules_json) VALUES ('u1', 'sp1', 'Saved', ?)", (rules,))
+            conn.commit()
+
+        self.assertEqual(database.initialize(self.db_path), database.SCHEMA_VERSION)
+        self.assertEqual(database.initialize(self.db_path), database.SCHEMA_VERSION)
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            row = conn.execute("SELECT name, rules_json, pinned FROM smart_playlists WHERE user_id='u1' AND id='sp1'").fetchone()
+            self.assertEqual(row, ("Saved", rules, 0))
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(user_track_state)")}
+            self.assertIn("original_filename", columns)
+            self.assertIn("album_override", columns)
+            self.assertIn("artist_override", columns)
+
+    def test_v7_original_filename_migration_preserves_existing_track_state(self):
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            conn.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+            for version in range(1, 8):
+                for statement in database.MIGRATIONS[version]:
+                    conn.executescript(statement)
+                conn.execute("INSERT INTO schema_migrations(version, applied_at) VALUES (?, 'test')", (version,))
+                conn.execute(f"PRAGMA user_version = {version}")
+            conn.execute("INSERT INTO users(id, username, role, created_at) VALUES ('u1', 'owner', 'admin', 'test')")
+            conn.execute("INSERT INTO tracks(id, title, modified_at) VALUES ('t1', 'Track', 'test')")
+            conn.execute("INSERT INTO track_source_ids(source, source_id, track_id) VALUES ('legacy', 'source-1', 't1')")
+            conn.execute("INSERT INTO user_track_state(user_id, track_id, favorite, play_count) VALUES ('u1', 't1', 1, 4)")
+            conn.commit()
+
+        self.assertEqual(database.initialize(self.db_path), database.SCHEMA_VERSION)
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            self.assertEqual(conn.execute("SELECT favorite, play_count, original_filename FROM user_track_state WHERE user_id='u1' AND track_id='t1'").fetchone(), (1, 4, ""))
+            self.assertIsNone(conn.execute("SELECT album_override FROM user_track_state WHERE user_id='u1' AND track_id='t1'").fetchone()[0])
+            self.assertIsNone(conn.execute("SELECT artist_override FROM user_track_state WHERE user_id='u1' AND track_id='t1'").fetchone()[0])
+
+    def test_v8_storage_migration_preserves_existing_media_without_inventing_attribution(self):
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            conn.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+            for version in range(1, 9):
+                for statement in database.MIGRATIONS[version]:
+                    conn.executescript(statement)
+                conn.execute("INSERT INTO schema_migrations(version, applied_at) VALUES (?, 'test')", (version,))
+                conn.execute(f"PRAGMA user_version = {version}")
+            conn.execute("INSERT INTO users(id, username, role, created_at) VALUES ('u1', 'owner', 'admin', 'test')")
+            conn.execute("INSERT INTO media_files(id,sha256,byte_size,storage_key,created_at) VALUES ('m1',? ,123,'legacy.mp3','test')", ("a" * 64,))
+            conn.commit()
+
+        self.assertEqual(database.initialize(self.db_path), database.SCHEMA_VERSION)
+        self.assertEqual(database.initialize(self.db_path), database.SCHEMA_VERSION)
+        with closing(sqlite3.connect(self.db_path)) as conn:
+            row = conn.execute("SELECT sha256,byte_size,storage_key,contributed_by_user_id FROM media_files WHERE id='m1'").fetchone()
+            self.assertEqual(row, ("a" * 64, 123, "legacy.mp3", None))
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM server_settings").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM storage_import_reservations").fetchone()[0], 0)
+
     def test_legacy_import_preserves_stats_and_shares_identical_media(self):
         for name in ("one.m4a", "two.m4a"):
             with open(os.path.join(self.media_root, name), "wb") as f:

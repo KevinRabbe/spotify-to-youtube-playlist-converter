@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from fastapi.testclient import TestClient
 from test_support import AuthenticatedTestClient
@@ -146,6 +147,32 @@ class ArchitectureFoundationTests(unittest.TestCase):
         response = self.client.get("/library/song/abc12345")
         self.assertEqual(response.status_code, 404)
 
+    def test_song_stream_rejects_path_resolved_outside_media_root(self):
+        self._write_legacy_library()
+        outside = os.path.join(self.tmp.name, "outside.mp3")
+        with open(outside, "wb") as f:
+            f.write(b"private")
+        with open(main.LIBRARY_PATH, "r", encoding="utf-8") as f:
+            lib = json.load(f)
+        lib["songs"]["abc12345"]["filename"] = "linked.mp3"
+        with open(main.LIBRARY_PATH, "w", encoding="utf-8") as f:
+            json.dump(lib, f)
+
+        realpath = os.path.realpath
+        escaped_path = os.path.join(main.SONGS_DIR, "linked.mp3")
+        outside_path = realpath(outside)
+
+        def resolve_target(path, *args, **kwargs):
+            if os.fspath(path) == escaped_path:
+                return outside_path
+            return realpath(path, *args, **kwargs)
+
+        # Exercise the exact resolved-path containment guard without relying on
+        # Windows symlink-creation privileges in the test environment.
+        with mock.patch.object(main.os.path, "realpath", side_effect=resolve_target):
+            response = self.client.get("/library/song/abc12345")
+        self.assertEqual(response.status_code, 404)
+
     def test_lan_mode_requires_individual_account(self):
         self._write_legacy_library()
         config.MODE = "lan"
@@ -165,16 +192,19 @@ class ArchitectureFoundationTests(unittest.TestCase):
         authed = self.client.get("/api/library")
         self.assertEqual(authed.status_code, 200)
 
-    def test_health_reports_mode_and_roots(self):
-        r = self.client.get("/api/health")
+    def test_public_health_reports_mode_without_disclosing_filesystem_paths(self):
+        r = TestClient(main.app).get("/api/health")
         self.assertEqual(r.status_code, 200)
         p = r.json()
         self.assertIn("mode", p)
-        self.assertIn("data_root", p)
-        self.assertIn("media_root", p)
-        self.assertIn("backup_root", p)
-        self.assertIn("temp_root", p)
-        self.assertIn("migration_report", p)
+        for field in ("data_root", "media_root", "backup_root", "temp_root", "database_path", "migration_report", "bind_host"):
+            self.assertNotIn(field, p)
+
+        info = self.client.get("/api/system/info")
+        self.assertEqual(info.status_code, 200)
+        self.assertIn("media_root", info.json()["paths"])
+        admin_health = self.client.get("/api/health")
+        self.assertIn("data_root", admin_health.json())
 
     def test_system_info_endpoint(self):
         r = self.client.get("/api/system/info")
