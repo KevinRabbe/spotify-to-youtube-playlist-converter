@@ -1284,3 +1284,12 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | 120-track production workflow | Pass | `BRAVE_PATH=C:\Users\kevin\AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe; UX_FIXTURE_COUNT=120; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs`. Full isolated browser/API workflow passed with 0 JavaScript exceptions, including playlist grid and Filter menu assertions, responsive mobile screens, and Shuffle queueing each of 128 visible playable tracks exactly once. |
 | Frontend regression suite | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js` - 75/75. |
 | Limits | Partial | Supplied stills cover four states, not the entire reference. U01-U04, remaining PC workflows/accessibility, direct interactive-reference access and the later authorized Android phase remain open. |
+
+## 2026-12-13 - Current-source Brave PC production rerun (5cf80b4; code 3ecc36a)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Integrated production workflow | Pass | `BRAVE_PATH=C:\Users\kevin\AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe; UX_FIXTURE_COUNT=120; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs` ran at repository HEAD `5cf80b4` (latest PC code `3ecc36a`). Brave completed the 120-track isolated FastAPI workflow with 0 JavaScript exceptions, including partial-success Import retry, configured-folder Import with source preservation, playlist assignment, playback/effects, settings, statistics and responsive web checks. Library Shuffle queued 128 visible playable tracks exactly once and stopped. No Chrome session was opened.
+| Accessible names and focus sample | Pass for sampled states | Eight visible-control audits found no missing accessible names: counts 65, 59, 62, 118, 25, 532, 566 and 518. Six 16-stop focus samples kept focus visible for every reached control; Import reached 15/16, the other screens 16/16. The 120-track Library audit found no missing names among 610 controls.
+| Frontend regressions | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js` - 75/75; `git diff --check` passed.
+| Remaining limits | Partial | This rerun does not close exhaustive keyboard/screen-reader review, all PC reference states, the inaccessible interactive reference, Android pairing or consolidated candidate gates. |
