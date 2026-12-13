@@ -1,7 +1,7 @@
 "use strict";
 
 // Dependency-free rendered-browser smoke test. Requires the repository's Python
-// venv and an installed Chrome/Chromium binary; uses a temporary app data root.
+// venv and an installed Brave/Chrome/Chromium binary; uses a temporary app data root.
 const assert = require("node:assert/strict");
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -11,13 +11,18 @@ const net = require("node:net");
 
 const root = path.resolve(__dirname, "..");
 const python = process.env.PYTHON || path.join(root, ".venv", "Scripts", "python.exe");
-const chromeCandidates = [
+const browserCandidates = [
+    process.env.BROWSER_PATH,
+    process.env.BRAVE_PATH,
     process.env.CHROME_PATH,
+    path.join(process.env.LOCALAPPDATA || "", "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+    "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+    "C:\\Program Files (x86)\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
     "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
     "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
     "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
 ];
-const chrome = chromeCandidates.find(candidate => candidate && fs.existsSync(candidate));
+const browserExecutable = browserCandidates.find(candidate => candidate && fs.existsSync(candidate));
 const fixtureCount = Math.max(12, Number.parseInt(process.env.UX_FIXTURE_COUNT || "12", 10) || 12);
 const fixtureProfile = process.env.UX_FIXTURE_PROFILE || "populated";
 const chromeStressCount = Math.max(0, Number.parseInt(process.env.UX_CHROME_STRESS_COUNT || "0", 10) || 0);
@@ -229,7 +234,7 @@ async function auditKeyboardFocus(cdp, screen, stops=16) {
 }
 
 async function main() {
-    if (!chrome) throw new Error("Chrome/Edge was not found. Set CHROME_PATH to its executable.");
+    if (!browserExecutable) throw new Error("Brave/Chrome/Edge was not found. Set BROWSER_PATH or BRAVE_PATH to its executable.");
     if (fixtureProfile === "sparse-home" && fixtureCount !== 50) throw new Error("UX_FIXTURE_PROFILE=sparse-home requires UX_FIXTURE_COUNT=50.");
     if (!fs.existsSync(python)) throw new Error(`Python venv not found at ${python}. Set PYTHON to the project's Python executable.`);
     if (typeof WebSocket !== "function") throw new Error("Use Node.js 22 or newer for its built-in WebSocket client.");
@@ -359,7 +364,7 @@ async function main() {
         }
         }
 
-        browser = spawn(chrome, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-extensions", "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check",
+        browser = spawn(browserExecutable, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-extensions", "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check",
             "--remote-allow-origins=*", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "about:blank"], { stdio: "ignore" });
         browser.once("error", error => { throw error; });
         const activeFile = path.join(chromeProfile, "DevToolsActivePort");
@@ -465,7 +470,7 @@ async function main() {
             assert.ok(overflow<=1,`10k Chrome Library overflows horizontally by ${overflow}px`);
             assert.equal(await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length"),200,"the 10k Library must keep rendering bounded after Select all");
             await captureScreenshot(cdp,"chrome-library-10k");
-            console.log(JSON.stringify({browser:path.basename(chrome),environment:{platform:process.platform,node:process.version,viewport:"1366x768",mode:"headless Chrome with real FastAPI page and client-injected logical-track fixture"},tracks:chromeStressCount,initialRows:200,initialRenderMs,queryMs,scrollMs,selectAllMs,selected:chromeStressCount,overflow}));
+            console.log(JSON.stringify({browser:path.basename(browserExecutable),environment:{platform:process.platform,node:process.version,viewport:"1366x768",mode:"headless browser with real FastAPI page and client-injected logical-track fixture"},tracks:chromeStressCount,initialRows:200,initialRenderMs,queryMs,scrollMs,selectAllMs,selected:chromeStressCount,overflow}));
             return;
         }
 
@@ -1918,7 +1923,7 @@ async function main() {
 
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
-        console.log(JSON.stringify({ browser: path.basename(chrome), tracks: fixtureCount, screenshots: screenshotDir, apiHomeCounts: apiStats.home_collection_counts, desktop: home, wideHome, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, libraryAccessibleControls, libraryPerformance, compactLibrary, rowSelection, playbackTransition, naturalTransition, browserEffects, browserCrossfade, pausedDuringFade, crossfadeQueueEdit, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, importOrganizationVariants: organizationVariantSongs.map((song,index)=>({filename:song.original_filename,album:song.album,tags:organizationVariantLibrary.track_tags?.[organizationVariantIds[index]]||[],inPlaylist:importVariantPlaylist.includes(organizationVariantIds[index])})), playlistAssignments: {memberships:assignmentMemberships,distinctTracks:allAssignedIds.size,overlaps:[firstOverlap,secondOverlap],deniedStatus:deniedAssignment.status,retryPreservedSelection:true}, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats, mobileLayout: mobileStatsLayout }, adminSettings, regularSettings, appearance, mobile, mobileLibrary, mobilePlaylists, mobileBuilderAvailable, mobileBuilderPlaylist, mobileAudioSettings, websiteRemoval:{removedFromLibrary:afterLibraryRemoval.songs?.[taggedTrackId]===undefined,serverCopyPreserved:fs.existsSync(managedAudioPath)}, exceptions: cdp.exceptions.length }, null, 2));
+        console.log(JSON.stringify({ browser: path.basename(browserExecutable), tracks: fixtureCount, screenshots: screenshotDir, apiHomeCounts: apiStats.home_collection_counts, desktop: home, wideHome, savedHomePreferences: savedHomePreferences.home_sections, homeRule: homeRulePreferences.home_rules.frequently_played.rules[0], library, libraryAccessibleControls, libraryPerformance, compactLibrary, rowSelection, playbackTransition, naturalTransition, browserEffects, browserCrossfade, pausedDuringFade, crossfadeQueueEdit, collectionDestination: { importedReference: destinationImportSummary, sourceTracks: destinationScope.source_ids.length, uniqueCatalogTracks: Object.keys(destinationLibrary.songs).length }, filenameConflicts: { skipPrompt: conflictSkip.prompt, skipSummary: conflictSkip.summary, keptDistinctTracks: Object.keys(keptFilenameConflicts).length }, tags: { assigned: savedTags, searchRows: tagSearchRows, otherAccountTags: readerTags.length }, playlistRows, nestedSmart: { logic: nestedSmart.rules.rules[0].logic, conditions: nestedSmart.rules.rules[0].rules.length, editedValue: nestedSmart.rules.rules[0].rules[1].value }, builder, manualBuilder: { searchedRows: searchedBuilderRows, playlist: savedManualPlaylist }, importOrganizationVariants: organizationVariantSongs.map((song,index)=>({filename:song.original_filename,album:song.album,tags:organizationVariantLibrary.track_tags?.[organizationVariantIds[index]]||[],inPlaylist:importVariantPlaylist.includes(organizationVariantIds[index])})), playlistAssignments: {memberships:assignmentMemberships,distinctTracks:allAssignedIds.size,overlaps:[firstOverlap,secondOverlap],deniedStatus:deniedAssignment.status,retryPreservedSelection:true}, statistics: { last30Days: stats30d, last12Months: stats12m, otherAccount: emptyReaderStats, mobileLayout: mobileStatsLayout }, adminSettings, regularSettings, appearance, mobile, mobileLibrary, mobilePlaylists, mobileBuilderAvailable, mobileBuilderPlaylist, mobileAudioSettings, websiteRemoval:{removedFromLibrary:afterLibraryRemoval.songs?.[taggedTrackId]===undefined,serverCopyPreserved:fs.existsSync(managedAudioPath)}, exceptions: cdp.exceptions.length }, null, 2));
     } finally {
         if (cdp) {
             try { await cdp.send("Browser.close"); } catch (_) {}
