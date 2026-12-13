@@ -716,6 +716,7 @@ async function main() {
         assert.equal(stalePlaybackAfter.paused,stalePlaybackBefore.paused,"failed refresh must preserve playback state");
         assert.deepEqual(stalePlaybackAfter.queue,stalePlaybackBefore.queue,"failed refresh must preserve the queue");
         assert.equal(stalePlaybackAfter.rows,stalePlaybackBefore.rows,"failed refresh must preserve loaded Library rows");
+        await captureScreenshot(cdp,"desktop-stale-library-recovery");
         await cdp.evaluate("window.fetch=window.__v2OriginalFetch;document.querySelector('#settings_connection_retry').click()");
         await waitFor("recovered Library connection",async()=>await cdp.evaluate("document.querySelector('#connection_details').dataset.phase==='ready'&&document.querySelector('#settings_connection_retry_status').textContent==='Connection refreshed.'"));
         const recoveredPlayback=await cdp.evaluate("({title:document.querySelector('#np_title').textContent.trim(),paused:document.querySelector('#audio').paused,queue:[...document.querySelectorAll('#queue_list .queue-item')].map(row=>row.dataset.trackId||row.dataset.vid),rows:document.querySelectorAll('#library_content tbody tr').length})");
