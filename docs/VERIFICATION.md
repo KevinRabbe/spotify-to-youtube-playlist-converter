@@ -1259,3 +1259,18 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | --- | --- | --- |
 | Production Library stress | Pass | BRAVE_PATH=C:\Users\kevin\AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe; UX_FIXTURE_COUNT=120; UX_CHROME_STRESS_COUNT=10000; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs. Headless Brave against the isolated FastAPI page and a client-injected logical library rendered 200 initial rows in 72 ms, queried locally in 8 ms, scrolled in 5.8 ms and selected all 10,000 tracks in 59 ms; no horizontal overflow. The 10k synthetic records were not persisted in the backend. |
 | Visual review | Pass for captured state | `docs/V2_EVIDENCE/current/chrome-library-10k.png` was inspected; all 10,000 tracks are selected while row rendering stays bounded and the page has no horizontal overflow. |
+
+## 2026-12-13 - Brave PC Library reference alignment
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Library composition | Pass for the compared state | Compared attached approved PC Library reference image #1 with `docs/V2_EVIDENCE/current/desktop-library-compact.png`. Browse modes now occupy a dedicated row; the default track view suppresses the duplicate Songs heading; Play all, Shuffle, local Find, Filter and Select share one action row. Sorting, quick filters, collection scope, column visibility and advanced rules remain available from the Filter disclosure. |
+| 120-track production workflow | Pass | `BRAVE_PATH=C:\Users\kevin\AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe; UX_FIXTURE_COUNT=120; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs`. Brave passed the complete isolated production browser/API flow with 0 JavaScript exceptions, including Library action row/disclosure geometry, Shuffle queuing all 128 visible tracks exactly once, sort/column reload persistence, Search back-state, Import retry and configured-folder source preservation. Compact desktop retained at least 12 visible rows and no horizontal overflow. |
+| Frontend regression suite | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js` - 75/75. |
+| Limits | Partial | This compares the supplied Library reference image and one production state. U01-U04, remaining screens, exhaustive accessibility, direct interactive-reference access, native Android pairing and consolidated candidate requirements remain open. No Android work was started. |
+
+## 2026-12-13 - Brave Library stress after toolbar alignment
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| 10,000-track logical-library stress | Pass | `BRAVE_PATH=C:\Users\kevin\AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe; UX_FIXTURE_COUNT=120; UX_LIBRARY_STRESS_COUNT=10000; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs`. Brave rendered 200 initial rows in 69 ms, queried in 8 ms, scrolled in 8.4 ms and selected all 10,000 in 59 ms with no overflow. The fixture was client-injected and not persisted. Refreshed `brave-library-10k.png` was inspected. |

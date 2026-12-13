@@ -1,7 +1,7 @@
 "use strict";
 
 // Dependency-free rendered-browser smoke test. Requires the repository's Python
-// venv and an installed Brave/Chrome/Chromium binary; uses a temporary app data root.
+// venv and an installed Brave browser; uses a temporary app data root.
 const assert = require("node:assert/strict");
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -12,20 +12,15 @@ const net = require("node:net");
 const root = path.resolve(__dirname, "..");
 const python = process.env.PYTHON || path.join(root, ".venv", "Scripts", "python.exe");
 const browserCandidates = [
-    process.env.BROWSER_PATH,
     process.env.BRAVE_PATH,
-    process.env.CHROME_PATH,
     path.join(process.env.LOCALAPPDATA || "", "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
     "C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
     "C:\\Program Files (x86)\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
-    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
 ];
 const browserExecutable = browserCandidates.find(candidate => candidate && fs.existsSync(candidate));
 const fixtureCount = Math.max(12, Number.parseInt(process.env.UX_FIXTURE_COUNT || "12", 10) || 12);
 const fixtureProfile = process.env.UX_FIXTURE_PROFILE || "populated";
-const chromeStressCount = Math.max(0, Number.parseInt(process.env.UX_CHROME_STRESS_COUNT || "0", 10) || 0);
+const libraryStressCount = Math.max(0, Number.parseInt(process.env.UX_LIBRARY_STRESS_COUNT || "0", 10) || 0);
 const screenshotDir = process.env.UX_SNAPSHOT_DIR ? path.resolve(process.env.UX_SNAPSHOT_DIR) : null;
 const fixtureTitles = ["Afterglow", "Mile Marker", "Soft Focus", "Northbound", "Blue Hour", "Paper Satellites", "Halfway Home", "Quiet Weather", "Long Way Back", "Open Road", "Distant Lights", "Small Hours", "No Reply", "Wildflowers", "Static Lines", "Golden", "Last Train Home", "Slow Motion"];
 
@@ -234,7 +229,7 @@ async function auditKeyboardFocus(cdp, screen, stops=16) {
 }
 
 async function main() {
-    if (!browserExecutable) throw new Error("Brave/Chrome/Edge was not found. Set BROWSER_PATH or BRAVE_PATH to its executable.");
+    if (!browserExecutable) throw new Error("Brave was not found. Set BRAVE_PATH to its executable.");
     if (fixtureProfile === "sparse-home" && fixtureCount !== 50) throw new Error("UX_FIXTURE_PROFILE=sparse-home requires UX_FIXTURE_COUNT=50.");
     if (!fs.existsSync(python)) throw new Error(`Python venv not found at ${python}. Set PYTHON to the project's Python executable.`);
     if (typeof WebSocket !== "function") throw new Error("Use Node.js 22 or newer for its built-in WebSocket client.");
@@ -242,7 +237,7 @@ async function main() {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), "personal-music-browser-"));
     const dataRoot = path.join(temp, "data");
     const configuredImportRoot=path.join(temp,"configured-import");
-    const chromeProfile = path.join(temp, "chrome-profile");
+    const braveProfile = path.join(temp, "brave-profile");
     const port = await freePort();
     const base = `http://127.0.0.1:${port}`;
     let server;
@@ -365,9 +360,9 @@ async function main() {
         }
 
         browser = spawn(browserExecutable, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-extensions", "--autoplay-policy=no-user-gesture-required", "--no-first-run", "--no-default-browser-check",
-            "--remote-allow-origins=*", "--remote-debugging-port=0", `--user-data-dir=${chromeProfile}`, "about:blank"], { stdio: "ignore" });
+            "--remote-allow-origins=*", "--remote-debugging-port=0", `--user-data-dir=${braveProfile}`, "about:blank"], { stdio: "ignore" });
         browser.once("error", error => { throw error; });
-        const activeFile = path.join(chromeProfile, "DevToolsActivePort");
+        const activeFile = path.join(braveProfile, "DevToolsActivePort");
         const activePort = await waitFor("headless Chrome DevTools", () => {
             if (browser.exitCode !== null) throw new Error(`Chrome exited with code ${browser.exitCode}`);
             if (!fs.existsSync(activeFile)) return false;
@@ -386,8 +381,8 @@ async function main() {
         const value = cookie.slice(separator + 1);
         const cookieSet = await cdp.send("Network.setCookie", { name, value, url: base, httpOnly: true, sameSite: "Lax" });
         assert.equal(cookieSet.success, true);
-        if(chromeStressCount>0){
-            await cdp.send("Page.addScriptToEvaluateOnNewDocument",{source:`(()=>{const realFetch=window.fetch.bind(window);let synthetic=null;window.fetch=async(input,init)=>{const response=await realFetch(input,init);const url=typeof input==='string'?input:input?.url||'';if(!new URL(url,location.href).pathname.endsWith('/api/library'))return response;if(!synthetic){const library=await response.clone().json(),songs=library.songs||{},seed=Object.values(songs)[0],remaining=Math.max(0,${chromeStressCount}-Object.keys(songs).length);if(!seed)throw Error('The performance fixture needs at least one base song');for(let index=0;index<remaining;index++){const id='chrome-stress-'+String(index).padStart(6,'0');songs[id]={...seed,title:'PerfTrack '+String(index).padStart(5,'0'),title_override:'',artist:'Synthetic Artist '+(index%40),artist_override:'',album:'Synthetic Album '+Math.floor(index/20),duration_seconds:120+(index%240),health_status:'ok',favorite:false,play_count:index%9,filename:'synthetic-'+index+'.wav',content_sha256:'a'.repeat(64),byte_size:48000,collection_ids:['synthetic:chrome-stress']};}library.songs=songs;window.__chromeStressTrackCount=Object.keys(songs).length;synthetic=library;}return new Response(JSON.stringify(synthetic),{status:response.status,headers:{'Content-Type':'application/json'}});};})()`});
+        if(libraryStressCount>0){
+            await cdp.send("Page.addScriptToEvaluateOnNewDocument",{source:`(()=>{const realFetch=window.fetch.bind(window);let synthetic=null;window.fetch=async(input,init)=>{const response=await realFetch(input,init);const url=typeof input==='string'?input:input?.url||'';if(!new URL(url,location.href).pathname.endsWith('/api/library'))return response;if(!synthetic){const library=await response.clone().json(),songs=library.songs||{},seed=Object.values(songs)[0],remaining=Math.max(0,${libraryStressCount}-Object.keys(songs).length);if(!seed)throw Error('The performance fixture needs at least one base song');for(let index=0;index<remaining;index++){const id='library-stress-'+String(index).padStart(6,'0');songs[id]={...seed,title:'PerfTrack '+String(index).padStart(5,'0'),title_override:'',artist:'Synthetic Artist '+(index%40),artist_override:'',album:'Synthetic Album '+Math.floor(index/20),duration_seconds:120+(index%240),health_status:'ok',favorite:false,play_count:index%9,filename:'synthetic-'+index+'.wav',content_sha256:'a'.repeat(64),byte_size:48000,collection_ids:['synthetic:chrome-stress']};}library.songs=songs;window.__libraryStressTrackCount=Object.keys(songs).length;synthetic=library;}return new Response(JSON.stringify(synthetic),{status:response.status,headers:{'Content-Type':'application/json'}});};})()`});
         }
         await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
         await cdp.send("Page.navigate", { url: base });
@@ -447,30 +442,30 @@ async function main() {
             return;
         }
 
-        if(chromeStressCount>0){
+        if(libraryStressCount>0){
             const initialStartedAt=Date.now();
             await cdp.evaluate("document.querySelector('#nav_library').click()");
-            try{await waitFor("10k Chrome Library initial page",async()=>await cdp.evaluate(`!document.querySelector('#view_library').hidden && document.querySelectorAll('#library_content tbody tr').length===200 && document.querySelector('#view_status').textContent.includes('${chromeStressCount} tracks')`));}
-            catch(error){const debug=await cdp.evaluate("({title:document.querySelector('#view_title')?.textContent,status:document.querySelector('#view_status')?.textContent,rows:document.querySelectorAll('#library_content tbody tr').length,phase:document.querySelector('#connection_details')?.dataset.phase,exceptions:window.__chromeStressTrackCount||null})");throw new Error(`${error.message}; stress page state: ${JSON.stringify(debug)}; browser exceptions: ${cdp.exceptions.join('; ')}`)}
+            try{await waitFor("10k Brave Library initial page",async()=>await cdp.evaluate(`!document.querySelector('#view_library').hidden && document.querySelectorAll('#library_content tbody tr').length===200 && document.querySelector('#view_status').textContent.includes('${libraryStressCount} tracks')`));}
+            catch(error){const debug=await cdp.evaluate("({title:document.querySelector('#view_title')?.textContent,status:document.querySelector('#view_status')?.textContent,rows:document.querySelectorAll('#library_content tbody tr').length,phase:document.querySelector('#connection_details')?.dataset.phase,exceptions:window.__libraryStressTrackCount||null})");throw new Error(`${error.message}; stress page state: ${JSON.stringify(debug)}; browser exceptions: ${cdp.exceptions.join('; ')}`)}
             const initialRenderMs=Date.now()-initialStartedAt;
             const firstPerfRows=await cdp.evaluate("[...document.querySelectorAll('#library_content tbody tr .t-title')].slice(0,4).map(row=>row.textContent)");
             const queryStartedAt=Date.now();
             await cdp.evaluate("(()=>{const search=document.querySelector('#search');search.value='Browser Fixture 01';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
-            try{await waitFor("10k Chrome local query",async()=>await cdp.evaluate(`document.querySelector('#view_status').textContent.includes('1 of ${chromeStressCount} tracks') && document.querySelectorAll('#library_content tbody tr').length===1`));}
-            catch(error){const debug=await cdp.evaluate("({search:document.querySelector('#search').value,status:document.querySelector('#view_status').textContent,rows:[...document.querySelectorAll('#library_content tbody tr .t-title')].map(row=>row.textContent),count:window.__chromeStressTrackCount})");throw new Error(`${error.message}; query page state: ${JSON.stringify(debug)}; initial titles: ${JSON.stringify(firstPerfRows)}`)}
+            try{await waitFor("10k Brave local query",async()=>await cdp.evaluate(`document.querySelector('#view_status').textContent.includes('1 of ${libraryStressCount} tracks') && document.querySelectorAll('#library_content tbody tr').length===1`));}
+            catch(error){const debug=await cdp.evaluate("({search:document.querySelector('#search').value,status:document.querySelector('#view_status').textContent,rows:[...document.querySelectorAll('#library_content tbody tr .t-title')].map(row=>row.textContent),count:window.__libraryStressTrackCount})");throw new Error(`${error.message}; query page state: ${JSON.stringify(debug)}; initial titles: ${JSON.stringify(firstPerfRows)}`)}
             const queryMs=Date.now()-queryStartedAt;
             await cdp.evaluate("(()=>{const search=document.querySelector('#search');search.value='';search.dispatchEvent(new Event('input',{bubbles:true}))})()");
-            await waitFor("10k Chrome full-library result restore",async()=>await cdp.evaluate(`document.querySelectorAll('#library_content tbody tr').length===200 && document.querySelector('#view_status').textContent.includes('${chromeStressCount} tracks')`));
+            await waitFor("10k Brave full-library result restore",async()=>await cdp.evaluate(`document.querySelectorAll('#library_content tbody tr').length===200 && document.querySelector('#view_status').textContent.includes('${libraryStressCount} tracks')`));
             const scrollMs=await cdp.evaluate("new Promise(resolve=>{const rows=document.querySelectorAll('#library_content tbody tr'),start=performance.now();rows[rows.length-1]?.scrollIntoView({block:'end'});requestAnimationFrame(()=>resolve(performance.now()-start))})");
             const selectStartedAt=Date.now();
             await cdp.evaluate("document.querySelector('#library_select_all').click()");
-            await waitFor("10k Chrome Select all matching",async()=>await cdp.evaluate(`document.querySelector('#sel_count').textContent.trim()==='${chromeStressCount}'`));
+            await waitFor("10k Brave Select all matching",async()=>await cdp.evaluate(`document.querySelector('#sel_count').textContent.trim()==='${libraryStressCount}'`));
             const selectAllMs=Date.now()-selectStartedAt;
             const overflow=await cdp.evaluate("document.documentElement.scrollWidth-innerWidth");
-            assert.ok(overflow<=1,`10k Chrome Library overflows horizontally by ${overflow}px`);
+            assert.ok(overflow<=1,`10k Brave Library overflows horizontally by ${overflow}px`);
             assert.equal(await cdp.evaluate("document.querySelectorAll('#library_content tbody tr').length"),200,"the 10k Library must keep rendering bounded after Select all");
-            await captureScreenshot(cdp,"chrome-library-10k");
-            console.log(JSON.stringify({browser:path.basename(browserExecutable),environment:{platform:process.platform,node:process.version,viewport:"1366x768",mode:"headless browser with real FastAPI page and client-injected logical-track fixture"},tracks:chromeStressCount,initialRows:200,initialRenderMs,queryMs,scrollMs,selectAllMs,selected:chromeStressCount,overflow}));
+            await captureScreenshot(cdp,"brave-library-10k");
+            console.log(JSON.stringify({browser:path.basename(browserExecutable),environment:{platform:process.platform,node:process.version,viewport:"1366x768",mode:"headless browser with real FastAPI page and client-injected logical-track fixture"},tracks:libraryStressCount,initialRows:200,initialRenderMs,queryMs,scrollMs,selectAllMs,selected:libraryStressCount,overflow}));
             return;
         }
 
@@ -663,6 +658,13 @@ async function main() {
         const library = await cdp.evaluate(`(() => {const rows=[...document.querySelectorAll('#library_content tbody tr')],limit=document.querySelector('.playerbar').getBoundingClientRect().top;return {title:document.querySelector('#view_title')?.textContent.trim(),rows:rows.length,visibleRows:rows.filter(row=>{const r=row.getBoundingClientRect();return r.top>=0&&r.bottom<=limit}).length,density:document.body.dataset.density,status:document.querySelector('#view_status')?.textContent.trim(),artist:document.querySelector('#library_content tbody tr .t-sub')?.textContent.trim(),album:document.querySelector('#library_content tbody tr [data-library-column=album]')?.textContent.trim(),overflow:document.body.scrollWidth-innerWidth}})()`);
         assert.equal(library.title, "Library");
         assert.equal(library.rows, Math.min(fixtureCount, 200), `Library should render one bounded initial page from ${fixtureCount} imported tracks`);
+        const libraryToolbarLayout=await cdp.evaluate("(()=>{const tabs=document.querySelector('#library_browse_tabs').getBoundingClientRect(),actions=document.querySelector('.library-actions').getBoundingClientRect(),play=document.querySelector('#library_play_all').getBoundingClientRect(),shuffle=document.querySelector('#library_shuffle').getBoundingClientRect(),filter=document.querySelector('#library_controls_toggle').getBoundingClientRect(),select=document.querySelector('#library_select_all').getBoundingClientRect();return {tabsBottom:tabs.bottom,actionsTop:actions.top,playVisible:play.width>0,shuffleVisible:shuffle.width>0,filterVisible:filter.width>0,selectVisible:select.width>0,filterClosed:!document.querySelector('#library_controls').open,sortHidden:getComputedStyle(document.querySelector('#cmd_library_tools')).display==='none'}})()");
+        assert.ok(libraryToolbarLayout.tabsBottom<=libraryToolbarLayout.actionsTop,`Library browse tabs and track actions should occupy separate reference-aligned rows: ${JSON.stringify(libraryToolbarLayout)}`);
+        assert.equal(libraryToolbarLayout.playVisible&&libraryToolbarLayout.shuffleVisible&&libraryToolbarLayout.filterVisible&&libraryToolbarLayout.selectVisible,true,"Library actions should expose Play all, Shuffle, Filter and Select in one row");
+        assert.equal(libraryToolbarLayout.filterClosed&&libraryToolbarLayout.sortHidden,true,"Library sort and filter details should stay out of the default composition");
+        await cdp.evaluate("document.querySelector('#library_controls_toggle').click()");
+        await waitFor("Library filter disclosure",async()=>await cdp.evaluate("document.querySelector('#library_controls').open&&document.querySelector('#library_controls_toggle').getAttribute('aria-expanded')==='true'&&getComputedStyle(document.querySelector('#cmd_library_tools')).display!=='none'"));
+        await cdp.evaluate("document.querySelector('#library_controls_toggle').click()");
         await cdp.evaluate("(()=>{const sort=document.querySelector('#song_sort');sort.value='az';sort.dispatchEvent(new Event('change',{bubbles:true}))})()");
         assert.equal(await cdp.evaluate(`localStorage.getItem(${JSON.stringify(`sp_lite_library_sort:${apiLibrary.context.user_id}`)})`),"az","Library sort should persist under the signed-in account key");
         await cdp.evaluate("(()=>{const album=document.querySelector('#library_column_album');album.checked=false;album.dispatchEvent(new Event('change',{bubbles:true}))})()");
@@ -1919,6 +1921,15 @@ async function main() {
         assert.deepEqual(fs.readFileSync(configuredImportPath),configuredImportBytes,"server-folder import must preserve its original source file");
         const configuredFolderImport={root:configuredImportRoots.roots[0].name,filename:configuredImportTrack[1].original_filename,sourcePreserved:fs.existsSync(configuredImportPath),summary:(await cdp.evaluate("document.querySelector('#import_result_text').textContent.trim()"))};
         console.log(JSON.stringify({configuredFolderImport}));
+        await cdp.evaluate("document.querySelector('#nav_library').click()");
+        await waitFor("Library Shuffle workflow",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden&&document.querySelectorAll('#library_content tbody tr').length>0"));
+        const shuffleExpectedIds=await cdp.evaluate("[...document.querySelectorAll('#library_content tbody tr')].map(row=>row.dataset.video)");
+        await cdp.evaluate("document.querySelector('#library_shuffle').click()");
+        await waitFor("Library Shuffle queues the visible playable tracks",async()=>await cdp.evaluate(`document.querySelectorAll('#queue_list .queue-item').length===${shuffleExpectedIds.length}`));
+        const libraryShuffleIds=await cdp.evaluate("[...document.querySelectorAll('#queue_list .queue-item')].map(row=>row.dataset.vid)");
+        assert.deepEqual([...libraryShuffleIds].sort(),[...shuffleExpectedIds].sort(),"Library Shuffle should enqueue every visible playable track exactly once");
+        await cdp.evaluate("document.querySelector('#btn_stop').click()");
+        console.log(JSON.stringify({libraryShuffle:{tracks:libraryShuffleIds.length,unique:new Set(libraryShuffleIds).size,stopped:true}}));
         console.log(JSON.stringify({visibleControlNameAudits,keyboardFocusAudits}));
 
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);

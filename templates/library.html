@@ -74,26 +74,6 @@
                     </details>
                 </div>
                 <div class="cmd-heading"><div class="cmd-heading-copy"><h1 class="cmd-title page-title" id="view_title">Home</h1><div class="cmd-status" id="view_status">Loading…</div></div><div class="cmd-heading-actions"><button class="btn btn-secondary btn-sm" id="global_search_back" type="button" hidden>Back</button><button class="btn btn-secondary btn-sm" type="button" id="library_import" hidden>Import music</button></div></div>
-                <div class="library-controls" id="library_controls" hidden>
-                    <button class="btn btn-secondary btn-sm library-controls-toggle" id="library_controls_toggle" type="button" aria-expanded="false" aria-controls="cmd_library_tools">Sort, filters and columns</button>
-                    <div class="cmd-actions" id="cmd_library_tools">
-                    <select class="select select-sm" id="song_sort" title="Sort">
-                        <option value="recent">Recently added</option>
-                        <option value="plays">Most played</option>
-                        <option value="az">Title A–Z</option><option value="za">Title Z–A</option><option value="artist">Artist A–Z</option><option value="album">Album A–Z</option><option value="oldest">Oldest added</option><option value="least">Least played</option><option value="duration">Shortest first</option><option value="duration_desc">Longest first</option>
-                    </select>
-                    <select class="select select-sm" id="song_filter" title="Filter">
-                        <option value="all">All</option>
-                        <option value="available">Available</option>
-                        <option value="favorites">Favorites</option>
-                        <option value="never">Never played</option>
-                         <option value="missing">Missing or unavailable</option>
-                    </select>
-                    <select class="select select-sm" id="library_scope" aria-label="Collection scope" title="Collection scope"><option value="">All accessible music</option></select>
-                    <details class="library-column-menu" id="library_column_menu"><summary class="btn btn-secondary btn-sm">Columns</summary><div class="library-column-options" role="group" aria-label="Visible library columns"><label><input id="library_column_album" type="checkbox" checked> Album</label><label><input id="library_column_plays" type="checkbox" checked> Plays</label><label><input id="library_column_duration" type="checkbox" checked> Duration</label><button class="btn btn-secondary btn-sm" id="library_columns_reset" type="button">Reset</button></div></details>
-                    <button class="btn btn-secondary btn-sm" id="library_advanced" type="button">Advanced filters</button><button class="btn btn-secondary btn-sm" id="library_clear_filters" type="button" hidden>Clear filters</button>
-                    </div>
-                </div>
             </header>
             <div id="library_state_panel" role="status" aria-live="polite">Loading your music library…</div>
 
@@ -132,7 +112,13 @@
                                 <button class="settings-tab" type="button" data-library-browse-mode="albums" role="tab" aria-selected="false">Albums</button>
                                 <button class="settings-tab" type="button" data-library-browse-mode="tags" role="tab" aria-selected="false">Tags</button>
                             </nav>
-                        </div><div class="panel-tools"><button class="btn btn-primary btn-sm" id="library_play_all" type="button">Play all</button><form class="cmd-search library-local-search" id="cmd_search_wrap" role="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Find in library" aria-label="Find in Library"></form><button class="btn btn-secondary btn-sm" id="library_select_all" type="button">Select all matching</button><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button></div>
+                        </div><div class="panel-tools library-actions"><button class="btn btn-primary btn-sm" id="library_play_all" type="button">Play all</button><button class="btn btn-secondary btn-sm" id="library_shuffle" type="button">Shuffle</button><form class="cmd-search library-local-search" id="cmd_search_wrap" role="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Find in library" aria-label="Find in Library"></form><details class="library-controls" id="library_controls" hidden><summary class="btn btn-secondary btn-sm library-controls-toggle" id="library_controls_toggle" aria-controls="cmd_library_tools" aria-expanded="false">Filter</summary><div class="cmd-actions" id="cmd_library_tools">
+                            <select class="select select-sm" id="song_sort" title="Sort"><option value="recent">Recently added</option><option value="plays">Most played</option><option value="az">Title A–Z</option><option value="za">Title Z–A</option><option value="artist">Artist A–Z</option><option value="album">Album A–Z</option><option value="oldest">Oldest added</option><option value="least">Least played</option><option value="duration">Shortest first</option><option value="duration_desc">Longest first</option></select>
+                            <select class="select select-sm" id="song_filter" title="Filter"><option value="all">All</option><option value="available">Available</option><option value="favorites">Favorites</option><option value="never">Never played</option><option value="missing">Missing or unavailable</option></select>
+                            <select class="select select-sm" id="library_scope" aria-label="Collection scope" title="Collection scope"><option value="">All accessible music</option></select>
+                            <details class="library-column-menu" id="library_column_menu"><summary class="btn btn-secondary btn-sm">Columns</summary><div class="library-column-options" role="group" aria-label="Visible library columns"><label><input id="library_column_album" type="checkbox" checked> Album</label><label><input id="library_column_plays" type="checkbox" checked> Plays</label><label><input id="library_column_duration" type="checkbox" checked> Duration</label><button class="btn btn-secondary btn-sm" id="library_columns_reset" type="button">Reset</button></div></details>
+                            <button class="btn btn-secondary btn-sm" id="library_advanced" type="button">Advanced filters</button><button class="btn btn-secondary btn-sm" id="library_clear_filters" type="button" hidden>Clear filters</button>
+                        </div></details><button class="btn btn-secondary btn-sm" id="library_select_all" type="button">Select all matching</button><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button></div>
                     </div>
 
                     <div id="library_filter_chips" class="library-filter-chips" aria-label="Active filters" hidden></div>
@@ -3828,6 +3814,7 @@
             }
             const browseTitle={tracks:"Songs",artists:"Artists",albums:"Albums",tags:"Tags"}[browseMode]||"Songs";
             setText($("#library_title"),state.homeCollection?`${homeLabel(state.homeCollection.id)} (${rows.length})`:groupView?`${browseTitle} (${groups.length})`:selectedScope?`${selectedScope.name} (${rows.length})`:`Songs (${rows.length})`);
+            $("#library_title").hidden=browseMode==="tracks"&&!state.homeCollection&&!selectedScope;
             const previousVisible=state.visibleSongIds;
             const nextVisibleIds = rows.map(x => x.video_id);
             const visibleChanged = previousVisible.length!==nextVisibleIds.length||previousVisible.some((id,i)=>id!==nextVisibleIds[i]);
@@ -4031,10 +4018,10 @@
             if(!ids.length||index<0)return toast("No matching playable tracks.");
             setQueue(state.homeCollection?homeLabel(state.homeCollection.id):selectedOnly?"Selected tracks":"Library",ids,index);
         }
-        function setQueue(title, videoIds, startIndex) {
+        function setQueue(title, videoIds, startIndex, applyShuffle=true) {
             if(!videoIds?.length)return toast("No matching playable tracks.");
             state.queueTitle=title;state.queue=videoIds.slice();state.queueIndex=Math.max(0,Math.min(Number(startIndex)||0,videoIds.length-1));
-            if(state.shuffle)state.queue=MusicShell.shuffleUpcoming(state.queue,state.queueIndex);
+            if(applyShuffle&&state.shuffle)state.queue=MusicShell.shuffleUpcoming(state.queue,state.queueIndex);
             renderQueue();
             playCurrent();
         }
@@ -4455,11 +4442,7 @@
         $("#home_import_music").addEventListener("click",()=>{setView("import");$("#import_music_files").click();});
         $("#home_open_playlists").addEventListener("click",()=>{setView("playlists");$("#btn_new_playlist").click();});
         $$("#home_rediscover_play,#home_rediscover_browse").forEach(button=>button.addEventListener("click",()=>openHomeCollection($("#home_rediscover").dataset.collection,button.id.endsWith("play")?"play":"view").catch(err=>toast(err.message||err))));
-        $("#library_controls_toggle").addEventListener("click", () => {
-            const wrapper=$("#library_controls");
-            const expanded=wrapper.classList.toggle("expanded");
-            $("#library_controls_toggle").setAttribute("aria-expanded",String(expanded));
-        });
+        $("#library_controls").addEventListener("toggle", () => $("#library_controls_toggle").setAttribute("aria-expanded",String($("#library_controls").open)));
         $("#library_browse_tabs").addEventListener("click",event=>{
             const button=event.target.closest("[data-library-browse-mode]");if(!button)return;
             const mode=button.dataset.libraryBrowseMode;if(!["tracks","artists","albums","tags"].includes(mode))return;
@@ -4810,6 +4793,12 @@
             state.lastClickedIndex=null;setView("library");
         });
         $("#library_play_all").addEventListener("click",()=>playLibraryRows());
+        $("#library_shuffle").addEventListener("click",()=>{
+            const available=new Set(state.songs.filter(row=>row.health_status==="ok").map(row=>row.video_id));
+            const ids=state.visibleSongIds.filter(id=>available.has(id));
+            if(!ids.length)return toast("No matching playable tracks.");
+            setQueue(state.homeCollection?homeLabel(state.homeCollection.id):"Library",MusicShell.shuffleUpcoming(ids,0),0,false);
+        });
         $("#library_select_all").addEventListener("click",()=>{for(const id of state.visibleSongIds)state.selectedSongs.add(id);renderSongs();});
         $("#sel_play").addEventListener("click",()=>playLibraryRows(null,true));
         $("#sel_add_queue").addEventListener("click", () => {
