@@ -213,6 +213,21 @@ async function auditVisibleControlNames(cdp, screen) {
     return audit;
 }
 
+const keyboardFocusAudits=[];
+async function auditKeyboardFocus(cdp, screen, stops=16) {
+    await cdp.evaluate("document.activeElement?.blur();document.body.focus()");
+    const focused=[];
+    for(let index=0;index<stops;index++){
+        await cdp.send("Input.dispatchKeyEvent",{type:"rawKeyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+        await cdp.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+        focused.push(await cdp.evaluate("(()=>{const el=document.activeElement,rect=el.getBoundingClientRect(),style=getComputedStyle(el);return {tag:el.tagName,id:el.id,role:el.getAttribute('role'),name:el.getAttribute('aria-label')||el.getAttribute('title')||el.innerText?.trim().slice(0,60)||el.value||'',focusVisible:el.matches(':focus-visible'),outlineStyle:style.outlineStyle,outlineWidth:style.outlineWidth,onscreen:rect.width>0&&rect.height>0&&rect.right>0&&rect.bottom>0&&rect.left<innerWidth&&rect.top<innerHeight}})()"));
+    }
+    assert.ok(focused.filter(item=>item.tag!=="BODY").length>=Math.floor(stops*0.75),`${screen} should expose a usable keyboard path: ${JSON.stringify(focused)}`);
+    assert.ok(focused.every(item=>item.tag==="BODY"||(item.focusVisible&&item.outlineStyle!=="none"&&parseFloat(item.outlineWidth)>=1&&item.onscreen)),`${screen} keyboard focus should remain visible on-screen: ${JSON.stringify(focused)}`);
+    keyboardFocusAudits.push({screen,stops,focused:focused.filter(item=>item.tag!=="BODY").length});
+    return focused;
+}
+
 async function main() {
     if (!chrome) throw new Error("Chrome/Edge was not found. Set CHROME_PATH to its executable.");
     if (fixtureProfile === "sparse-home" && fixtureCount !== 50) throw new Error("UX_FIXTURE_PROFILE=sparse-home requires UX_FIXTURE_COUNT=50.");
@@ -527,6 +542,7 @@ async function main() {
         assert.ok(globalSearchArtist.overflow<=1,`Global Search overflows horizontally: ${JSON.stringify(globalSearchArtist)}`);
         await captureScreenshot(cdp,"desktop-global-search-results");
         await auditVisibleControlNames(cdp,"#shell");
+        await auditKeyboardFocus(cdp,"Search");
         await cdp.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(120);
         const mobileGlobalSearch=await cdp.evaluate("(()=>({width:document.documentElement.scrollWidth,viewport:innerWidth,query:document.querySelector('#global_search_input')?.value,sections:[...document.querySelectorAll('.global-search-section-title strong')].map(item=>item.textContent),trackActionsVisible:[...document.querySelectorAll('.global-search-track-actions')].some(item=>item.getBoundingClientRect().width>0),bodyHeight:document.documentElement.scrollHeight}))()");
         assert.ok(mobileGlobalSearch.width<=mobileGlobalSearch.viewport+1,`390px Global Search overflows horizontally: ${JSON.stringify(mobileGlobalSearch)}`);
@@ -601,6 +617,7 @@ async function main() {
         assert.ok(settingsOverview.width<=860&&settingsOverview.overflow<=1,`Settings overview should use the readable shared form width without overflow: ${JSON.stringify(settingsOverview)}`);
         await captureScreenshot(cdp,"desktop-settings-overview");
         await auditVisibleControlNames(cdp,"#shell");
+        await auditKeyboardFocus(cdp,"Settings");
         await cdp.evaluate("document.querySelector('#settings_category_appearance').click();document.querySelector('#settings_back').click()");
         await waitFor("return to Settings category overview",async()=>await cdp.evaluate("!document.querySelector('#settings_overview').hidden&&document.querySelector('#settings_detail').hidden"));
         await cdp.evaluate("document.querySelector('#settings_category_home').click();document.querySelector('#home_configure').click()");
@@ -795,6 +812,7 @@ async function main() {
         await cdp.evaluate("document.querySelector('#import_file_rows [data-import-remove]').click()");
         await waitFor("directory fixture removed from review",async()=>await cdp.evaluate("document.querySelector('#import_file_rows .import-file-row')===null"));
         await captureScreenshot(cdp,"desktop-import-empty");
+        await auditKeyboardFocus(cdp,"Import");
         await auditVisibleControlNames(cdp,"#shell");
         await cdp.send("Emulation.setDeviceMetricsOverride",{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
         await cdp.evaluate("document.querySelector('#btn_toggle_inspector').click()");
@@ -1112,6 +1130,7 @@ async function main() {
         assert.equal(await cdp.evaluate(`localStorage.getItem(${JSON.stringify(playlistViewKey)})`),"grid","playlist view preference should persist per account");
         await captureScreenshot(cdp,"desktop-playlists-grid");
         await auditVisibleControlNames(cdp,"#shell");
+        await auditKeyboardFocus(cdp,"Playlists");
         await cdp.evaluate("document.querySelector('#playlist_view_toggle').click()");
         await waitFor("playlist overview confirmation toast dismissal", async () => await cdp.evaluate("document.querySelector('#toast').hidden"), 5000);
         await captureScreenshot(cdp, "desktop-playlists");
@@ -1262,6 +1281,7 @@ async function main() {
         assert.ok(statsLayout.explanation.bottom<=statsLayout.activity.bottom+1,`Statistics explanation is clipped: ${JSON.stringify(statsLayout)}`);
         await captureScreenshot(cdp, "desktop-statistics-30d");
         await auditVisibleControlNames(cdp,"#shell");
+        await auditKeyboardFocus(cdp,"Statistics");
         await cdp.evaluate("(() => {const period=document.querySelector('#stat_period');period.value='12m';period.dispatchEvent(new Event('change',{bubbles:true}))})()");
         await waitFor("monthly statistics refresh", async () => await cdp.evaluate(`document.querySelector('#stat_period').value==='12m' && document.querySelector('#stat_trend_title').textContent.includes('last 12 months') && document.querySelector('#stat_chart_detail') && document.querySelector('#stat_total_plays').textContent.trim()===${JSON.stringify(String(expectedActivity12m.totals.plays))}`));
         await cdp.evaluate("(() => {const metric=document.querySelector('#stat_metric');metric.value='plays';metric.dispatchEvent(new Event('change',{bubbles:true}))})()");
@@ -1306,6 +1326,7 @@ async function main() {
         assert.ok(adminWorkspace.overflow<=1,`administrator workspace overflow: ${JSON.stringify(adminWorkspace)}`);
         await captureScreenshot(cdp,"desktop-admin-overview");
         await auditVisibleControlNames(cdp,"#shell");
+        await auditKeyboardFocus(cdp,"Administration");
         await cdp.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(150);
         const mobileAdmin=await cdp.evaluate("(()=>({width:document.documentElement.scrollWidth,viewport:innerWidth,panelRight:document.querySelector('#admin_panel_overview').getBoundingClientRect().right,refreshRight:document.querySelector('#admin_refresh').getBoundingClientRect().right,tabs:[...document.querySelectorAll('#view_admin [role=tab]')].filter(tab=>tab.getBoundingClientRect().width>0).length,active:document.querySelector('#admin_panel_overview').hidden===false}))()");
         assert.ok(mobileAdmin.width<=mobileAdmin.viewport+1,`mobile admin workspace overflows: ${JSON.stringify(mobileAdmin)}`);
@@ -1872,7 +1893,7 @@ async function main() {
         await captureScreenshot(cdp,"desktop-import-partial-retry-complete");
         const partialRetrySummary=await cdp.evaluate("({text:document.querySelector('#import_result_text').textContent.trim(),rows:document.querySelectorAll('#import_result_tracks .import-result-track').length})");
         console.log(JSON.stringify({importPartialRetry:{failedBeforeRetry:partialState.failedFiles,successfulRowsBeforeRetry:partialState.successfulResults,finalRows:partialRetrySummary.rows,summary:partialRetrySummary.text}}));
-        console.log(JSON.stringify({visibleControlNameAudits}));
+        console.log(JSON.stringify({visibleControlNameAudits,keyboardFocusAudits}));
 
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
