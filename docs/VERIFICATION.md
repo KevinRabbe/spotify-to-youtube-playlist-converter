@@ -1,5 +1,11 @@
 # Verification history and V2 checkpoints
 
+## PC Library selection accessibility — checkpoint `717ad04` (2026-12-13)
+
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks with 0 JavaScript exceptions. The rendered Library accessibility audit checked 608 visible buttons, inputs, selects, summaries and role=button controls; none lacked an accessible name. Each row selection checkbox now announces its track title.
+- The run also passed Library search restoration, range and all-match selection for 120 tracks, compact 12-row layout, playback continuity, import conflict skip/keep and partial-success/retry, playlist, statistics and responsive PC workflows.
+- `node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js` — 75/75. `node --check tests/browser_smoke.cjs`, `node --check static/ui-shell.js`, and `git diff --check` passed.
+
 ## PC Home quick-access grid — checkpoint `74f8bd3` (2026-12-13)
 
 - `$env:UX_FIXTURE_COUNT='50'; $env:UX_FIXTURE_PROFILE='sparse-home'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed the production sparse fixture at 1366x768, 1920x1080 and 390x844. The approved quick-access grid measures three columns at both desktop sizes and two columns on phone. Four-row track previews remain vertical and contained, with zero horizontal overflow.
