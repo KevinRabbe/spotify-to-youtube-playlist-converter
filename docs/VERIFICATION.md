@@ -1,5 +1,11 @@
 # Verification history and V2 checkpoints
 
+## PC Home playlist tile grid — checkpoint `1a6fbcf` (2026-12-13)
+
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks with 0 JavaScript exceptions. At 1920x1080, the production browser measured the Home playlist section at the full 1384px content width, arranged four playlists in a seven-column available grid, and reported no horizontal overflow. Existing sparse Home checks still pass.
+- `docs/V2_EVIDENCE/current/desktop-home-1920x1080.png` was inspected: the recent track sections remain paired above a full-width, wrapping Your playlists grid. The correction raises the playlist-grid selector above the legacy one-column list rule and lets manual/smart playlist sections span the Home grid.
+- `node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js` — 75/75. `node --check static/ui-shell.js`, `node --check tests/browser_smoke.cjs`, and `git diff --check` passed. Full Python suite last passed at `c399cc9` (103 passed, 1 environment-related Windows symlink-fixture skip); this checkpoint changes CSS and browser assertions only.
+
 ## PC Library global and local search alignment — checkpoint `c399cc9` (2026-12-13)
 
 - `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks with 0 JavaScript exceptions. Production Chrome verifies a 420px global Search control in the shared header and a 199.6px Library-only search in the Library toolbar. At 1366x768, 12 complete compact tracks fit above the active player; horizontal overflow is 0. Existing Library selection, playback, import, playlist, statistics, settings and responsive workflows in the integrated run passed.
