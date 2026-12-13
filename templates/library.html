@@ -793,7 +793,7 @@
             libraryDensity: "comfortable",
             smartShuffleOptions:{avoidSameArtist:true,favorFavorites:false,discoverLessPlayed:false,downRankSkipped:false},
             importedTrackIds: [], importedFilterIds: null, importBusy: false, importDestinationId: "",
-            importCollections: [], stagedImportFiles: [], importResultRows: [], importStagedRunning: false, importAnalysis:null, importAnalysisBusy:false,
+            importCollections: [], stagedImportFiles: [], importResultRows: [], importStagedTotals:{imported_count:0,added_to_collection_count:0,skipped_duplicates:0,skipped_filename_conflicts:0}, importStagedRunning: false, importAnalysis:null, importAnalysisBusy:false,
             importPlaylistTargetIds:new Set(), importPlaylistSearch:"",
             songs: [],
             stats: null,
@@ -1282,6 +1282,7 @@
         }
         function stageMusicFiles(fileList) {
             if(!fileList?.length)return;
+            if(!state.stagedImportFiles.length){state.importedTrackIds=[];state.importResultRows=[];state.importStagedTotals={imported_count:0,added_to_collection_count:0,skipped_duplicates:0,skipped_filename_conflicts:0};renderImportResultTracks();}
             state.importAnalysis=null;for(const item of state.stagedImportFiles)item.analysis=null;
             const stamp=Date.now();
             const staged=[];
@@ -1371,9 +1372,9 @@
             const stagedNames=new Map();let conflictCount=0;
             for(const item of state.stagedImportFiles){const destination=item.destinationId||state.importDestinationId,key=filenameKey(item.file.name);const names=stagedNames.get(destination)||new Set();if(knownByCollection.get(destination)?.has(key)||names.has(key))conflictCount++;names.add(key);stagedNames.set(destination,names);}
             const skipFilenameConflicts=conflictCount>0&&!window.confirm(`${conflictCount} selected file${conflictCount===1?" has":"s have"} the same filename as music already in its destination or another selected file. Choose OK to keep every distinct recording, or Cancel to skip the conflicting filenames.`);
-            state.importStagedRunning=true;state.importedTrackIds=[];state.importResultRows=[];$("#import_start").disabled=true;
+            state.importStagedRunning=true;state.importStagedTotals=state.importStagedTotals||{imported_count:0,added_to_collection_count:0,skipped_duplicates:0,skipped_filename_conflicts:0};$("#import_start").disabled=true;
             const failed=[];
-            const batch={imported_count:0,added_to_collection_count:0,skipped_duplicates:0,skipped_filename_conflicts:0};
+            const batch=state.importStagedTotals;
             try{
                 for(const item of state.stagedImportFiles){
                     const destination=item.destinationId||state.importDestinationId;
