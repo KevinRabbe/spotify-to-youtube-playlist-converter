@@ -236,6 +236,7 @@ async function main() {
 
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), "personal-music-browser-"));
     const dataRoot = path.join(temp, "data");
+    const configuredImportRoot=path.join(temp,"configured-import");
     const chromeProfile = path.join(temp, "chrome-profile");
     const port = await freePort();
     const base = `http://127.0.0.1:${port}`;
@@ -244,11 +245,16 @@ async function main() {
     let cdp;
     try {
         fs.mkdirSync(dataRoot, { recursive: true });
+        fs.mkdirSync(configuredImportRoot,{recursive:true});
+        const configuredImportBytes=wavFixture(208);
+        const configuredImportPath=path.join(configuredImportRoot,"Configured folder smoke.wav");
+        fs.writeFileSync(configuredImportPath,configuredImportBytes);
         server = spawn(python, ["-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", String(port)], {
             cwd: root,
             stdio: "ignore",
             env: { ...process.env, MODE: "local", APP_BIND_HOST: "127.0.0.1", DATA_ROOT: dataRoot,
-                MEDIA_ROOT: path.join(dataRoot, "songs"), BACKUP_ROOT: path.join(dataRoot, "backups"), TEMP_ROOT: path.join(dataRoot, "tmp") },
+                MEDIA_ROOT: path.join(dataRoot, "songs"), BACKUP_ROOT: path.join(dataRoot, "backups"), TEMP_ROOT: path.join(dataRoot, "tmp"),
+                MUSIC_IMPORT_ROOTS: configuredImportRoot },
         });
         server.once("error", error => { throw error; });
         await waitFor("isolated FastAPI health", async () => (await fetch(`${base}/api/health`)).ok);
@@ -1893,6 +1899,21 @@ async function main() {
         await captureScreenshot(cdp,"desktop-import-partial-retry-complete");
         const partialRetrySummary=await cdp.evaluate("({text:document.querySelector('#import_result_text').textContent.trim(),rows:document.querySelectorAll('#import_result_tracks .import-result-track').length})");
         console.log(JSON.stringify({importPartialRetry:{failedBeforeRetry:partialState.failedFiles,successfulRowsBeforeRetry:partialState.successfulResults,finalRows:partialRetrySummary.rows,summary:partialRetrySummary.text}}));
+        const configuredImportRoots=await(await fetch(`${base}/api/library/import-roots`,{headers:{cookie}})).json();
+        assert.equal(configuredImportRoots.roots.length,1,"the isolated browser server should expose its configured synthetic import root");
+        const configuredRootControl=await cdp.evaluate("(()=>({options:[...document.querySelector('#import_server_root').options].map(option=>({id:option.value,name:option.textContent})),rootHidden:document.querySelector('#import_server_root_wrap').hidden,scanHidden:document.querySelector('#btn_scan_server_folder').hidden,destination:document.querySelector('#import_destination').value}))()");
+        assert.ok(configuredRootControl.options.some(option=>option.id===configuredImportRoots.roots[0].id),`Import should show the authorized configured folder: ${JSON.stringify(configuredRootControl)}`);
+        await cdp.evaluate(`(()=>{window.confirm=()=>true;const select=document.querySelector('#import_server_root');select.value=${JSON.stringify(configuredImportRoots.roots[0].id)};select.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#btn_scan_server_folder').click()})()`);
+        await waitFor("configured server-folder scan settles",async()=>await cdp.evaluate("['done','error'].includes(document.querySelector('#import_result')?.dataset.phase)"),15000);
+        const configuredResultState=await cdp.evaluate("({phase:document.querySelector('#import_result')?.dataset.phase,summary:document.querySelector('#import_result_text')?.textContent.trim(),rows:document.querySelectorAll('#import_result_tracks .import-result-track').length})");
+        assert.equal(configuredResultState.phase,"done",`configured server-folder scan should complete successfully: ${JSON.stringify(configuredResultState)}`);
+        assert.ok(configuredResultState.rows===partialRetrySummary.rows+1&&configuredResultState.summary.includes("1 track imported"),`configured server-folder scan should add one result while preserving earlier successful import rows: ${JSON.stringify({configuredResultState,previousRows:partialRetrySummary.rows})}`);
+        const configuredImportLibrary=await(await fetch(`${base}/api/library`,{headers:{cookie}})).json();
+        const configuredImportTrack=Object.entries(configuredImportLibrary.songs||{}).find(([,song])=>song.original_filename==="Configured folder smoke.wav");
+        assert.ok(configuredImportTrack,"configured folder action should import its supported audio file into the authenticated library");
+        assert.deepEqual(fs.readFileSync(configuredImportPath),configuredImportBytes,"server-folder import must preserve its original source file");
+        const configuredFolderImport={root:configuredImportRoots.roots[0].name,filename:configuredImportTrack[1].original_filename,sourcePreserved:fs.existsSync(configuredImportPath),summary:(await cdp.evaluate("document.querySelector('#import_result_text').textContent.trim()"))};
+        console.log(JSON.stringify({configuredFolderImport}));
         console.log(JSON.stringify({visibleControlNameAudits,keyboardFocusAudits}));
 
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
