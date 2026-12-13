@@ -1293,3 +1293,11 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Accessible names and focus sample | Pass for sampled states | Eight visible-control audits found no missing accessible names: counts 65, 59, 62, 118, 25, 532, 566 and 518. Six 16-stop focus samples kept focus visible for every reached control; Import reached 15/16, the other screens 16/16. The 120-track Library audit found no missing names among 610 controls.
 | Frontend regressions | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js` - 75/75; `git diff --check` passed.
 | Remaining limits | Partial | This rerun does not close exhaustive keyboard/screen-reader review, all PC reference states, the inaccessible interactive reference, Android pairing or consolidated candidate gates. |
+
+## 2026-12-13 - Brave PC keyboard focus audit correction (721a56c)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Reachable keyboard controls | Pass for sampled paths | `BRAVE_PATH=C:\Users\kevin\AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe; UX_FIXTURE_COUNT=120; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs` - at source `721a56c`, Search, Settings, Import, Playlists, Statistics and Administration each exposed 16 reachable controls with visible on-screen focus. Import required 17 key events because the first BODY focus event resets from the document body and is excluded; all 16 actual controls were focused successfully. |
+| Browser and Node regressions | Pass | Full 120-track Brave production workflow completed with 0 JavaScript exceptions. `node --check tests/browser_smoke.cjs`; `node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js` - 75/75; `git diff --check` passed. |
+| Scope | Partial | This improves the browser audit's control count; it does not close exhaustive keyboard/screen-reader review, all PC reference states, Android, or consolidated candidate gates. |
