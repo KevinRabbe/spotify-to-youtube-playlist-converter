@@ -1,5 +1,10 @@
 # Verification history and V2 checkpoints
 
+## PC Library enlarged-zoom review — checkpoint `8a6beae` (2026-12-13)
+
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks and isolated accounts with 0 JavaScript exceptions. At the 125% zoom-equivalent viewport (1093x614 CSS px, deviceScaleFactor 1.25), Chrome verifies no page-level horizontal overflow, visible Library content, reachable filter/sort/column tools and the persistent player.
+- `node --test tests/test_audio_tags.js tests/test_ui_shell.js` — 68/68; `node --check tests/browser_smoke.cjs`; `git diff --check` passed. Visually inspected `desktop-library-125pct.png`; 12-row compact target remains verified at normal 1366x768.
+
 ## PC playlist overview hierarchy — checkpoint `141b0f3` (2026-12-13)
 
 - `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks and isolated accounts with 0 JavaScript exceptions. It asserts the top-level Playlist frame has a distinct “Browse playlists” panel heading and exactly one active core navigation item, while list/grid, owner/type filters, sorting, creation, details, imports, playback and responsive flows continue.
