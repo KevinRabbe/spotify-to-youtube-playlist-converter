@@ -458,6 +458,18 @@ async function main() {
         assert.deepEqual(homeFeatures.visibleSections,["recently_played","recently_added","manual_playlists"],"new accounts should start with the reference Home preview and playlist sections while retaining optional sections for customization");
         assert.ok(homeFeatures.playlistTiles>0,"Home playlists should reuse the shared collection tile component");
         await captureScreenshot(cdp, "desktop-home");
+        await cdp.evaluate("document.activeElement?.blur();document.body.focus()");
+        const tabFocusSweep=[];
+        for(let index=0;index<24;index++){
+            await cdp.send("Input.dispatchKeyEvent",{type:"rawKeyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+            await cdp.send("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+            const focus=await cdp.evaluate("(()=>{const el=document.activeElement,rect=el.getBoundingClientRect(),style=getComputedStyle(el);return {tag:el.tagName,id:el.id,role:el.getAttribute('role'),name:el.getAttribute('aria-label')||el.getAttribute('title')||el.innerText?.trim().slice(0,60)||el.value||'',focusVisible:el.matches(':focus-visible'),outlineStyle:style.outlineStyle,outlineWidth:style.outlineWidth,onscreen:rect.width>0&&rect.height>0&&rect.right>0&&rect.bottom>0&&rect.left<innerWidth&&rect.top<innerHeight}})()");
+            tabFocusSweep.push(focus);
+            if(focus.id==="btn_global_search") await captureScreenshot(cdp,"desktop-keyboard-focus-search");
+        }
+        assert.ok(tabFocusSweep.filter(item=>item.tag!=="BODY").length>=20,"the desktop shell should expose a usable keyboard tab order");
+        assert.ok(tabFocusSweep.every(item=>item.tag==="BODY"||(item.focusVisible&&item.outlineStyle!=="none"&&parseFloat(item.outlineWidth)>=1&&item.onscreen)),`keyboard focus should be visibly indicated on reachable shell controls: ${JSON.stringify(tabFocusSweep)}`);
+        assert.ok(tabFocusSweep.some(item=>item.id==="btn_global_search")&&tabFocusSweep.some(item=>item.id==="profile_menu_button"),`keyboard tab order should reach global Search and Account controls: ${JSON.stringify(tabFocusSweep)}`);
         const shellDefaults=await cdp.evaluate("(()=>({rail:document.querySelector('#rail_resize').getAttribute('aria-valuenow'),queue:document.querySelector('#queue_resize').getAttribute('aria-valuenow')}))()");
         assert.deepEqual(shellDefaults,{rail:"212",queue:"276"},"new desktop sessions should use the approved shell panel dimensions");
         const shellResizeAccessibility=await cdp.evaluate("(()=>Object.fromEntries(['rail_resize','queue_resize'].map(id=>{const el=document.querySelector('#'+id);return [id,{role:el.getAttribute('role'),label:el.getAttribute('aria-label'),orientation:el.getAttribute('aria-orientation'),min:el.getAttribute('aria-valuemin'),max:el.getAttribute('aria-valuemax'),tabIndex:el.tabIndex}]})))()");
