@@ -1226,3 +1226,11 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Visible control names | Pass for audited states | UX_FIXTURE_COUNT=120; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs - production Chrome audited eight PC shell states: Home (65 and 59 visible controls), Search (62), Settings (118), Import (23), Playlists (538), Statistics (566), and Administration (518). Every visible control had a non-empty accessible name; the Library table's separate 608-control audit also found none missing. |
 | Browser regressions | Pass | node --check tests/browser_smoke.cjs; node --check static/ui-shell.js; node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js - 75/75; full 120-track production Chrome/API workflow passed with 0 JavaScript exceptions. |
 | Limits | Partial | This audit checks visible accessible names, not exhaustive screen-reader announcements or keyboard focus order on every control. The real 24-stop Home Tab path is separately verified; cross-screen owner visual acceptance remains pending. |
+
+## 2026-12-13 - PC cross-screen keyboard focus sample (0e4febb)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Screen focus paths | Pass for sampled paths | UX_FIXTURE_COUNT=120; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs. Production Chrome sent 16 real Tab stops each on Search, Settings, Import, Playlists, Statistics and Administration. Every reached control showed a visible focus ring and stayed on-screen; 15/16 controls were reached on Import and Statistics, 16/16 on the other four. The existing separate Home 24-stop check still reaches global Search and Account. |
+| Browser regressions | Pass | node --check tests/browser_smoke.cjs; node --check static/ui-shell.js; node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js - 75/75; full 120-track production Chrome/API workflow passed with 0 JavaScript exceptions. |
+| Limits | Partial | This is sampled keyboard traversal, not a control-by-control audit. It does not replace screen-reader testing or owner visual comparison with the interactive reference. |
