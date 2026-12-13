@@ -7,6 +7,7 @@ body.app-console {
     --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px; --space-6:32px;
     --radius-small:6px; --radius-control:8px; --radius-tile:10px; --radius-feature:12px; --radius-sheet:16px;
     --content-readable-max:860px;
+    --header-search-max:420px; --library-search-width:220px;
     --bg0:var(--canvas); --bg1:var(--navigation); --bg2:var(--surface); --bg-gradient:var(--canvas);
     --panel-bg:var(--surface); --panel-bg-2:var(--control);
     --panel-border:var(--line); --panel-border-2:var(--line);
@@ -106,19 +107,22 @@ body.app-console {
 .app-console .panel-resize:hover,.app-console .panel-resize:focus-visible { background:#93c5b744; }
 .app-console .cmdbar { flex:none;position:relative;display:flex;flex-direction:column;align-items:stretch;gap:6px;background:var(--canvas);backdrop-filter:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:8px 24px 4px;z-index:30;min-width:0; }
 .app-console .cmd-top { display:flex;align-items:center;gap:10px;min-width:0; }
-.app-console .cmd-search { display:flex;align-items:center;position:relative;flex:1;min-width:0;margin:0;max-width:620px; }
+.app-console .cmd-search { display:flex;align-items:center;position:relative;flex:0 1 var(--library-search-width);min-width:min(100%,160px);margin:0;max-width:var(--library-search-width); }
 .app-console .cmd-search .ui-icon { position:absolute;left:11px;color:var(--text-tertiary);pointer-events:none; }
 .app-console .cmd-search input { padding-left:37px; }
-.app-console .global-search-trigger { display:flex;align-items:center;gap:10px;flex:1;min-width:0;max-width:620px;height:40px;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--control);color:var(--text-secondary);text-align:left;cursor:pointer; }
+.app-console .global-search-trigger { display:flex;align-items:center;gap:10px;flex:1;min-width:0;max-width:var(--header-search-max);height:40px;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--control);color:var(--text-secondary);text-align:left;cursor:pointer; }
 .app-console .global-search-trigger .ui-icon { flex:none;color:var(--text-tertiary); }
 .app-console .global-search-trigger kbd { margin-left:auto;padding:2px 6px;border:1px solid var(--line);border-radius:4px;color:var(--text-tertiary);font:inherit;font-size:11px;white-space:nowrap; }
-.app-console .library-local-search { display:none; }
+.app-console .library-local-search { display:none;flex:0 1 var(--library-search-width); }
 .app-console[data-view=library] .library-local-search { display:flex; }
-.app-console[data-view=library] .global-search-trigger { flex:none;width:40px;height:40px;justify-content:center;padding:0; }
-.app-console[data-view=library] .global-search-trigger>span:not(.global-search-icon),.app-console[data-view=library] .global-search-trigger kbd { display:none; }
-.app-console .cmd-heading { display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0; }
+.app-console .library-panel-header .panel-tools { flex-wrap:nowrap; }
+.app-console .library-panel-header .panel-tools .btn { white-space:nowrap; }
+.app-console .library-local-search { flex:1 1 var(--library-search-width);max-width:var(--library-search-width); }
+.app-console .cmd-heading { display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-width:0; }
+.app-console .cmd-heading-copy { display:grid;gap:2px;min-width:0; }
 .app-console .cmd-title { font-size:28px;line-height:1.2;font-weight:650; }
 .app-console .cmd-status { font-weight:400;font-size:13px;margin:0;white-space:normal; }
+.app-console .library-browse-tabs { flex-wrap:nowrap; }
 .app-console .cmd-actions { justify-content:flex-start;align-items:center;gap:6px;flex-wrap:wrap;width:auto; }
 .app-console .cmd-actions .btn,.app-console .cmd-actions .select { flex:0 1 auto; }
 .app-console .library-controls { display:contents; }
@@ -303,6 +307,9 @@ body.app-console {
     .app-console .library-controls.expanded #cmd_library_tools { display:flex; }
     .app-console .global-search-trigger { height:38px;gap:7px;padding:0 8px; }
     .app-console .global-search-trigger kbd { display:none; }
+    .app-console .global-search-trigger { flex:0 0 40px;width:40px;justify-content:center;padding:0; }
+    .app-console .global-search-trigger>span:not(.global-search-icon) { display:none; }
+    .app-console .library-local-search { flex:1 1 200px;max-width:100%;min-width:0; }
     .app-console #cmd_library_tools { width:100%; }
     .app-console #cmd_library_tools .btn,.app-console #cmd_library_tools .select { flex:1 1 105px;min-width:0; }
     .app-console .table { width:100%;min-width:0;table-layout:fixed; }
@@ -464,7 +471,7 @@ body.app-console[data-density=compact] .builder-track-row{min-height:40px;paddin
 .app-console .import-result-track>div{display:grid;gap:3px;min-width:0}
 .app-console .import-result-track span,.app-console .import-result-track small{color:var(--text-secondary);overflow-wrap:anywhere}
 @media(max-width:650px){.app-console .import-organization-tools{grid-template-columns:minmax(0,1fr)}.app-console .import-organization-actions{justify-content:flex-start}.app-console .import-file-row{grid-template-columns:24px minmax(0,1fr) 34px}.app-console .import-file-check{grid-column:1;grid-row:1/span 2;align-self:start;padding-top:3px}.app-console .import-file-meta{grid-column:2;grid-row:1}.app-console .import-file-edit-fields{grid-template-columns:minmax(0,1fr)}.app-console .import-file-destination{grid-column:2;grid-row:2}.app-console .import-file-row>[data-import-remove]{grid-column:3;grid-row:1}.app-console .import-result{grid-template-columns:minmax(0,1fr)}.app-console .import-result-actions{grid-column:1;grid-row:auto;justify-content:flex-start}.app-console .import-result-track{align-items:flex-start;flex-direction:column}}
-@media(max-width:650px){.app-console .library-panel-header{align-items:flex-start;flex-wrap:wrap}.app-console .library-panel-heading{flex-basis:100%;flex-wrap:wrap}.app-console .library-browse-tabs{flex-basis:100%}}
+@media(max-width:650px){.app-console .cmd-heading{align-items:flex-start;flex-wrap:wrap}.app-console .cmd-heading-copy{flex:1 1 100%}.app-console .library-panel-header{align-items:flex-start;flex-wrap:wrap}.app-console .library-panel-heading{flex-basis:100%;flex-wrap:wrap}.app-console .library-browse-tabs{flex-basis:100%;flex-wrap:wrap}.app-console .library-panel-header .panel-tools{flex-wrap:wrap}}
 @media(max-width:1100px){.app-console .library-album-column{display:none}}
 @media(max-width:650px){.app-console .library-plays-column{display:none}}
 

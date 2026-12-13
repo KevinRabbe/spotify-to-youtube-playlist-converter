@@ -114,9 +114,10 @@ test("desktop navigation follows the approved core, collections and utility grou
 test("desktop shell separates global music search from Library-only filtering",()=>{
     const css=fs.readFileSync(path.join(__dirname,"../static/ui-shell.css"),"utf8");
     assert.match(html,/<button class="global-search-trigger" id="btn_global_search"[^>]*>[^<]*<span class="global-search-icon"[^>]*><\/span><span>Search your music<\/span><kbd>Ctrl K<\/kbd>/);
-    assert.match(html,/<form class="cmd-search library-local-search" id="cmd_search_wrap"[^>]*>[\s\S]*?id="search"[^>]*placeholder="Filter Library tracks/);
+    assert.match(html,/<section class="view page-frame" id="view_library"[\s\S]*?<form class="cmd-search library-local-search" id="cmd_search_wrap"[^>]*>[\s\S]*?id="search"[^>]*placeholder="Find in library/);
+    assert.match(css,/--header-search-max:420px; --library-search-width:220px/);
     assert.match(css,/\.app-console\[data-view=library\] \.library-local-search/);
-    assert.match(css,/\.app-console\[data-view=library\] \.global-search-trigger/);
+    assert.match(css,/\.global-search-trigger \{[^}]*max-width:var\(--header-search-max\)/);
     assert.match(html,/document\.body\.dataset\.view = view/);
     assert.match(html,/\$\("#btn_global_search"\)\.addEventListener\("click"/);
     assert.match(html,/\$\("#cmd_search_wrap"\)\.addEventListener\("submit"/);
@@ -142,7 +143,7 @@ test("desktop Library table reuses shared TrackIdentity while retaining its meta
     assert.match(html,/const browseMode=state\.homeCollection\?"tracks":state\.libraryBrowseMode/);
     assert.match(css,/\.library-browse-grid\s*\{[^}]*display:grid/);
     assert.match(css,/\.library-browse-labels\s*\{[^}]*display:grid/);
-    assert.match(html,/id="library_import">Import music<\/button>/);
+    assert.match(html,/<button class="btn btn-secondary btn-sm" type="button" id="library_import" hidden>Import music<\/button>/);
     assert.match(html,/\$\("#library_import"\)\.addEventListener\("click".*setView\("import"\)/);
     assert.match(html,/MusicShell\.trackIdentity\(title,\(t\.artist\|\|"Unknown artist"\).*\{title:"t-title",artist:"t-sub"\}\)/);
     assert.match(shell,/function trackIdentity\(title, artist, classAliases = \{\}\)/);

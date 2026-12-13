@@ -59,7 +59,6 @@
             <header class="cmdbar page-header">
                 <div class="cmd-top">
                     <button class="icon-btn" id="btn_toggle_rail" type="button" title="Toggle navigation" aria-label="Toggle navigation" aria-controls="navigation_rail" data-icon="menu"></button>
-                    <form class="cmd-search library-local-search" id="cmd_search_wrap" role="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Filter Library tracks…" aria-label="Filter Library tracks"></form>
                     <button class="global-search-trigger" id="btn_global_search" type="button" title="Search everywhere" aria-label="Search tracks, artists, albums, playlists and tags"><span class="global-search-icon" data-icon="search"></span><span>Search your music</span><kbd>Ctrl K</kbd></button>
                     <details class="connection" id="connection_details" data-phase="loading">
                         <summary><span class="connection-dot" aria-hidden="true"></span><span id="connection_label">Connecting</span></summary>
@@ -74,7 +73,7 @@
                         </div>
                     </details>
                 </div>
-                <div class="cmd-heading"><h1 class="cmd-title page-title" id="view_title">Home</h1><div class="cmd-status" id="view_status">Loading…</div></div>
+                <div class="cmd-heading"><div class="cmd-heading-copy"><h1 class="cmd-title page-title" id="view_title">Home</h1><div class="cmd-status" id="view_status">Loading…</div></div><button class="btn btn-secondary btn-sm" type="button" id="library_import" hidden>Import music</button></div>
                 <div class="library-controls" id="library_controls" hidden>
                     <button class="btn btn-secondary btn-sm library-controls-toggle" id="library_controls_toggle" type="button" aria-expanded="false" aria-controls="cmd_library_tools">Sort, filters and columns</button>
                     <div class="cmd-actions" id="cmd_library_tools">
@@ -134,7 +133,7 @@
                                 <button class="settings-tab" type="button" data-library-browse-mode="albums" role="tab" aria-selected="false">Albums</button>
                                 <button class="settings-tab" type="button" data-library-browse-mode="tags" role="tab" aria-selected="false">Tags</button>
                             </nav>
-                        </div><div class="panel-tools"><button class="btn btn-secondary btn-sm" type="button" id="library_import">Import music</button><button class="btn btn-primary btn-sm" id="library_play_all" type="button">Play all</button><button class="btn btn-secondary btn-sm" id="library_select_all" type="button">Select all matching</button><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button></div>
+                        </div><div class="panel-tools"><button class="btn btn-primary btn-sm" id="library_play_all" type="button">Play all</button><form class="cmd-search library-local-search" id="cmd_search_wrap" role="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Find in library" aria-label="Find in Library"></form><button class="btn btn-secondary btn-sm" id="library_select_all" type="button">Select all matching</button><button class="btn btn-secondary btn-sm" id="clear_home_collection" type="button" hidden>Clear collection filter</button></div>
                     </div>
 
                     <div id="library_filter_chips" class="library-filter-chips" aria-label="Active filters" hidden></div>
@@ -2149,6 +2148,7 @@
             $("#nav_playlists").classList.toggle("active", view === "playlists");
             $("#nav_stats").classList.toggle("active", view === "stats");
             $("#nav_account").classList.toggle("active", view === "account");
+            $("#library_import").hidden = view !== "library";
 
             $("#view_home").hidden = view !== "home";
             $("#view_search").hidden = view !== "search";
