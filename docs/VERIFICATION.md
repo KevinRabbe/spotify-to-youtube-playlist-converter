@@ -1210,3 +1210,11 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Browser and Node checks | Pass | node --check tests/browser_smoke.cjs; node --check static/ui-shell.js; node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js - 75/75; git diff --check. |
 | Production Search composition | Pass | UX_FIXTURE_COUNT=120; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs - the isolated production Chrome/API workflow verified Back in the shared PageHeader action slot, one page title with no repeated panel heading, and the query field aligned to the page content grid; the complete 120-track workflow finished with 0 JavaScript exceptions. |
 | Visual evidence | Pass for captured state | docs/V2_EVIDENCE/current/desktop-global-search-results.png was inspected. Search now uses the shared PageHeader title/subtitle and Back action, with query and categorized results aligned below. |
+
+## 2026-12-13 - Refreshed sparse Home acceptance fixture (5362076)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Sparse production Home | Pass | UX_FIXTURE_COUNT=50; UX_FIXTURE_PROFILE=sparse-home; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs - 50 tracks, 14 recently played, 0 favorites, 0 playlists, 49 unknown durations, and 4 long filename-style titles. Production Chrome verified vertical four-row previews within section bounds, no horizontal overflow, hidden empty sections, 3/3/2 quick-access columns at 1366/1920/390 widths, and panel open/closed states. |
+| Visual review | Pass for captured states | Refreshed docs/V2_EVIDENCE/current/desktop-home-sparse-1366-panel-open-top.png, desktop-home-sparse-1920-panel-closed-top.png, and mobile-home-sparse-390-top.png were inspected. Long titles remain readable, unknown duration is explicit, empty Favorites/playlist sections are hidden, and the compact Rediscover band keeps Play/Browse together. |
+| Scope | Pass | Disposable synthetic database and generated audio only. No live library or Android source was changed. |
