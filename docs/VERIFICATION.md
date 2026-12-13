@@ -1,5 +1,11 @@
 # Verification history and V2 checkpoints
 
+## PC stale/offline Library recovery — checkpoint `cad714d` (2026-12-13)
+
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks and isolated accounts with 0 JavaScript exceptions. The test injects one failed `/api/library` fetch while a track is playing, verifies truthful Disconnected/stale-library state and retention of 120 loaded rows, current track, playing state and queue, then restores connectivity and retries without restarting playback.
+- `docs/V2_EVIDENCE/current/desktop-stale-library-recovery.png` was visually inspected; it shows the stale-data notice, last successful refresh, retry affordance and continuing player/queue.
+- `$env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 103 passed, 1 environment-related Windows symlink-fixture skip. `node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js` — 74/74. `node --check tests/browser_smoke.cjs` and `git diff --check` passed. Android offline/outbox recovery and additional failure classes remain pending.
+
 ## PC Library enlarged-zoom review — checkpoint `8a6beae` (2026-12-13)
 
 - `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks and isolated accounts with 0 JavaScript exceptions. At the 125% zoom-equivalent viewport (1093x614 CSS px, deviceScaleFactor 1.25), Chrome verifies no page-level horizontal overflow, visible Library content, reachable filter/sort/column tools and the persistent player.

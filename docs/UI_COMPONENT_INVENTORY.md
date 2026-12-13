@@ -1,7 +1,7 @@
 # Unified UI component ownership
 
 Updated: 2026-12-13
-Current source: `8a6beae` (`ui/website-shell`; PC Library enlarged-zoom review)
+Current source: `cad714d` (`ui/website-shell`; PC stale/offline Library recovery)
 
 This inventory records production owners and current consumers. It distinguishes a shared implementation from pages that still use legacy composition; it is not acceptance evidence by itself.
 
