@@ -34,7 +34,10 @@
         up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
         pin: '<path d="m16 3 5 5-4 2-2 5-2 2-6-6 2-2 5-2zM9 15l-6 6"/>',
         edit: '<path d="m14 5 5 5M4 20l5-1 12-12-5-5L4 14z"/>',
-        search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>'
+        search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+        user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+        device: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 17h6"/>',
+        shield: '<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/>'
     };
     function icon(name) {
         return paths[name] ? '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + paths[name] + '</svg>' : "";
@@ -43,6 +46,11 @@
         if (!element) return;
         element.innerHTML = icon(name);
         if (label) { element.title = label; element.setAttribute("aria-label", label); }
+    }
+    function settingRow({id, icon:iconName, label, description, action, hidden=false}={}) {
+        const escape = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+        const safeId=escape(id), safeAction=escape(action);
+        return `<button type="button" class="setting-row settings-category" id="${safeId}" data-settings-action="${safeAction}"${hidden?" hidden":""}><span class="settings-category-icon">${icon(iconName)}</span><span class="settings-category-copy"><strong>${escape(label)}</strong><small>${escape(description)}</small></span><span class="settings-category-chevron" aria-hidden="true">›</span></button>`;
     }
     function countLabel(value, singular, plural) {
         const count = Math.max(0, Math.floor(Number(value) || 0));
@@ -496,5 +504,5 @@
         }
         return result;
     }
-    return {icon,setIcon,trackIdentity,trackArtworkFallback,countLabel,countRangeLabel,formatDuration,durationLabelFromCounts,durationSummary,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,intelligentShuffle,moveItem,moveUpcomingQueueItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox,statDuration,statAxisDuration,statAxisCeiling,statBuckets};
+    return {icon,setIcon,settingRow,trackIdentity,trackArtworkFallback,countLabel,countRangeLabel,formatDuration,durationLabelFromCounts,durationSummary,normalizePreferences,geometry,connectionPresentation,createLayout,homeDraft,moveHomeSection,homeDraftPayload,resetHomeDraft,ruleOperators,parseRuleValue,libraryRows,orderedSelection,playlistOverview,shuffledCopy,intelligentShuffle,moveItem,moveUpcomingQueueItem,builderQuery,createPreviewController,nextQueueIndex,shuffleUpcoming,queueRemove,listeningDelta,createListeningOutbox,statDuration,statAxisDuration,statAxisCeiling,statBuckets};
 });

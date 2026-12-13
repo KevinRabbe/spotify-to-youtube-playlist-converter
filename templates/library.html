@@ -277,6 +277,18 @@
             </section>
 
             <section class="view page-frame" id="view_account" hidden>
+                <div class="settings-overview" id="settings_overview">
+                    <section class="panel settings-group" aria-labelledby="settings_preferences_heading">
+                        <div class="panel-header"><h2 class="panel-title" id="settings_preferences_heading">Preferences</h2></div>
+                        <div class="settings-category-list" id="settings_preference_categories"></div>
+                    </section>
+                    <section class="panel settings-group" aria-labelledby="settings_account_heading">
+                        <div class="panel-header"><h2 class="panel-title" id="settings_account_heading">Account</h2></div>
+                        <div class="settings-category-list" id="settings_account_categories"></div>
+                    </section>
+                </div>
+                <div id="settings_detail" hidden>
+                    <button class="btn btn-secondary btn-sm settings-back" id="settings_back" type="button">Back to Settings</button>
                 <div class="settings-layout">
                     <nav class="settings-nav" aria-label="Settings sections" role="tablist">
                         <button class="settings-tab active" id="settings_tab_playback" type="button" role="tab" aria-controls="settings_panel_playback" aria-selected="true" data-settings-tab="playback">Playback</button>
@@ -348,6 +360,7 @@
                             </section>
                         </section>
                     </div>
+                </div>
                 </div>
             </section>
 
@@ -1116,6 +1129,8 @@
             setText($("#profile_username"),accountName);
             setText($("#profile_menu_button"),accountName.trim().charAt(0).toUpperCase()||"?");
             $("#profile_open_admin").hidden=context.role!=="admin";
+            const adminCategory=$("#settings_account_categories").querySelector('[data-settings-action="admin"]');
+            if(adminCategory)adminCategory.hidden=context.role!=="admin";
         }
 
         async function apiGet(url) {
@@ -2619,6 +2634,8 @@
         function switchSettingsTab(name) {
             const sections = ["playback", "connection", "appearance", "home", "account", "devices", "library"];
             if (!sections.includes(name)) return;
+            $("#settings_overview").hidden = true;
+            $("#settings_detail").hidden = false;
             for (const section of sections) {
                 const button = $("#settings_tab_" + section);
                 const panel = $("#settings_panel_" + section);
@@ -2627,6 +2644,31 @@
                 button.setAttribute("aria-selected", String(active));
                 panel.hidden = !active || button.hidden;
             }
+        }
+
+        function showSettingsOverview() {
+            renderProfileMenu();
+            $("#settings_overview").hidden = false;
+            $("#settings_detail").hidden = true;
+            for (const section of ["playback", "connection", "appearance", "home", "account", "devices", "library"]) {
+                $("#settings_panel_" + section).hidden = true;
+            }
+        }
+
+        function renderSettingsOverview() {
+            const preferences=[
+                ["playback","music","Playback","Audio Studio, crossfade and shuffle"],
+                ["appearance","settings","Appearance","Density, artwork and text"],
+                ["home","home","Home","Shortcuts and section order"],
+                ["library","album","Library","Browsing and metadata"],
+                ["connection","search","Connection","Server connection and diagnostics"]
+            ];
+            const account=[
+                ["account","user","Your account","Personal storage and security"],
+                ["devices","device","Devices","Manage connected devices"]
+            ];
+            $("#settings_preference_categories").innerHTML=preferences.map(([tab,icon,label,description])=>MusicShell.settingRow({id:"settings_category_"+tab,icon,label,description,action:tab})).join("");
+            $("#settings_account_categories").innerHTML=account.map(([tab,icon,label,description])=>MusicShell.settingRow({id:"settings_category_"+tab,icon,label,description,action:tab})).join("")+MusicShell.settingRow({id:"settings_category_admin",icon:"shield",label:"Server administration",description:"Administrator workspace",action:"admin",hidden:state.library?.context?.role!=="admin"});
         }
 
         async function loadServerBackups() {
@@ -4407,7 +4449,7 @@
             if(d.statPlay&&isPlayable(d.statPlay))return setQueue("Statistics",[d.statPlay],0);
             if(d.statBucket)setText($("#stat_chart_detail"),d.statBucket);
         });
-        $("#nav_account").addEventListener("click", () => { state.globalSearchReturnView="account";state.globalSearchDetailReturn=false;setView("account"); switchSettingsTab("account"); });
+        $("#nav_account").addEventListener("click", () => { state.globalSearchReturnView="account";state.globalSearchDetailReturn=false;setView("account"); showSettingsOverview(); });
         $("#clear_home_collection").addEventListener("click",()=>{state.homeCollection=null;setView("library");});
         $("#home_configure").addEventListener("click", openHomePreferences);
         $("#home_import_music").addEventListener("click",()=>{setView("import");$("#import_music_files").click();});
@@ -4553,6 +4595,15 @@
                 if (String(err.message || err).includes("authentication_required")) window.location.href = "/auth/login";
             }
         }));
+        renderSettingsOverview();
+        $("#settings_back").addEventListener("click",showSettingsOverview);
+        for(const container of [$("#settings_preference_categories"),$("#settings_account_categories")])container.addEventListener("click",event=>{
+            const button=event.target.closest("[data-settings-action]");
+            if(!button||button.hidden)return;
+            const action=button.dataset.settingsAction;
+            if(action==="admin")setView("admin");
+            else switchSettingsTab(action);
+        });
         for (const section of ["playback", "connection", "appearance", "home", "account", "devices", "library"]) {
             $("#settings_tab_" + section).addEventListener("click", () => switchSettingsTab(section));
         }

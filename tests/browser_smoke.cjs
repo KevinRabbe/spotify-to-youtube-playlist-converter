@@ -564,7 +564,16 @@ async function main() {
         await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false });
         await sleep(250);
 
-        await cdp.evaluate("(()=>{document.querySelector('#nav_account').click();document.querySelector('#settings_tab_home').click();document.querySelector('#home_configure').click()})()");
+        await cdp.evaluate("document.querySelector('#nav_account').click()");
+        await waitFor("reference-aligned Settings overview",async()=>await cdp.evaluate("!document.querySelector('#settings_overview').hidden&&document.querySelector('#settings_detail').hidden"));
+        const settingsOverview=await cdp.evaluate("({preferences:[...document.querySelectorAll('#settings_preference_categories .settings-category')].map(button=>button.querySelector('strong').textContent),account:[...document.querySelectorAll('#settings_account_categories .settings-category:not([hidden])')].map(button=>button.querySelector('strong').textContent),width:document.querySelector('#settings_overview').getBoundingClientRect().width,overflow:document.documentElement.scrollWidth-innerWidth})");
+        assert.deepEqual(settingsOverview.preferences,["Playback","Appearance","Home","Library","Connection"]);
+        assert.deepEqual(settingsOverview.account,["Your account","Devices","Server administration"]);
+        assert.ok(settingsOverview.width<=860&&settingsOverview.overflow<=1,`Settings overview should use the readable shared form width without overflow: ${JSON.stringify(settingsOverview)}`);
+        await captureScreenshot(cdp,"desktop-settings-overview");
+        await cdp.evaluate("document.querySelector('#settings_category_appearance').click();document.querySelector('#settings_back').click()");
+        await waitFor("return to Settings category overview",async()=>await cdp.evaluate("!document.querySelector('#settings_overview').hidden&&document.querySelector('#settings_detail').hidden"));
+        await cdp.evaluate("document.querySelector('#settings_category_home').click();document.querySelector('#home_configure').click()");
         await waitFor("Home customization dialog", async () => await cdp.evaluate("!document.querySelector('#home_preferences_modal').hidden && document.querySelectorAll('#home_section_options [data-home-enabled]').length===9"));
         await cdp.evaluate("(()=>{for(let index=0;index<3;index++)document.querySelector('#home_section_options [data-home-move=favorites]')?.click();const favorite=document.querySelector('#home_section_options [data-home-enabled=favorites]');favorite.checked=true;favorite.dispatchEvent(new Event('change',{bubbles:true}));const section=document.querySelector('#home_section_options [data-home-enabled=recently_added]');section.checked=false;section.dispatchEvent(new Event('change',{bubbles:true}));const shortcut=document.querySelector('#home_shortcut_options [data-home-shortcut-option=\\\"section:recently_played\\\"]');shortcut.checked=true;shortcut.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#home_preferences_save').click()})()");
         const homeSaveState=await waitFor("saved Home layout or actionable save error", async () => await cdp.evaluate("document.querySelector('#home_preferences_modal').hidden ? 'saved' : (document.querySelector('#toast')?.textContent.trim() || false)"));
@@ -575,7 +584,7 @@ async function main() {
         assert.ok(!savedHomePreferences.home_sections.includes("recently_added"), "disabled Home sections should persist to the server");
         assert.equal(savedHomePreferences.home_sections[0], "favorites", "Home section ordering should persist to the server");
         assert.ok(savedHomePreferences.home_shortcuts.includes("section:recently_played"), "Home quick access should persist supported shortcuts to the account");
-        await cdp.evaluate("(()=>{document.querySelector('#nav_home').click();document.querySelector('#nav_account').click();document.querySelector('#settings_tab_home').click();document.querySelector('#home_configure').click()})()");
+        await cdp.evaluate("(()=>{document.querySelector('#nav_home').click();document.querySelector('#nav_account').click();document.querySelector('#settings_category_home').click();document.querySelector('#home_configure').click()})()");
         await waitFor("Home collection rule customization", async () => await cdp.evaluate("!document.querySelector('#home_preferences_modal').hidden && !!document.querySelector('#home_section_options [data-home-rule=frequently_played]')"));
         await cdp.evaluate("document.querySelector('#home_section_options [data-home-rule=frequently_played]').click()");
         await waitFor("Home rule editor", async () => await cdp.evaluate("!document.querySelector('#smart_modal').hidden && document.querySelector('#smart_modal_title').textContent.includes('Frequently played')"));
@@ -660,7 +669,7 @@ async function main() {
         await waitFor("Library restored after Favorites detail",async()=>await cdp.evaluate("!document.querySelector('#view_library').hidden&&document.querySelector('#library_title').textContent.startsWith('Songs (')"));
         await cdp.evaluate("document.querySelector('#nav_account').click()");
         await waitFor("Account settings", async () => await cdp.evaluate("!document.querySelector('#view_account').hidden"));
-        await cdp.evaluate("document.querySelector('#settings_tab_appearance').click()");
+        await cdp.evaluate("document.querySelector('#settings_category_appearance').click()");
         await waitFor("Appearance settings", async () => await cdp.evaluate("!document.querySelector('#settings_panel_appearance').hidden"));
         await cdp.evaluate("(()=>{const density=document.querySelector('#settings_density');density.value='compact';density.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#nav_library').click()})()");
         await waitFor("compact Library layout", async () => await cdp.evaluate("!document.querySelector('#view_library').hidden && document.body.dataset.density==='compact' && document.querySelectorAll('#library_content tbody tr').length>0"));
@@ -1292,7 +1301,7 @@ async function main() {
         await cdp.evaluate("(()=>{const form=document.querySelector('#admin_share_collection_form');form.elements.namedItem('collection_id').value=[...form.elements.namedItem('collection_id').options].find(option=>option.textContent.includes('browser-test')).value;form.elements.namedItem('user_id').value=[...form.elements.namedItem('user_id').options].find(option=>option.textContent==='browser-created-user').value;form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))})()");
         await waitFor("administrator grants collection access",async()=>await cdp.evaluate("[...document.querySelectorAll('#admin_collection_members .account-group')].some(group=>group.textContent.includes('browser-test')&&[...group.querySelectorAll('.account-row')].some(row=>row.textContent.includes('browser-created-user')))"));
         await captureScreenshot(cdp,"desktop-admin-sharing-granted");
-        await cdp.evaluate("document.querySelector('#nav_account').click();document.querySelector('#settings_tab_connection').click()");
+        await cdp.evaluate("document.querySelector('#nav_account').click();document.querySelector('#settings_category_connection').click()");
         await waitFor("Connection settings", async () => await cdp.evaluate("!document.querySelector('#settings_panel_connection').hidden && document.querySelector('#settings_connection_status').textContent==='Connected'"));
         const browserConnection = await cdp.evaluate(`(()=>({address:document.querySelector('#settings_connection_server').textContent,transport:document.querySelector('#settings_connection_transport').textContent,status:document.querySelector('#settings_connection_status').textContent,details:document.querySelector('#settings_connection_message').textContent,lastSuccess:document.querySelector('#settings_connection_last_success').textContent,overflow:document.documentElement.scrollWidth-innerWidth}))()`);
         assert.equal(browserConnection.address,new URL(base).origin,"Connection settings should show the exact current server origin without credentials");
@@ -1304,7 +1313,7 @@ async function main() {
         await captureScreenshot(cdp,"desktop-settings-connection");
         await cdp.evaluate("document.querySelector('#settings_connection_retry').click()");
         await waitFor("Connection settings retry",async()=>await cdp.evaluate("document.querySelector('#settings_connection_retry_status').textContent==='Connection refreshed.'"));
-        await cdp.evaluate("document.querySelector('#settings_tab_appearance').click()");
+        await cdp.evaluate("document.querySelector('#settings_back').click();document.querySelector('#settings_category_appearance').click()");
         await waitFor("Appearance settings tab", async () => await cdp.evaluate("!document.querySelector('#settings_panel_appearance').hidden"));
         await cdp.evaluate("(()=>{const select=document.querySelector('#settings_density');select.value='compact';select.dispatchEvent(new Event('change',{bubbles:true}))})()");
         const appearance = await cdp.evaluate(`(() => ({selected:document.querySelector('#settings_tab_appearance').getAttribute('aria-selected'),controls:document.querySelectorAll('#settings_panel_appearance button').length,density:document.body.dataset.density,preference:Object.keys(localStorage).find(key=>key.startsWith('sp_lite_density:')),overflow:document.body.scrollWidth-innerWidth}))()`);
@@ -1522,8 +1531,8 @@ async function main() {
         assert.ok(Math.max(...mobileStatsLayout.barHeights)>=10,`mobile chart activity bars are too small to read: ${JSON.stringify(mobileStatsLayout.barHeights)}`);
         await captureScreenshot(cdp,"mobile-statistics");
         await cdp.evaluate("document.querySelector('#nav_account').click()");
-        await waitFor("mobile Account settings", async () => await cdp.evaluate("!document.querySelector('#view_account').hidden && !document.querySelector('#settings_tab_playback').hidden"));
-        await cdp.evaluate("document.querySelector('#settings_tab_playback').click()");
+        await waitFor("mobile Settings overview", async () => await cdp.evaluate("!document.querySelector('#view_account').hidden && !document.querySelector('#settings_overview').hidden"));
+        await cdp.evaluate("document.querySelector('#settings_category_playback').click()");
         await cdp.evaluate("document.querySelector('#btn_open_audio_studio').click()");
         await waitFor("mobile Audio Studio overlay", async () => await cdp.evaluate("!document.querySelector('#inspector_view_audio').hidden && document.querySelector('#inspector_tab_audio').getAttribute('aria-selected')==='true'"));
         const mobileAudioSettings = await cdp.evaluate("(()=>{const panel=document.querySelector('#inspector_view_audio'),rect=panel.getBoundingClientRect();return {width:document.documentElement.scrollWidth,viewport:innerWidth,panelWidth:rect.width,panelScrollWidth:panel.scrollWidth,bands:document.querySelector('#settings_audio_band_16000').getBoundingClientRect().width,overlayVisible:rect.width>0}})()");

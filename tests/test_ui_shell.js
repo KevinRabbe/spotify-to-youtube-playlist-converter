@@ -33,6 +33,11 @@ test("website component styles resolve their visual tokens",()=>{
     assert.match(css,/--queue-track,276px/);
     assert.doesNotMatch(css,/var\(--(?:text|border|panel|content)(?:\s*,|\s*\))/,"production styles must use declared design tokens instead of legacy color tokens");
 });
+test("shared Settings category rows escape labels and use the shared icon family",()=>{
+    assert.match(ui.settingRow({id:"category",icon:"music",label:"Playback <&>",description:"Audio settings",action:"playback"}),/class="setting-row settings-category"/);
+    assert.match(ui.settingRow({id:"category",icon:"music",label:"Playback <&>",description:"Audio settings",action:"playback"}),/Playback &lt;&amp;&gt;/);
+    assert.match(ui.settingRow({id:"category",icon:"music",label:"Playback",description:"Audio settings",action:"playback"}),/data-settings-action="playback"/);
+});
 test("shared count labels use clear singular and plural forms",()=>{
     assert.equal(ui.countLabel(0,"track"),"0 tracks");
     assert.equal(ui.countLabel(1,"track"),"1 track");
@@ -159,6 +164,12 @@ test("personal and server settings reuse token-owned groups and rows",()=>{
     assert.match(html,/function renderProfileMenu\(\)[\s\S]*context\.role!=="admin"/);
     assert.match(css,/\.profile-menu-popover\s*\{[^}]*background:var\(--navigation\)/);
     assert.match(html,/class="panel settings-panel settings-group"/);
+    assert.match(html,/id="settings_overview"/);
+    assert.match(html,/MusicShell\.settingRow\(\{id:"settings_category_"\+tab/);
+    assert.match(html,/\["playback","music","Playback"/);
+    assert.match(html,/\["devices","device","Devices"/);
+    assert.match(css,/--content-readable-max:860px/);
+    assert.match(css,/\.settings-overview \{[^}]*max-width:var\(--content-readable-max\)/);
     assert.match(html,/class="account-row setting-row"/);
     assert.match(css,/\.settings-group \{[^}]*background:var\(--surface\)/);
     assert.match(css,/\.setting-row \{[^}]*border-top:1px solid var\(--line\)/);
@@ -833,7 +844,8 @@ test("failed statistics period change does not display previous period totals",a
 
 test("revoking the current device stops playback, clears its session and signs out",async()=>{
     const a=createHarness(html,ui);await settle();
-    a.app.setView("account");await settle();
+    a.get("nav_account").emit("click");await settle();
+    a.get("settings_account_categories").emit("click",{target:{closest:()=>({hidden:false,dataset:{settingsAction:"account"}})}});await settle();
     a.app.state.playbackDeviceId="d1";a.app.state.queue=["track-0"];a.app.state.queueIndex=0;
     a.get("audio").src="/library/song/track-0";a.get("audio").paused=false;
     const button={dataset:{accountAction:"revoke-device",id:"d1"}};
@@ -866,6 +878,13 @@ test("canceling a device revocation leaves the device and playback untouched",as
 test("Settings expose personal account controls without server administration to regular users",async()=>{
     const a=createHarness(html,ui);await settle();
     a.get("nav_account").emit("click");await settle();
+    assert.equal(a.get("settings_overview").hidden,false);
+    assert.equal(a.get("settings_detail").hidden,true);
+    assert.match(a.get("settings_preference_categories").innerHTML,/Playback[\s\S]*Appearance[\s\S]*Home[\s\S]*Library[\s\S]*Connection/);
+    assert.match(a.get("settings_account_categories").innerHTML,/data-settings-action="admin" hidden/);
+    a.get("settings_account_categories").emit("click",{target:{closest:()=>({hidden:false,dataset:{settingsAction:"account"}})}});await settle();
+    assert.equal(a.get("settings_overview").hidden,true);
+    assert.equal(a.get("settings_panel_account").hidden,false);
     assert.equal(a.get("settings_panel_account").hidden,false);
     assert.match(a.get("account_collections").innerHTML,/My collection/);
     assert.equal(a.get("share_collection_panel").hidden,false);
@@ -893,7 +912,9 @@ test("Settings expose personal account controls without server administration to
 test("administrators enter a separate server workspace with role-gated sections",async()=>{
     const a=createHarness(html,ui);await settle();
     a.app.state.library.context.role="admin";
-    a.app.setView("account");await settle();
+    a.get("nav_account").emit("click");await settle();
+    assert.equal(a.get("settings_category_admin").hidden,false);
+    a.get("settings_account_categories").emit("click",{target:{closest:()=>({hidden:false,dataset:{settingsAction:"account"}})}});await settle();
     assert.equal(a.get("account_open_admin").hidden,false);
     assert.equal(a.get("settings_panel_account").hidden,false);
     assert.doesNotMatch(a.get("settings_panel_account").innerHTML,/Create account|Global managed music limit/);

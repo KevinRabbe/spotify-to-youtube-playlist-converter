@@ -6,6 +6,7 @@ body.app-console {
     --collection-violet-bg:#3D3B50; --collection-violet-fg:#B9B5D5; --art-fallback-bg:#29343F; --art-fallback-fg:#90A2B3;
     --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px; --space-6:32px;
     --radius-small:6px; --radius-control:8px; --radius-tile:10px; --radius-feature:12px; --radius-sheet:16px;
+    --content-readable-max:860px;
     --bg0:var(--canvas); --bg1:var(--navigation); --bg2:var(--surface); --bg-gradient:var(--canvas);
     --panel-bg:var(--surface); --panel-bg-2:var(--control);
     --panel-border:var(--line); --panel-border-2:var(--line);
@@ -49,6 +50,16 @@ body.app-console {
 .app-console .setting-row>div { display:grid;gap:var(--space-1);min-width:0; }
 .app-console .setting-row strong,.app-console .setting-row span { overflow-wrap:anywhere; }
 .app-console .setting-row small { color:var(--secondary-text);overflow-wrap:anywhere; }
+.app-console .settings-overview { display:grid;gap:var(--space-4);max-width:var(--content-readable-max);width:100%; }
+.app-console .settings-category-list { display:grid;min-width:0; }
+.app-console .settings-category { width:100%;min-height:64px;padding:var(--space-3) 0;border:0;border-top:1px solid var(--line);background:transparent;color:var(--primary-text);text-align:left;cursor:pointer; }
+.app-console .settings-category:first-child { border-top:0; }
+.app-console .settings-category:hover,.app-console .settings-category:focus-visible { background:var(--selected);outline-color:var(--accent); }
+.app-console .settings-category-icon { display:grid;place-items:center;flex:0 0 24px;color:var(--accent); }
+.app-console .settings-category-icon .ui-icon { width:20px;height:20px; }
+.app-console .settings-category-copy { display:grid;gap:var(--space-1);flex:1;min-width:0; }
+.app-console .settings-category-chevron { flex:0 0 auto;color:var(--text-tertiary);font-size:22px;line-height:1; }
+.app-console .settings-back { margin-bottom:var(--space-3); }
 .app-console .account-list { gap:0; }
 .app-console .btn { border-radius:var(--radius-control);font-weight:600;background:var(--control);border:1px solid var(--line);padding:8px 12px;font-size:13px; }
 .app-console .btn:hover,.app-console .icon-btn:hover { background:#33414c; }
