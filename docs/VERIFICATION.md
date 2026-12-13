@@ -1,5 +1,10 @@
 # Verification history and V2 checkpoints
 
+## PC playlist overview hierarchy — checkpoint `141b0f3` (2026-12-13)
+
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks and isolated accounts with 0 JavaScript exceptions. It asserts the top-level Playlist frame has a distinct “Browse playlists” panel heading and exactly one active core navigation item, while list/grid, owner/type filters, sorting, creation, details, imports, playback and responsive flows continue.
+- `node --test tests/test_audio_tags.js tests/test_ui_shell.js` — 68/68; `node --check tests/browser_smoke.cjs`; `git diff --check` passed. Inspected the refreshed `desktop-playlists-grid.png` capture.
+
 ## PC Import partial-result retry — checkpoint `90f1a0a` (2026-12-13)
 
 - `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks and isolated accounts with 0 JavaScript exceptions. A one-shot synthetic 503 fails the first staged WAV while the second imports; Chrome/API verifies one saved result, one retryable failed row, no pre-retry catalog/membership residue for the failed file, then a successful retry with two cumulative result rows and exactly one membership per file.

@@ -1,7 +1,7 @@
 # Unified UI component ownership
 
 Updated: 2026-12-13
-Current source: `90f1a0a` (`ui/website-shell`; PC Import retry-state correction)
+Current source: `141b0f3` (`ui/website-shell`; PC playlist overview hierarchy)
 
 This inventory records production owners and current consumers. It distinguishes a shared implementation from pages that still use legacy composition; it is not acceptance evidence by itself.
 
