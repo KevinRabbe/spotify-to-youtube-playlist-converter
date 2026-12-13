@@ -1274,3 +1274,13 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Check | Result | Evidence |
 | --- | --- | --- |
 | 10,000-track logical-library stress | Pass | `BRAVE_PATH=C:\Users\kevin\AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe; UX_FIXTURE_COUNT=120; UX_LIBRARY_STRESS_COUNT=10000; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs`. Brave rendered 200 initial rows in 69 ms, queried in 8 ms, scrolled in 8.4 ms and selected all 10,000 in 59 ms with no overflow. The fixture was client-injected and not persisted. Refreshed `brave-library-10k.png` was inspected. |
+
+## 2026-12-13 - Brave PC reference composition follow-up
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Supplied PC reference comparison | Pass for compared states | Compared attached approved images #1-#4 with fresh production captures: `desktop-library-compact.png`, `desktop-home-sparse-1366-panel-open-top.png`, `desktop-playlists-grid.png`, and `desktop-settings-overview.png`. Corrected Library row hierarchy, Home's content-width shortcuts, playlist header/cards, and Settings subtitle. The rest of the approved PC/interactive states and native family comparison remain open. |
+| Sparse 50-track Home | Pass | `BRAVE_PATH=C:\Users\kevin\AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe; UX_FIXTURE_COUNT=50; UX_FIXTURE_PROFILE=sparse-home; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs`. Brave verified 14 recently played, 0 favorites, 0 playlists and 49 unknown durations. Grid columns followed central content width: 2 at 815px, 4 above 1050px, 2 at 366px. Four vertical rows per populated section, long-title reachability, empty-section hiding, and no overflow passed at desktop panel open/closed and phone web widths. Refreshed captures were inspected. |
+| 120-track production workflow | Pass | `BRAVE_PATH=C:\Users\kevin\AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe; UX_FIXTURE_COUNT=120; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs`. Full isolated browser/API workflow passed with 0 JavaScript exceptions, including playlist grid and Filter menu assertions, responsive mobile screens, and Shuffle queueing each of 128 visible playable tracks exactly once. |
+| Frontend regression suite | Pass | `node --check tests/browser_smoke.cjs`; `node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js` - 75/75. |
+| Limits | Partial | Supplied stills cover four states, not the entire reference. U01-U04, remaining PC workflows/accessibility, direct interactive-reference access and the later authorized Android phase remain open. |

@@ -720,7 +720,7 @@ test("playlist type chips filter and remembered grid mode stay account scoped",a
     a.app.state.smartPlaylists=[{id:"sp1",name:"Smart test",count:3}];
     a.app.renderPlaylistsList();
     assert.equal(a.get("playlist_list").dataset.view,"list");
-    a.get("playlist_type_chips").emit("click",{target:{dataset:{playlistFilter:"smart"}}});
+    a.get("view_playlists").emit("click",{target:{dataset:{playlistFilter:"smart"}}});
     assert.equal(a.get("playlist_type_filter").value,"smart");
     assert.deepEqual(a.get("playlist_list").options.map(el=>el.dataset.playlistId),["sp1"]);
     a.get("playlist_view_toggle").emit("click");

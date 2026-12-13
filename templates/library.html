@@ -73,7 +73,7 @@
                         </div>
                     </details>
                 </div>
-                <div class="cmd-heading"><div class="cmd-heading-copy"><h1 class="cmd-title page-title" id="view_title">Home</h1><div class="cmd-status" id="view_status">Loading…</div></div><div class="cmd-heading-actions"><button class="btn btn-secondary btn-sm" id="global_search_back" type="button" hidden>Back</button><button class="btn btn-secondary btn-sm" type="button" id="library_import" hidden>Import music</button></div></div>
+                <div class="cmd-heading"><div class="cmd-heading-copy"><h1 class="cmd-title page-title" id="view_title">Home</h1><div class="cmd-status" id="view_status">Loading…</div></div><div class="cmd-heading-actions"><button class="btn btn-secondary btn-sm" id="global_search_back" type="button" hidden>Back</button><button class="btn btn-secondary btn-sm" type="button" id="library_import" hidden>Import music</button><button class="btn btn-primary btn-sm" id="btn_new_playlist" type="button" hidden>New playlist</button></div></div>
             </header>
             <div id="library_state_panel" role="status" aria-live="polite">Loading your music library…</div>
 
@@ -174,32 +174,29 @@
             <section class="view page-frame" id="view_playlists" hidden>
                 <button class="btn btn-secondary btn-sm global-search-return" id="playlists_back_global_search" type="button" hidden>Back to Search results</button>
                 <div class="split">
-                    <div class="panel split-left">
-                        <div class="panel-header">
-                            <div class="panel-title">Browse playlists</div>
-                            <div class="panel-tools">
-                                <button class="btn btn-primary btn-sm" id="btn_new_playlist" type="button">New</button>
-                                <button class="btn btn-secondary btn-sm" id="btn_new_smart_playlist" type="button">Smart playlist</button>
-
+                    <div class="panel split-left playlist-overview-panel">
+                        <div class="playlist-overview-head">
+                            <div class="playlist-type-chips settings-nav" id="playlist_type_chips" role="group" aria-label="Filter playlists by type">
+                                <button class="settings-tab" type="button" data-playlist-filter="all" aria-pressed="true">All</button>
+                                <button class="settings-tab" type="button" data-playlist-filter="local" aria-pressed="false">Manual</button>
+                                <button class="settings-tab" type="button" data-playlist-filter="smart" aria-pressed="false">Smart</button>
                             </div>
-                        </div>
-                        <input id="playlist_overview_search" type="search" placeholder="Find a playlist" aria-label="Find a playlist">
-                        <div class="playlist-overview-filters">
-                            <div class="playlist-type-chips" id="playlist_type_chips" role="group" aria-label="Filter playlists by type">
-                                <button class="filter-chip" type="button" data-playlist-filter="all" aria-pressed="true">All</button>
-                                <button class="filter-chip" type="button" data-playlist-filter="local" aria-pressed="false">Manual</button>
-                                <button class="filter-chip" type="button" data-playlist-filter="smart" aria-pressed="false">Smart</button>
-                                <button class="filter-chip" type="button" data-playlist-filter="imported" aria-pressed="false">Imported</button>
-                            </div>
+                            <div class="playlist-collection-heading"><div class="panel-title">Your collections</div><div class="panel-tools"><details class="playlist-overview-options" id="playlist_overview_options"><summary class="btn btn-secondary btn-sm" aria-controls="playlist_overview_filter_tools">Filter</summary><div class="playlist-overview-filter-tools" id="playlist_overview_filter_tools">
+                                <input id="playlist_overview_search" type="search" placeholder="Find a playlist" aria-label="Find a playlist">
                             <select class="select select-sm" id="playlist_type_filter" aria-label="Playlist type" hidden><option value="all">All</option><option value="local">Manual</option><option value="smart">Smart</option><option value="imported">Imported</option></select>
                             <div class="playlist-type-chips playlist-owner-chips" id="playlist_owner_chips" role="group" aria-label="Filter by ownership">
                                 <button class="filter-chip" type="button" data-playlist-owner-filter="all" aria-pressed="true">All playlists</button>
                                 <button class="filter-chip" type="button" data-playlist-owner-filter="mine" aria-pressed="false">My playlists</button>
                                 <button class="filter-chip" type="button" data-playlist-owner-filter="shared" aria-pressed="false">Shared with me</button>
                             </div>
+                                <div class="playlist-type-chips" id="playlist_type_extra_chips" role="group" aria-label="Additional playlist types"><button class="filter-chip" type="button" data-playlist-filter="imported" aria-pressed="false">Imported playlists</button></div>
                             <select class="select select-sm" id="playlist_owner_filter" aria-label="Playlist ownership" hidden><option value="all">All playlists</option><option value="mine">My playlists</option><option value="shared">Shared with me</option></select>
                             <button class="btn btn-secondary btn-sm" type="button" id="playlist_view_toggle" aria-pressed="false">Grid view</button>
+                                <button class="btn btn-secondary btn-sm" id="btn_new_smart_playlist" type="button">Smart playlist</button>
+                            </div></details>
                             <select class="select select-sm" id="playlist_overview_sort" aria-label="Playlist order"><option value="pinned">Pinned first</option><option value="updated">Recently updated</option><option value="name">Name A–Z</option><option value="count">Most tracks</option></select>
+                        </div>
+                            </div>
                         </div>
                         <div class="list" id="playlist_list"></div>
                     </div>
@@ -2134,6 +2131,7 @@
             $("#nav_stats").classList.toggle("active", view === "stats");
             $("#nav_account").classList.toggle("active", view === "account");
             $("#library_import").hidden = view !== "library";
+            $("#btn_new_playlist").hidden = view !== "playlists";
             $("#global_search_back").hidden = view !== "search";
 
             $("#view_home").hidden = view !== "home";
@@ -2188,7 +2186,7 @@
                 renderAdmin().catch(err => toast(err.message || err));
             } else {
                 setText($("#view_title"), "Settings");
-                setText($("#view_status"), "Playback, appearance, account and access controls");
+                setText($("#view_status"), "Make the player yours");
                 renderAccount().catch(err => toast(err.message || err));
             }
         }
@@ -3116,7 +3114,7 @@
             list.replaceChildren();
             list.closest?.(".split")?.classList.toggle("playlist-overview-mode",!state.selectedPlaylist);
             const typeFilter=$("#playlist_type_filter").value||"all";
-            for(const chip of $$("#playlist_type_chips [data-playlist-filter]"))chip.setAttribute("aria-pressed",String(chip.dataset.playlistFilter===typeFilter));
+            for(const chip of $$("#view_playlists [data-playlist-filter]"))chip.setAttribute("aria-pressed",String(chip.dataset.playlistFilter===typeFilter));
             const account=state.library?.context?.user_id||"anonymous";
             let ownerFilter=$("#playlist_owner_filter").value||"all";
             try { ownerFilter=localStorage.getItem(`sp_playlist_owner:${account}`)||ownerFilter; } catch (_) {}
@@ -3138,11 +3136,13 @@
             }
             for(const pl of overview){
                 const row=document.createElement("div");row.className="list-row"+(viewMode==="grid"?" collection-tile":"");row.dataset.playlistId=pl.id;
+                row.dataset.kind=pl.type==="local"?"manual":pl.type==="smart"?"smart":"imported";
                 const active=state.selectedPlaylist?.type===pl.type&&state.selectedPlaylist.id===pl.id;
                 const item=document.createElement("button");item.type="button";item.className="list-item collection-tile-main"+(active?" active":"");
                 const ownerLabel=pl.is_owner===false?`Shared by ${pl.owner_username||"another account"}`:"You";
                 const visibilityLabel=pl.visibility==="shared"?"Shared":"Private";
-                item.innerHTML='<div class="li-title">'+escapeHtml(pl.name)+'</div><div class="li-sub">'+(pl.type==="smart"?"Smart":pl.type==="local"?"Manual":"Imported")+' · '+MusicShell.countLabel(Number(pl.count)||0,"track")+' · '+escapeHtml(ownerLabel)+' · '+visibilityLabel+'</div>';
+                const glyph=pl.type==="smart"?"album":pl.type==="local"?"list":"music";
+                item.innerHTML='<span class="collection-tile-art" aria-hidden="true">'+MusicShell.icon(glyph)+'</span><span class="li-title">'+escapeHtml(pl.name)+'</span><span class="li-sub">'+(pl.type==="smart"?"Smart":pl.type==="local"?"Manual":"Imported")+' · '+MusicShell.countLabel(Number(pl.count)||0,"track")+' · '+escapeHtml(ownerLabel)+' · '+visibilityLabel+'</span>';
                 item.addEventListener("click",()=>selectPlaylist(pl.type,pl.id).catch(err=>toast(err.message||err)));
                 const play=document.createElement("button");play.type="button";play.className="icon-btn";MusicShell.setIcon(play,"play","Play "+pl.name);
                 play.addEventListener("click",()=>playPlaylistById(pl.type,pl.id).catch(err=>toast(err.message||err)));
@@ -4680,7 +4680,7 @@
             try { localStorage.setItem(`sp_playlist_owner:${account}`,$("#playlist_owner_filter").value); } catch (_) {}
             renderPlaylistsList();
         });
-        $("#playlist_type_chips").addEventListener("click",event=>{
+        $("#view_playlists").addEventListener("click",event=>{
             const chip=event.target.closest?.("[data-playlist-filter]")||event.target;
             const type=chip.dataset?.playlistFilter;if(!type)return;
             $("#playlist_type_filter").value=type;
