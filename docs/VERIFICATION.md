@@ -1202,3 +1202,11 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Browser and Node checks | Pass | node --check tests/browser_smoke.cjs; node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js - 75/75; git diff --check. |
 | Real keyboard traversal | Pass for captured shell path | UX_FIXTURE_COUNT=120; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs - production Chrome traversed 24 real Tab stops on Home. Every visited focus target was on-screen and matched :focus-visible with a visible outline; the path reached global Search and Account. The full 120-track/API workflow passed with 0 JavaScript exceptions. |
 | Visual evidence and limits | Pass for captured state | docs/V2_EVIDENCE/current/desktop-keyboard-focus-search.png was inspected and shows the keyboard focus ring around global Search. This closes only the sampled shell path; exhaustive control-by-control keyboard review and owner comparison against the interactive reference remain open. |
+
+## 2026-12-13 - PC Global Search page header alignment (5362076)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Browser and Node checks | Pass | node --check tests/browser_smoke.cjs; node --check static/ui-shell.js; node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js - 75/75; git diff --check. |
+| Production Search composition | Pass | UX_FIXTURE_COUNT=120; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs - the isolated production Chrome/API workflow verified Back in the shared PageHeader action slot, one page title with no repeated panel heading, and the query field aligned to the page content grid; the complete 120-track workflow finished with 0 JavaScript exceptions. |
+| Visual evidence | Pass for captured state | docs/V2_EVIDENCE/current/desktop-global-search-results.png was inspected. Search now uses the shared PageHeader title/subtitle and Back action, with query and categorized results aligned below. |
