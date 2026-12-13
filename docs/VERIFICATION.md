@@ -1218,3 +1218,11 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Sparse production Home | Pass | UX_FIXTURE_COUNT=50; UX_FIXTURE_PROFILE=sparse-home; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs - 50 tracks, 14 recently played, 0 favorites, 0 playlists, 49 unknown durations, and 4 long filename-style titles. Production Chrome verified vertical four-row previews within section bounds, no horizontal overflow, hidden empty sections, 3/3/2 quick-access columns at 1366/1920/390 widths, and panel open/closed states. |
 | Visual review | Pass for captured states | Refreshed docs/V2_EVIDENCE/current/desktop-home-sparse-1366-panel-open-top.png, desktop-home-sparse-1920-panel-closed-top.png, and mobile-home-sparse-390-top.png were inspected. Long titles remain readable, unknown duration is explicit, empty Favorites/playlist sections are hidden, and the compact Rediscover band keeps Play/Browse together. |
 | Scope | Pass | Disposable synthetic database and generated audio only. No live library or Android source was changed. |
+
+## 2026-12-13 - PC cross-screen accessible-name audit (b43bdf4)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Visible control names | Pass for audited states | UX_FIXTURE_COUNT=120; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs - production Chrome audited eight PC shell states: Home (65 and 59 visible controls), Search (62), Settings (118), Import (23), Playlists (538), Statistics (566), and Administration (518). Every visible control had a non-empty accessible name; the Library table's separate 608-control audit also found none missing. |
+| Browser regressions | Pass | node --check tests/browser_smoke.cjs; node --check static/ui-shell.js; node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js - 75/75; full 120-track production Chrome/API workflow passed with 0 JavaScript exceptions. |
+| Limits | Partial | This audit checks visible accessible names, not exhaustive screen-reader announcements or keyboard focus order on every control. The real 24-stop Home Tab path is separately verified; cross-screen owner visual acceptance remains pending. |
