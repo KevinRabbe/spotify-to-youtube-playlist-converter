@@ -1,5 +1,11 @@
 # Verification history and V2 checkpoints
 
+## PC Home visual correction — checkpoint `6177102` (2026-12-13)
+
+- `$env:UX_FIXTURE_COUNT='50'; $env:UX_FIXTURE_PROFILE='sparse-home'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed. Exactly 50 isolated tracks, 14 recently played, zero favorites, zero playlists and 49 unknown durations; production Chrome asserted vertical/bounded four-row previews, empty-section behavior, long-title handling and responsive layout, with panel-open/closed and top/scrolled captures at 1366x768, 1920x1080 and 390x844. Refreshed captures were visually inspected.
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed, 0 JavaScript exceptions. `node --test tests/test_audio_tags.js tests/test_ui_shell.js` — 68/68; `$env:MODE='local'; .venv\Scripts\python.exe -m unittest discover -s tests -p test_smart_playlists_and_tags.py` — 13/13; `node --check tests/browser_smoke.cjs` and `git diff --check` passed.
+- Inspected the populated Home, compact Library, and regenerated sparse Home screenshots against the approved composition imagery. Direct opening of the interactive reference HTML remains blocked by the computer-use browser local-file policy. PC-only source/tests/docs changed; no backend, Android or device files changed in this checkpoint.
+
 ## PC shared picker and Library preferences — checkpoint `d2cd9ee` (2026-12-12)
 
 - `node --check tests/browser_smoke.cjs`; `node --test tests/test_audio_tags.js tests/test_ui_shell.js` — 68/68; `git diff --check` passed.
