@@ -73,7 +73,7 @@
                         </div>
                     </details>
                 </div>
-                <div class="cmd-heading"><div class="cmd-heading-copy"><h1 class="cmd-title page-title" id="view_title">Home</h1><div class="cmd-status" id="view_status">Loading…</div></div><button class="btn btn-secondary btn-sm" type="button" id="library_import" hidden>Import music</button></div>
+                <div class="cmd-heading"><div class="cmd-heading-copy"><h1 class="cmd-title page-title" id="view_title">Home</h1><div class="cmd-status" id="view_status">Loading…</div></div><div class="cmd-heading-actions"><button class="btn btn-secondary btn-sm" id="global_search_back" type="button" hidden>Back</button><button class="btn btn-secondary btn-sm" type="button" id="library_import" hidden>Import music</button></div></div>
                 <div class="library-controls" id="library_controls" hidden>
                     <button class="btn btn-secondary btn-sm library-controls-toggle" id="library_controls_toggle" type="button" aria-expanded="false" aria-controls="cmd_library_tools">Sort, filters and columns</button>
                     <div class="cmd-actions" id="cmd_library_tools">
@@ -115,11 +115,10 @@
             </section>
 
             <section class="view page-frame global-search-view" id="view_search" hidden aria-label="Global search">
-                <section class="panel panel-compact global-search-panel">
-                    <div class="panel-header"><div><div class="panel-title">Search your music</div><div class="home-section-count">Tracks, artists, albums, playlists and personal tags in libraries you can access.</div></div><button class="btn btn-secondary btn-sm" id="global_search_back" type="button">Back</button></div>
+                <div class="global-search-panel">
                     <label class="global-search-box"><span data-icon="search" aria-hidden="true"></span><input id="global_search_input" type="search" placeholder="Search tracks, artists, albums, playlists and tags…" aria-label="Search all accessible music"></label>
                     <div id="global_search_results" aria-live="polite"></div>
-                </section>
+                </div>
             </section>
 
             <!-- Library view -->
@@ -2149,6 +2148,7 @@
             $("#nav_stats").classList.toggle("active", view === "stats");
             $("#nav_account").classList.toggle("active", view === "account");
             $("#library_import").hidden = view !== "library";
+            $("#global_search_back").hidden = view !== "search";
 
             $("#view_home").hidden = view !== "home";
             $("#view_search").hidden = view !== "search";

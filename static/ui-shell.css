@@ -120,6 +120,7 @@ body.app-console {
 .app-console .library-local-search { flex:1 1 var(--library-search-width);max-width:var(--library-search-width); }
 .app-console .cmd-heading { display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-width:0; }
 .app-console .cmd-heading-copy { display:grid;gap:2px;min-width:0; }
+.app-console .cmd-heading-actions { display:flex;align-items:center;justify-content:flex-end;gap:var(--space-2);flex:0 0 auto; }
 .app-console .cmd-title { font-size:28px;line-height:1.2;font-weight:650; }
 .app-console .cmd-status { font-weight:400;font-size:13px;margin:0;white-space:normal; }
 .app-console .library-browse-tabs { flex-wrap:nowrap; }
