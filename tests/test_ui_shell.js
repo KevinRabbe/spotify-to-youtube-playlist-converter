@@ -148,6 +148,7 @@ test("desktop Library table reuses shared TrackIdentity while retaining its meta
     assert.match(html,/<button class="btn btn-secondary btn-sm" type="button" id="library_import" hidden>Import music<\/button>/);
     assert.match(html,/\$\("#library_import"\)\.addEventListener\("click".*setView\("import"\)/);
     assert.match(html,/MusicShell\.trackIdentity\(title,\(t\.artist\|\|"Unknown artist"\).*\{title:"t-title",artist:"t-sub"\}\)/);
+    assert.match(renderer,/class="rowcheck" data-index="\$\{idx\}" type="checkbox" aria-label="Select \$\{escapeHtml\(title\)\}"/);
     assert.match(shell,/function trackIdentity\(title, artist, classAliases = \{\}\)/);
     assert.doesNotMatch(renderer,/library-play-column/,"Library should not repeat a dedicated Play column");
     assert.match(renderer,/data-action="select"[\s\S]*double-click to play/);

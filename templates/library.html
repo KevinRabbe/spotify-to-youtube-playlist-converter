@@ -3884,7 +3884,7 @@
                             const fav = !!t.favorite;
                             return `
                             <tr data-index="${idx}" data-video="${escapeHtml(t.video_id)}" aria-selected="${state.selectedSongs.has(t.video_id)}" class="${[state.queue[state.queueIndex]===t.video_id?"library-current":"",state.selectedSongs.has(t.video_id)?"library-selected":""].filter(Boolean).join(" ")}">
-                                <td><input class="rowcheck" data-index="${idx}" type="checkbox" ${state.selectedSongs.has(t.video_id) ? "checked" : ""}></td>
+                                <td><input class="rowcheck" data-index="${idx}" type="checkbox" aria-label="Select ${escapeHtml(title)}" ${state.selectedSongs.has(t.video_id) ? "checked" : ""}></td>
                                 <td><button class="icon-btn ${fav ? "active" : ""}" data-action="fav" data-video="${escapeHtml(t.video_id)}" title="${fav ? "Unfavorite" : "Favorite"}">${MusicShell.icon(fav ? "heartFilled" : "heart")}</button></td>
                                 <td>
                                     <button class="library-title-play library-title-select" data-action="select" data-index="${idx}" aria-pressed="${state.selectedSongs.has(t.video_id)}" title="Select ${escapeHtml(title)}; double-click to play">
