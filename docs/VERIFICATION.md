@@ -1,5 +1,17 @@
 # Verification history and V2 checkpoints
 
+## PC Library global and local search alignment — checkpoint `c399cc9` (2026-12-13)
+
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks with 0 JavaScript exceptions. Production Chrome verifies a 420px global Search control in the shared header and a 199.6px Library-only search in the Library toolbar. At 1366x768, 12 complete compact tracks fit above the active player; horizontal overflow is 0. Existing Library selection, playback, import, playlist, statistics, settings and responsive workflows in the integrated run passed.
+- `docs/V2_EVIDENCE/current/desktop-library-compact.png` was inspected. It shows global and Library-only search in their separate approved locations, the Import action in the page heading, the complete Library toolbar and 12 visible compact rows with the dock and inspector open.
+- The 120-track run exposed a timing gap in the same-filename conflict smoke: it clicked before asynchronous file staging completed. The harness now waits for the staged row before each skip/keep action; both cases and all subsequent integrated workflows passed. `node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js` — 75/75; full Python suite — 103 passed, 1 environment-related Windows symlink-fixture skip; `node --check static/ui-shell.js`, `node --check tests/browser_smoke.cjs`, and `git diff --check` passed.
+
+## PC Settings category overview — checkpoint `8beb757` (2026-12-13)
+
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks and isolated accounts with 0 JavaScript exceptions. Chrome verifies the Settings overview category set, shared readable-width limit, Back-to-Settings navigation, entry into Home preferences, existing Account/Connection/Appearance workflows, and role-gated administration.
+- `docs/V2_EVIDENCE/current/desktop-settings-overview.png` was inspected against the supplied approved Settings composition and reference source: grouped Preferences and Account rows now appear before detail panels. Existing account and connection workflows remain reachable.
+- `$env:MODE='local'; .\.venv\Scripts\python.exe -m unittest discover -s tests -q` — 103 passed, 1 environment-related Windows symlink-fixture skip. `node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js` — 75/75. `node --check static/ui-shell.js`, `node --check tests/browser_smoke.cjs` and `git diff --check` passed.
+
 ## PC stale/offline Library recovery — checkpoint `cad714d` (2026-12-13)
 
 - `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks and isolated accounts with 0 JavaScript exceptions. The test injects one failed `/api/library` fetch while a track is playing, verifies truthful Disconnected/stale-library state and retention of 120 loaded rows, current track, playing state and queue, then restores connectivity and retries without restarting playback.
