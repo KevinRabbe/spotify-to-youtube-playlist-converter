@@ -128,6 +128,8 @@ test("approved Home row contract uses shared vertical track rows without horizon
     assert.match(html,/home-quick-icon/);
     assert.match(css,/\.home-section \.home-track-list \{[^}]*display:grid[^}]*overflow:visible/);
     assert.match(css,/\.home-columns \{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+    assert.match(css,/\.home-columns > \[data-home-section=manual_playlists\][^}]*grid-column:1\/-1/);
+    assert.match(css,/\.home-section \.home-track-list\.home-playlist-grid \{[^}]*grid-template-columns:repeat\(auto-fit,minmax/);
     assert.match(html,/MusicShell\.trackIdentity\(title,song\.artist\)/);
 });
 test("global Search track results reuse shared identity and artwork fallback",()=>{

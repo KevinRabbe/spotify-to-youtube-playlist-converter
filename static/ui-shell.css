@@ -148,6 +148,7 @@ body.app-console {
 .app-console .view { flex:1;min-height:0;min-width:0;overflow:auto;padding:8px 24px 24px;overscroll-behavior:contain;container-type:inline-size;container-name:workspace-view; }
 .app-console .view > .panel { padding:12px; }
 .app-console .home-columns { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 24px;align-items:start; }
+.app-console .home-columns > [data-home-section=manual_playlists],.app-console .home-columns > [data-home-section=smart_playlists] { grid-column:1/-1; }
 .app-console .home-section { padding:12px 0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent; }
 .app-console .home-section .panel-header { margin-bottom:8px; }
 .app-console .home-section .home-track-list { display:grid;grid-template-columns:minmax(0,1fr);gap:0;min-width:0;overflow:visible;overscroll-behavior:auto;padding:0; }
@@ -350,7 +351,7 @@ body.app-console {
 .app-console .home-song-main small,.app-console .home-duration { color:var(--text-secondary);font-size:11px; }
 .app-console .home-duration { font-variant-numeric:tabular-nums; }
 .app-console .home-collection-row { grid-template-columns:minmax(0,1fr) 27px; }
-.app-console .home-playlist-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px;overflow:visible;padding:0; }
+.app-console .home-section .home-track-list.home-playlist-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px;overflow:visible;padding:0; }
 .app-console .home-playlist-grid .collection-tile { display:grid;grid-template-columns:minmax(0,1fr) 34px;grid-template-rows:auto 1fr;gap:4px;min-height:84px;padding:10px;border:1px solid var(--line);border-radius:var(--radius-tile);background:var(--surface); }
 .app-console .home-playlist-grid .collection-tile-art { grid-column:1/-1;display:grid;place-items:center;width:100%;height:44px;border-radius:var(--radius-small);background:var(--collection-violet-bg);color:var(--collection-violet-fg); }
 .app-console .home-playlist-grid .collection-tile[data-kind=manual] .collection-tile-art { background:var(--collection-teal-bg);color:var(--collection-teal-fg); }
