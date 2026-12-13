@@ -1,5 +1,11 @@
 # Verification history and V2 checkpoints
 
+## PC Import partial-result retry — checkpoint `90f1a0a` (2026-12-13)
+
+- `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks and isolated accounts with 0 JavaScript exceptions. A one-shot synthetic 503 fails the first staged WAV while the second imports; Chrome/API verifies one saved result, one retryable failed row, no pre-retry catalog/membership residue for the failed file, then a successful retry with two cumulative result rows and exactly one membership per file.
+- `node --test tests/test_audio_tags.js tests/test_ui_shell.js` — 68/68; `node --check tests/browser_smoke.cjs`; `git diff --check` passed. `$env:MODE='local'; .venv\Scripts\python.exe -m unittest discover -s tests -p test_accounts_and_access.py` — 11/11, including foreign-collection import denial.
+- Visually inspected `desktop-import-partial-retry.png` and `desktop-import-partial-retry-complete.png`. No backend or Android source changed; the physical phone and owner library were not used.
+
 ## PC Home visual correction — checkpoint `6177102` (2026-12-13)
 
 - `$env:UX_FIXTURE_COUNT='50'; $env:UX_FIXTURE_PROFILE='sparse-home'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed. Exactly 50 isolated tracks, 14 recently played, zero favorites, zero playlists and 49 unknown durations; production Chrome asserted vertical/bounded four-row previews, empty-section behavior, long-title handling and responsive layout, with panel-open/closed and top/scrolled captures at 1366x768, 1920x1080 and 390x844. Refreshed captures were visually inspected.
