@@ -1021,6 +1021,9 @@ async function main() {
 
         await cdp.evaluate("document.querySelector('#nav_playlists').click()");
         await waitFor("playlist overview", async () => await cdp.evaluate("!document.querySelector('#view_playlists').hidden && document.querySelectorAll('#playlist_list .list-row').length >= 2"));
+        const playlistPageFrame=await cdp.evaluate("({active:[...document.querySelectorAll('.rail-nav .rail-item.active')].map(item=>item.id),listTitle:document.querySelector('#view_playlists .split-left .panel-title')?.textContent.trim()})");
+        assert.deepEqual(playlistPageFrame.active,["nav_playlists"],"Playlists should be the only active core navigation destination");
+        assert.equal(playlistPageFrame.listTitle,"Browse playlists","the overview panel should add hierarchy without repeating its shared page title");
         const playlistOverviewLayout=await cdp.evaluate("(()=>({mode:document.querySelector('#view_playlists .split').classList.contains('playlist-overview-mode'),rightDisplay:getComputedStyle(document.querySelector('#view_playlists .split-right')).display,width:document.querySelector('#playlist_list').getBoundingClientRect().width,viewport:innerWidth}))()");
         assert.equal(playlistOverviewLayout.mode,true,"playlist overview should occupy the full central workspace until a playlist is selected");
         assert.equal(playlistOverviewLayout.rightDisplay,"none","overview should not leave a blank playlist-detail pane");
