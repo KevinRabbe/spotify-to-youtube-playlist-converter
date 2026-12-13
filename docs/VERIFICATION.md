@@ -1234,3 +1234,12 @@ One Python suite invocation without `MODE=local` inherited `MODE=remote` from th
 | Screen focus paths | Pass for sampled paths | UX_FIXTURE_COUNT=120; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs. Production Chrome sent 16 real Tab stops each on Search, Settings, Import, Playlists, Statistics and Administration. Every reached control showed a visible focus ring and stayed on-screen; 15/16 controls were reached on Import and Statistics, 16/16 on the other four. The existing separate Home 24-stop check still reaches global Search and Account. |
 | Browser regressions | Pass | node --check tests/browser_smoke.cjs; node --check static/ui-shell.js; node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js - 75/75; full 120-track production Chrome/API workflow passed with 0 JavaScript exceptions. |
 | Limits | Partial | This is sampled keyboard traversal, not a control-by-control audit. It does not replace screen-reader testing or owner visual comparison with the interactive reference. |
+
+## 2026-12-13 - PC configured-folder Import workflow (8d48755)
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Configured server folder | Pass | UX_FIXTURE_COUNT=120; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs. The isolated FastAPI server exposed a synthetic configured import root to the administrator account. Production Chrome scanned one generated WAV through the Import screen; the track appeared in the authenticated catalog and the original source bytes remained unchanged. |
+| Browser and Node regressions | Pass | Full 120-track production Chrome/API workflow passed with 0 JavaScript exceptions; the cross-screen accessible-name and sampled keyboard-focus checks passed. node --check tests/browser_smoke.cjs; node --test tests/test_audio_tags.js tests/test_browser_audio.js tests/test_ui_shell.js - 75/75. |
+| Sparse Home regression | Pass | UX_FIXTURE_COUNT=50; UX_FIXTURE_PROFILE=sparse-home; UX_SNAPSHOT_DIR=docs/V2_EVIDENCE/current; node tests/browser_smoke.cjs. Desktop 1366x768 and 1920x1080 with panel open/closed and phone-width 390x844 passed row bounds, quick-access columns, hidden empty sections and no horizontal overflow; refreshed captures inspected. |
+| Limits | Partial | Native OS directory chooser interaction, remaining codec matrix, concurrent import faults, full PC keyboard/screen-reader review and owner visual acceptance against the interactive reference remain open. |
