@@ -205,6 +205,14 @@ async function captureScreenshot(cdp, name) {
     }
 }
 
+const visibleControlNameAudits=[];
+async function auditVisibleControlNames(cdp, screen) {
+    const audit=await cdp.evaluate(`(()=>{const root=document.querySelector(${JSON.stringify(screen)})||document;const controls=[...root.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea,summary,[role=button],[role=tab],[tabindex]')].filter(el=>{const rect=el.getBoundingClientRect(),style=getComputedStyle(el),closedDetails=el.closest('details:not([open])');return rect.width>0&&rect.height>0&&style.visibility!=='hidden'&&style.display!=='none'&&!el.closest('[hidden]')&&(!closedDetails||el.tagName==='SUMMARY')&&el.checkVisibility({checkVisibilityCSS:true})});const name=el=>{const labelledby=(el.getAttribute('aria-labelledby')||'').split(/\\s+/).filter(Boolean).map(id=>document.getElementById(id)?.textContent||'').join(' ').trim();return (el.getAttribute('aria-label')||labelledby||[...(el.labels||[])].map(label=>label.textContent).join(' ').trim()||el.title||el.getAttribute('placeholder')||el.innerText||el.value||'').trim()};return {screen:${JSON.stringify(screen)},count:controls.length,missing:controls.filter(el=>!name(el)).map(el=>({tag:el.tagName,type:el.type||'',id:el.id,role:el.getAttribute('role')}))}})()`);
+    assert.equal(audit.missing.length,0,`${screen} visible controls should have accessible names: ${JSON.stringify(audit)}`);
+    visibleControlNameAudits.push(audit);
+    return audit;
+}
+
 async function main() {
     if (!chrome) throw new Error("Chrome/Edge was not found. Set CHROME_PATH to its executable.");
     if (fixtureProfile === "sparse-home" && fixtureCount !== 50) throw new Error("UX_FIXTURE_PROFILE=sparse-home requires UX_FIXTURE_COUNT=50.");
@@ -458,6 +466,7 @@ async function main() {
         assert.deepEqual(homeFeatures.visibleSections,["recently_played","recently_added","manual_playlists"],"new accounts should start with the reference Home preview and playlist sections while retaining optional sections for customization");
         assert.ok(homeFeatures.playlistTiles>0,"Home playlists should reuse the shared collection tile component");
         await captureScreenshot(cdp, "desktop-home");
+        await auditVisibleControlNames(cdp,"#shell");
         await cdp.evaluate("document.activeElement?.blur();document.body.focus()");
         const tabFocusSweep=[];
         for(let index=0;index<24;index++){
@@ -489,6 +498,7 @@ async function main() {
         await captureScreenshot(cdp,"desktop-shell-inspector-closed");
         await cdp.send("Page.reload",{ignoreCache:true});
         await waitFor("restored shell preferences",async()=>await cdp.evaluate("document.querySelector('#connection_details')?.dataset.phase==='ready'&&document.querySelector('#inspector').hidden&&document.querySelector('#rail_resize').getAttribute('aria-valuenow')==='228'&&document.querySelector('#queue_resize').getAttribute('aria-valuenow')==='292'"));
+        await auditVisibleControlNames(cdp,"#shell");
         await captureScreenshot(cdp,"desktop-shell-inspector-persisted-closed");
         await cdp.evaluate("document.querySelector('#btn_toggle_inspector').click();document.querySelector('#rail_resize').focus()");
         await cdp.send("Input.dispatchKeyEvent",{type:"rawKeyDown",key:"ArrowLeft",code:"ArrowLeft",windowsVirtualKeyCode:37});
@@ -516,6 +526,7 @@ async function main() {
         assert.ok(globalSearchArtist.tracks>0&&globalSearchArtist.artist,"global search should find the synthetic track and its artist");
         assert.ok(globalSearchArtist.overflow<=1,`Global Search overflows horizontally: ${JSON.stringify(globalSearchArtist)}`);
         await captureScreenshot(cdp,"desktop-global-search-results");
+        await auditVisibleControlNames(cdp,"#shell");
         await cdp.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(120);
         const mobileGlobalSearch=await cdp.evaluate("(()=>({width:document.documentElement.scrollWidth,viewport:innerWidth,query:document.querySelector('#global_search_input')?.value,sections:[...document.querySelectorAll('.global-search-section-title strong')].map(item=>item.textContent),trackActionsVisible:[...document.querySelectorAll('.global-search-track-actions')].some(item=>item.getBoundingClientRect().width>0),bodyHeight:document.documentElement.scrollHeight}))()");
         assert.ok(mobileGlobalSearch.width<=mobileGlobalSearch.viewport+1,`390px Global Search overflows horizontally: ${JSON.stringify(mobileGlobalSearch)}`);
@@ -589,6 +600,7 @@ async function main() {
         assert.deepEqual(settingsOverview.account,["Your account","Devices","Server administration"]);
         assert.ok(settingsOverview.width<=860&&settingsOverview.overflow<=1,`Settings overview should use the readable shared form width without overflow: ${JSON.stringify(settingsOverview)}`);
         await captureScreenshot(cdp,"desktop-settings-overview");
+        await auditVisibleControlNames(cdp,"#shell");
         await cdp.evaluate("document.querySelector('#settings_category_appearance').click();document.querySelector('#settings_back').click()");
         await waitFor("return to Settings category overview",async()=>await cdp.evaluate("!document.querySelector('#settings_overview').hidden&&document.querySelector('#settings_detail').hidden"));
         await cdp.evaluate("document.querySelector('#settings_category_home').click();document.querySelector('#home_configure').click()");
@@ -783,6 +795,7 @@ async function main() {
         await cdp.evaluate("document.querySelector('#import_file_rows [data-import-remove]').click()");
         await waitFor("directory fixture removed from review",async()=>await cdp.evaluate("document.querySelector('#import_file_rows .import-file-row')===null"));
         await captureScreenshot(cdp,"desktop-import-empty");
+        await auditVisibleControlNames(cdp,"#shell");
         await cdp.send("Emulation.setDeviceMetricsOverride",{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
         await cdp.evaluate("document.querySelector('#btn_toggle_inspector').click()");
         await waitFor("wide Import workspace",async()=>await cdp.evaluate("document.querySelector('#shell').dataset.layout==='wide' && document.querySelector('#inspector').hidden"));
@@ -1098,6 +1111,7 @@ async function main() {
         const playlistViewKey = `sp_playlist_view:${apiLibrary.context.user_id}`;
         assert.equal(await cdp.evaluate(`localStorage.getItem(${JSON.stringify(playlistViewKey)})`),"grid","playlist view preference should persist per account");
         await captureScreenshot(cdp,"desktop-playlists-grid");
+        await auditVisibleControlNames(cdp,"#shell");
         await cdp.evaluate("document.querySelector('#playlist_view_toggle').click()");
         await waitFor("playlist overview confirmation toast dismissal", async () => await cdp.evaluate("document.querySelector('#toast').hidden"), 5000);
         await captureScreenshot(cdp, "desktop-playlists");
@@ -1247,6 +1261,7 @@ async function main() {
         assert.ok(statsLayout.metrics.top>=statsLayout.activity.top&&statsLayout.metrics.bottom<=statsLayout.activity.bottom,`Statistics metric cards escaped their activity panel: ${JSON.stringify(statsLayout)}`);
         assert.ok(statsLayout.explanation.bottom<=statsLayout.activity.bottom+1,`Statistics explanation is clipped: ${JSON.stringify(statsLayout)}`);
         await captureScreenshot(cdp, "desktop-statistics-30d");
+        await auditVisibleControlNames(cdp,"#shell");
         await cdp.evaluate("(() => {const period=document.querySelector('#stat_period');period.value='12m';period.dispatchEvent(new Event('change',{bubbles:true}))})()");
         await waitFor("monthly statistics refresh", async () => await cdp.evaluate(`document.querySelector('#stat_period').value==='12m' && document.querySelector('#stat_trend_title').textContent.includes('last 12 months') && document.querySelector('#stat_chart_detail') && document.querySelector('#stat_total_plays').textContent.trim()===${JSON.stringify(String(expectedActivity12m.totals.plays))}`));
         await cdp.evaluate("(() => {const metric=document.querySelector('#stat_metric');metric.value='plays';metric.dispatchEvent(new Event('change',{bubbles:true}))})()");
@@ -1290,6 +1305,7 @@ async function main() {
         assert.ok(adminWorkspace.collectionOptions>0);
         assert.ok(adminWorkspace.overflow<=1,`administrator workspace overflow: ${JSON.stringify(adminWorkspace)}`);
         await captureScreenshot(cdp,"desktop-admin-overview");
+        await auditVisibleControlNames(cdp,"#shell");
         await cdp.send("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(150);
         const mobileAdmin=await cdp.evaluate("(()=>({width:document.documentElement.scrollWidth,viewport:innerWidth,panelRight:document.querySelector('#admin_panel_overview').getBoundingClientRect().right,refreshRight:document.querySelector('#admin_refresh').getBoundingClientRect().right,tabs:[...document.querySelectorAll('#view_admin [role=tab]')].filter(tab=>tab.getBoundingClientRect().width>0).length,active:document.querySelector('#admin_panel_overview').hidden===false}))()");
         assert.ok(mobileAdmin.width<=mobileAdmin.viewport+1,`mobile admin workspace overflows: ${JSON.stringify(mobileAdmin)}`);
@@ -1856,6 +1872,7 @@ async function main() {
         await captureScreenshot(cdp,"desktop-import-partial-retry-complete");
         const partialRetrySummary=await cdp.evaluate("({text:document.querySelector('#import_result_text').textContent.trim(),rows:document.querySelectorAll('#import_result_tracks .import-result-track').length})");
         console.log(JSON.stringify({importPartialRetry:{failedBeforeRetry:partialState.failedFiles,successfulRowsBeforeRetry:partialState.successfulResults,finalRows:partialRetrySummary.rows,summary:partialRetrySummary.text}}));
+        console.log(JSON.stringify({visibleControlNameAudits}));
 
         assert.equal(cdp.exceptions.length, 0, `browser JavaScript exceptions: ${cdp.exceptions.join("; ")}`);
 
