@@ -1,5 +1,11 @@
 # Verification history and V2 checkpoints
 
+## PC Home quick-access grid — checkpoint `74f8bd3` (2026-12-13)
+
+- `$env:UX_FIXTURE_COUNT='50'; $env:UX_FIXTURE_PROFILE='sparse-home'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed the production sparse fixture at 1366x768, 1920x1080 and 390x844. The approved quick-access grid measures three columns at both desktop sizes and two columns on phone. Four-row track previews remain vertical and contained, with zero horizontal overflow.
+- The populated 120-track run and 75/75 Node suite also passed with three-column quick access at 1366px. Inspected `desktop-home.png`, `desktop-home-1920x1080.png`, `desktop-home-sparse-1920-panel-open-top.png` and `mobile-home-sparse-390-top.png`; the fourth shortcut wraps below the three desktop columns.
+- This checkpoint changes website CSS and browser acceptance assertions only. The full Python suite remains verified at `c399cc9`; focused account/access authorization remained 11/11 at `1a6fbcf`.
+
 ## PC Home playlist tile grid — checkpoint `1a6fbcf` (2026-12-13)
 
 - `$env:UX_FIXTURE_COUNT='120'; $env:UX_SNAPSHOT_DIR='docs/V2_EVIDENCE/current'; node tests/browser_smoke.cjs` — passed against 120 synthetic tracks with 0 JavaScript exceptions. At 1920x1080, the production browser measured the Home playlist section at the full 1384px content width, arranged four playlists in a seven-column available grid, and reported no horizontal overflow. Existing sparse Home checks still pass.
