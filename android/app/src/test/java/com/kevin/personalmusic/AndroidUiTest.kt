@@ -146,16 +146,14 @@ class AndroidUiTest {
     }
 
     @Test
-    fun playbackVolumeIsClampedAndMapsToVisiblePercent() {
-        assertEquals(1f, PlaybackVolumePolicy.sanitize(Float.NaN))
-        assertEquals(1f, PlaybackVolumePolicy.sanitize(Float.POSITIVE_INFINITY))
-        assertEquals(0f, PlaybackVolumePolicy.sanitize(-0.2f))
-        assertEquals(1f, PlaybackVolumePolicy.sanitize(1.5f))
-        assertEquals(35, PlaybackVolumePolicy.progress(0.35f))
-        assertEquals(0.35f, PlaybackVolumePolicy.volume(35))
-        assertEquals(0f, PlaybackVolumePolicy.volume(-1))
-        assertEquals(1f, PlaybackVolumePolicy.volume(101))
-        assertEquals("35%", PlaybackVolumePolicy.label(0.35f))
+    fun phoneVolumeStepsMapToVisiblePercent() {
+        assertEquals(0, PhoneVolumePolicy.percent(0, 0, 15))
+        assertEquals(40, PhoneVolumePolicy.percent(6, 0, 15))
+        assertEquals(100, PhoneVolumePolicy.percent(15, 0, 15))
+        assertEquals(100, PhoneVolumePolicy.percent(99, 0, 25))
+        assertEquals(0, PhoneVolumePolicy.percent(1, 1, 25))
+        assertEquals(0, PhoneVolumePolicy.percent(3, 0, 0))
+        assertEquals("Phone volume · 60%", PhoneVolumePolicy.label(15, 0, 25))
     }
 
     @Test

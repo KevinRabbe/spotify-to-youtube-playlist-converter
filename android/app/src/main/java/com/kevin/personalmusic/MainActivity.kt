@@ -73,6 +73,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var nowPlayingSeek: SeekBar
     private lateinit var nowPlayingTime: TextView
     private lateinit var nowPlayingRepeat: TextView
+    private lateinit var nowPlayingVolume: SeekBar
+    private lateinit var nowPlayingVolumeLabel: TextView
     private lateinit var playlistEditorContent: LinearLayout
     private lateinit var playlistEditorSearch: EditText
     private lateinit var playlistEditorAddButton: TextView
@@ -179,6 +181,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         playlistEditorId = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_ID)
         playlistEditorPane = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_PANE) ?: "available"
         playlistEditorQuery = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_QUERY).orEmpty()
@@ -3214,31 +3217,29 @@ class MainActivity : ComponentActivity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         transport.addView(playerAction("Next track", "›") { controller?.seekToNextMediaItem() })
         card.addView(transport)
-        val savedVolume = PlaybackVolumeStore.read(this)
-        val volumeLabel = AndroidUi.label(this, "Volume · ${PlaybackVolumePolicy.label(savedVolume)}", 13f, AndroidUi.SECONDARY_TEXT)
-        card.addView(volumeLabel)
-        card.addView(SeekBar(this).apply {
-            max = PlaybackVolumePolicy.MAX_PROGRESS
-            progress = PlaybackVolumePolicy.progress(savedVolume)
-            contentDescription = "Playback volume"
+        nowPlayingVolumeLabel = AndroidUi.label(this, "", 13f, AndroidUi.SECONDARY_TEXT)
+        card.addView(nowPlayingVolumeLabel)
+        nowPlayingVolume = SeekBar(this).apply {
+            contentDescription = "Phone volume"
             progressTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
             thumbTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    val volume = PlaybackVolumePolicy.volume(progress)
-                    PlaybackVolumeStore.write(this@MainActivity, volume)
-                    volumeLabel.text = "Volume · ${PlaybackVolumePolicy.label(volume)}"
+                    val active = controller ?: return
+                    if (!active.isCommandAvailable(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS)) return
+                    active.setDeviceVolume(progress, 0)
+                    updatePhoneVolume(active)
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
 
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                    val volume = PlaybackVolumePolicy.volume(seekBar?.progress ?: progress)
-                    PlaybackVolumeStore.write(this@MainActivity, volume)
+                    controller?.let(::updatePhoneVolume)
                 }
             })
-        })
+        }
+        card.addView(nowPlayingVolume)
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         nowPlayingRepeat = AndroidUi.action(this, repeatLabel(player.repeatMode)) { cycleRepeatMode() }
         modes.addView(nowPlayingRepeat, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -3447,6 +3448,26 @@ class MainActivity : ComponentActivity() {
         if (!nowPlayingSeek.isPressed) nowPlayingSeek.progress = if (duration > 0) (position * 1000L / duration).toInt().coerceIn(0, 1000) else 0
         nowPlayingTime.text = "${AndroidUi.duration(position / 1000L)} / ${AndroidUi.duration(duration / 1000L)}"
         nowPlayingRepeat.text = repeatLabel(player.repeatMode)
+        updatePhoneVolume(player)
+    }
+
+    /** Mirrors the phone's media volume, including changes made with the hardware buttons. */
+    private fun updatePhoneVolume(player: Player) {
+        if (!::nowPlayingVolume.isInitialized || activeDestination != "now_playing") return
+        val info = player.deviceInfo
+        val adjustable = info.maxVolume > info.minVolume &&
+            player.isCommandAvailable(Player.COMMAND_GET_DEVICE_VOLUME) &&
+            player.isCommandAvailable(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS)
+        nowPlayingVolume.isEnabled = adjustable
+        if (!adjustable) {
+            nowPlayingVolumeLabel.text = "Use your phone's volume buttons"
+            return
+        }
+        nowPlayingVolumeLabel.text = PhoneVolumePolicy.label(player.deviceVolume, info.minVolume, info.maxVolume)
+        if (nowPlayingVolume.isPressed) return
+        nowPlayingVolume.min = info.minVolume
+        nowPlayingVolume.max = info.maxVolume
+        nowPlayingVolume.progress = player.deviceVolume
     }
 
     private fun signIn() {
@@ -4119,6 +4140,7 @@ class MainActivity : ComponentActivity() {
                         if (activeDestination == "queue") renderDestination("queue")
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) = updatePlaybackDock()
+                    override fun onDeviceVolumeChanged(volume: Int, muted: Boolean) = updatePhoneVolume(player)
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         updatePlaybackDock()
                         if (activeDestination == "playlist_editor" && playbackState == Player.STATE_ENDED) renderDestination("playlist_editor")

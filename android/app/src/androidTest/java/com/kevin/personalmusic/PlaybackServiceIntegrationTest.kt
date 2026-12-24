@@ -375,7 +375,7 @@ class PlaybackServiceIntegrationTest {
     }
 
     @Test
-    fun playbackServiceRestoresSavedDeviceVolumeWhenRecreated() {
+    fun playbackServiceIgnoresTheRetiredInAppVolume() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
             MediaController.releaseFuture(requireNotNull(controllerFuture))
@@ -383,15 +383,17 @@ class PlaybackServiceIntegrationTest {
         controller = null
         controllerFuture = null
         context.stopService(Intent(context, PlaybackService::class.java))
-        PlaybackVolumeStore.write(context, 0.42f)
+        // Older versions saved an in-app volume that would silently cap the phone's volume.
+        context.getSharedPreferences(AudioSettingsStore.PREFERENCES, Context.MODE_PRIVATE).edit()
+            .putFloat("playback_volume", 0.42f).commit()
 
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         controllerFuture = MediaController.Builder(context, token).buildAsync()
         controller = requireNotNull(controllerFuture).get(15, TimeUnit.SECONDS)
-        val restoredVolume = floatArrayOf(-1f)
-        instrumentation.runOnMainSync { restoredVolume[0] = requireNotNull(controller).volume }
+        val playerGain = floatArrayOf(-1f)
+        instrumentation.runOnMainSync { playerGain[0] = requireNotNull(controller).volume }
 
-        assertEquals("A new Media3 service should restore the saved per-device volume", 0.42f, restoredVolume[0], 0.001f)
+        assertEquals("Only the phone's media volume may control loudness", 1f, playerGain[0], 0.001f)
     }
 
     @Test
@@ -423,7 +425,7 @@ class PlaybackServiceIntegrationTest {
         val second = wavFile("crossfade-second.wav", seconds = 8, frequency = 660)
         val third = wavFile("crossfade-third.wav", seconds = 8, frequency = 550)
         val player = requireNotNull(controller)
-        val normalVolume = PlaybackVolumeStore.read(context)
+        val normalVolume = 1f
         val observedFade = AtomicBoolean(false)
         val expectedNextId = java.util.concurrent.atomic.AtomicReference("")
         val listener = object : Player.Listener {
@@ -466,7 +468,7 @@ class PlaybackServiceIntegrationTest {
             }
             assertTrue("MediaSession player volume should expose the outgoing fade before handoff", observedFade.get())
             instrumentation.runOnMainSync {
-                assertEquals("Incoming player should restore the saved master volume", normalVolume, player.volume, 0.02f)
+                assertEquals("Incoming player should return to full gain", normalVolume, player.volume, 0.02f)
                 assertEquals("Crossfade must preserve repeat mode", Player.REPEAT_MODE_ALL, player.repeatMode)
                 assertTrue("Crossfade must preserve shuffle mode", player.shuffleModeEnabled)
             }
@@ -536,7 +538,7 @@ class PlaybackServiceIntegrationTest {
                     .setMediaMetadata(MediaMetadata.Builder().setTitle(trackId).setArtist("HTTPS crossfade fixture").build())
                     .build()
             }
-            val normalVolume = PlaybackVolumeStore.read(context)
+            val normalVolume = 1f
             val observedFade = AtomicBoolean(false)
             val expectedNextId = java.util.concurrent.atomic.AtomicReference("")
             val listener = object : Player.Listener {
@@ -575,7 +577,7 @@ class PlaybackServiceIntegrationTest {
             assertTrue("The standby player must fetch the next HTTPS track before handoff; requests=$requestedTracks",
                 requestedTracks.contains(streamedItems[0].mediaId) && requestedTracks.contains(expectedNextId.get()))
             instrumentation.runOnMainSync {
-                assertEquals("Incoming HTTPS player restores the saved master volume", normalVolume, player.volume, 0.02f)
+                assertEquals("Incoming HTTPS player returns to full gain", normalVolume, player.volume, 0.02f)
                 assertEquals(Player.REPEAT_MODE_ALL, player.repeatMode)
                 assertTrue(player.shuffleModeEnabled)
             }

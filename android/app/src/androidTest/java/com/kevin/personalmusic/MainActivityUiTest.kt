@@ -60,7 +60,8 @@ class MainActivityUiTest {
         watchFor(PermissionDialog) { clickAllow() }
         val previousCrossfadeDuration = CrossfadeSettingsStore.read(context)
         val previousNormalization = LoudnessNormalizationSettingsStore.read(context)
-        val previousVolume = PlaybackVolumeStore.read(context)
+        val audioManager = context.getSystemService(android.media.AudioManager::class.java)
+        val previousVolume = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
 
         val account = "offline-ui-fixture"
         val audio = syntheticWav(durationSeconds = 120)
@@ -120,17 +121,21 @@ class MainActivityUiTest {
                 assertEquals("file", controller.currentMediaItem?.localConfiguration?.uri?.scheme)
             }
             onElement { contentDescription == "Open Now Playing: Offline fixture track" }.click()
-            onElement { contentDescription == "Playback volume" }
-            val volumeSlider = device.findObject(By.desc("Playback volume"))
+            onElement { contentDescription == "Phone volume" }
+            val volumeSlider = device.findObject(By.desc("Phone volume"))
             val sliderBounds = volumeSlider.visibleBounds
             val sliderPadding = (sliderBounds.width() * 0.04f).toInt()
             val targetX = sliderBounds.left + sliderPadding + ((sliderBounds.width() - 2 * sliderPadding) * 0.35f).toInt()
             device.swipe(sliderBounds.right - 8, sliderBounds.centerY(), targetX, sliderBounds.centerY(), 20)
-            onElement { textAsString().orEmpty().startsWith("Volume · 3") }
-            val activeVolume = floatArrayOf(-1f)
-            instrumentation.runOnMainSync { activeVolume[0] = controller.volume }
-            assertTrue("The volume control should update this MediaSession", activeVolume[0] in 0.30f..0.40f)
-            assertTrue("The volume choice should persist on this device", PlaybackVolumeStore.read(context) in 0.30f..0.40f)
+            onElement { textAsString().orEmpty().startsWith("Phone volume · 3") }
+            val streamMax = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+            val streamPercent = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) * 100 / streamMax
+            assertTrue("The slider should set the phone's media volume, was $streamPercent%", streamPercent in 28..42)
+            val playerGain = floatArrayOf(-1f)
+            instrumentation.runOnMainSync { playerGain[0] = controller.volume }
+            assertEquals("The app must not apply a second volume of its own", 1f, playerGain[0], 0.001f)
+            audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, streamMax, 0)
+            onElement { textAsString() == "Phone volume · 100%" }
             onElement { contentDescription == "Equalizer & audio settings" }.click()
             onElement { textAsString() == "Crossfade" }
             val crossfadeSlider = device.findObject(By.desc("Crossfade duration"))
@@ -150,7 +155,7 @@ class MainActivityUiTest {
             instrumentation.runOnMainSync {
                 CrossfadeSettingsStore.write(context, previousCrossfadeDuration)
                 LoudnessNormalizationSettingsStore.write(context, previousNormalization)
-                PlaybackVolumeStore.write(context, previousVolume)
+                audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, previousVolume, 0)
                 runCatching { controller.pause(); controller.clearMediaItems() }
                 MediaController.releaseFuture(controllerFuture)
             }
