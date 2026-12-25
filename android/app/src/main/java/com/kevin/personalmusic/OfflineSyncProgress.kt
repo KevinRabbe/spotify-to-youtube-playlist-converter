@@ -30,9 +30,10 @@ class OfflineSyncProgressTracker {
 }
 
 internal object OfflineSyncStatusPolicy {
-    const val FAILURE_MESSAGE = "A background offline sync needs attention; it will retry when available."
+    const val FAILURE_MESSAGE = "Offline sync did not finish and will try again"
 
     fun failurePreferenceKey(accountId: String): String = "background_sync_failed:$accountId"
-    fun hasFailures(playlistFailureCount: Int, rejectedListeningEventCount: Int): Boolean =
-        playlistFailureCount > 0 || rejectedListeningEventCount > 0
+    /** Plays the server did not take are reported separately; they do not mean offline music failed to sync. */
+    fun rejectedPlaysMessage(count: Int): String? =
+        if (count > 0) "${CountLabels.of(count, "play")} not synced, kept on this phone" else null
 }

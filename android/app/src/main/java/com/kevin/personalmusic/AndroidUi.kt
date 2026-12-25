@@ -71,6 +71,12 @@ internal object AndroidUi {
         return "$minutes:${remainder.toString().padStart(2, '0')}"
     }
 
+    /** Totals read as hours and minutes once they pass an hour; single tracks keep m:ss. */
+    fun totalDuration(seconds: Long): String {
+        val hours = seconds / 3_600
+        return if (hours > 0) "${hours}h ${seconds % 3_600 / 60}m" else duration(seconds)
+    }
+
     fun bytes(bytes: Long): String = when {
         bytes >= 1024L * 1024 * 1024 -> String.format(Locale.ROOT, "%.1f GB", bytes / (1024.0 * 1024 * 1024))
         bytes >= 1024L * 1024 -> String.format(Locale.ROOT, "%.0f MB", bytes / (1024.0 * 1024))

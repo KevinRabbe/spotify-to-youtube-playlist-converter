@@ -8,9 +8,9 @@ data class DurationSummary(
     val label: String
         get() = when {
             unknownTrackCount > 0 && knownTrackCount > 0 ->
-                "${AndroidUi.duration(totalKnownSeconds)} known · Duration missing for ${CountLabels.tracks(unknownTrackCount)}"
+                "${AndroidUi.totalDuration(totalKnownSeconds)} known · Duration missing for ${CountLabels.tracks(unknownTrackCount)}"
             unknownTrackCount > 0 -> "Duration unknown for ${CountLabels.tracks(unknownTrackCount)}"
-            knownTrackCount > 0 -> AndroidUi.duration(totalKnownSeconds)
+            knownTrackCount > 0 -> AndroidUi.totalDuration(totalKnownSeconds)
             else -> "—"
         }
 

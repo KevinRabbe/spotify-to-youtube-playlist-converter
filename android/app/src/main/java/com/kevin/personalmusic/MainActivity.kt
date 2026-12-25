@@ -1728,7 +1728,8 @@ class MainActivity : ComponentActivity() {
         }
         body.addView(card)
 
-        if (!offlineMode && accountId.isNotBlank() && tracks.isNotEmpty()) {
+        val allDownloaded = offlineAvailabilityReady && tracks.all { it.id in verifiedOfflineTrackIds }
+        if (!offlineMode && accountId.isNotBlank() && tracks.isNotEmpty() && (bulkDownloadRunning || !allDownloaded)) {
             body.addView(AndroidUi.action(
                 this,
                 if (bulkDownloadRunning) "Stop after current track" else "Download all songs · ${tracks.size}",
@@ -3654,7 +3655,8 @@ class MainActivity : ComponentActivity() {
         val isWholeLibrary = libraryMode == "tracks" && selectedLibraryGroup == null &&
             searchInput.text.isNullOrBlank() && !favoritesOnly && !downloadedOnly &&
             selectedCollectionId == null && libraryRuleTrackIds == null && targets.size == tracks.size
-        action.visibility = if (!offlineMode && targets.isNotEmpty()) View.VISIBLE else View.GONE
+        val hasMissingDownloads = !offlineAvailabilityReady || targets.any { it.id !in verifiedOfflineTrackIds }
+        action.visibility = if (!offlineMode && targets.isNotEmpty() && (bulkDownloadRunning || hasMissingDownloads)) View.VISIBLE else View.GONE
         action.text = if (bulkDownloadRunning) "Stop after current track" else if (isWholeLibrary) {
             "Download all songs · ${targets.size}"
         } else {
@@ -4002,25 +4004,24 @@ class MainActivity : ComponentActivity() {
         val snapshot = api.loadLibrary()
         api.registerDevice(snapshot.userId)
         offlineStore.saveSnapshot(snapshot.userId, snapshot)
-        latestBackgroundSyncIssue = offlineStore.backgroundSyncFailureMessage(snapshot.userId)
         latestListeningSyncIssue = null
         runCatching { api.syncListeningEvents(offlineStore.pendingEvents(snapshot.userId)) }
             .onSuccess { listeningReport ->
                 offlineStore.removeAcceptedEvents(listeningReport.accepted)
-                if (listeningReport.rejected.isNotEmpty()) {
-                    latestListeningSyncIssue = "${listeningReport.rejected.size} listening event(s) were not accepted and remain saved on this device."
-                }
+                latestListeningSyncIssue = OfflineSyncStatusPolicy.rejectedPlaysMessage(listeningReport.rejected.size)
             }
             .onFailure {
                 if (offlineStore.pendingEvents(snapshot.userId).isNotEmpty()) {
-                    latestListeningSyncIssue = "Listening history could not sync; pending events remain saved on this device."
+                    latestListeningSyncIssue = "Plays not synced yet, kept on this phone"
                 }
         }
         latestSyncReport = offlineStore.syncSelectedPlaylists(api, snapshot.userId, snapshot) { title, done, total ->
             runOnUiThread { status.text = if (total > 0) "Syncing $title · ${done * 100 / total}%" else "Syncing $title…" }
         }
-        if (latestSyncReport.failures.isNotEmpty() || latestListeningSyncIssue != null) offlineStore.setBackgroundSyncFailed(snapshot.userId, true)
+        if (latestSyncReport.failures.isNotEmpty()) offlineStore.setBackgroundSyncFailed(snapshot.userId, true)
         else if (!latestSyncReport.deferredByWifiOnly) offlineStore.setBackgroundSyncFailed(snapshot.userId, false)
+        // Read after this sync so an earlier failure is not shown once it has been resolved.
+        latestBackgroundSyncIssue = offlineStore.backgroundSyncFailureMessage(snapshot.userId)
         snapshot.tracks.filter { offlineStore.localFile(snapshot.userId, it.id, it.contentSha256, it.byteSize) != null }
             .forEach { runCatching { offlineStore.cacheArtwork(api, snapshot.userId, it) } }
         PlaylistSyncScheduler.refresh(applicationContext)

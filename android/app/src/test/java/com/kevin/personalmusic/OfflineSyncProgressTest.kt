@@ -42,9 +42,9 @@ class OfflineSyncProgressTest {
     }
 
     @Test
-    fun rejectedListeningEventsCountAsSyncFailures() {
-        assertEquals(false, OfflineSyncStatusPolicy.hasFailures(0, 0))
-        assertEquals(true, OfflineSyncStatusPolicy.hasFailures(1, 0))
-        assertEquals(true, OfflineSyncStatusPolicy.hasFailures(0, 1))
+    fun rejectedPlaysHaveTheirOwnShortMessage() {
+        assertEquals(null, OfflineSyncStatusPolicy.rejectedPlaysMessage(0))
+        assertEquals("1 play not synced, kept on this phone", OfflineSyncStatusPolicy.rejectedPlaysMessage(1))
+        assertEquals("12 plays not synced, kept on this phone", OfflineSyncStatusPolicy.rejectedPlaysMessage(12))
     }
 }
