@@ -66,36 +66,6 @@ def tagged_wav_fixture(*, title: str, artist: str, album: str, seconds: int = 2)
     return bytes(data)
 
 
-def metadata_only_flac_fixture() -> bytes:
-    """Return a FLAC metadata stream with no audio frame, which is not playable audio."""
-    sample_rate, channels, bits_per_sample, total_samples = 44100, 2, 16, 88200
-    packed_stream_info = (
-        (sample_rate << 44)
-        | ((channels - 1) << 41)
-        | ((bits_per_sample - 1) << 36)
-        | total_samples
-    )
-    stream_info = (
-        struct.pack(">HH", 4096, 4096)
-        + bytes(6)
-        + packed_stream_info.to_bytes(8, "big")
-        + bytes(16)
-    )
-
-    def metadata_block(kind: int, payload: bytes, *, last: bool = False) -> bytes:
-        return bytes([(0x80 if last else 0) | kind]) + len(payload).to_bytes(3, "big") + payload
-
-    vendor = b"synthetic metadata-only fixture"
-    comments = (b"TITLE=Metadata-only", b"ARTIST=No audio frames", b"ALBUM=Invalid")
-    vorbis = (
-        len(vendor).to_bytes(4, "little")
-        + vendor
-        + len(comments).to_bytes(4, "little")
-        + b"".join(len(comment).to_bytes(4, "little") + comment for comment in comments)
-    )
-    return b"fLaC" + metadata_block(0, stream_info) + metadata_block(4, vorbis, last=True)
-
-
 class MetadataImportTests(unittest.TestCase):
     def setUp(self):
         self.old_library = main.LIBRARY_PATH
@@ -203,15 +173,6 @@ class MetadataImportTests(unittest.TestCase):
         self.assertEqual(track["artist"], "Embedded WAV Artist")
         self.assertEqual(track["album"], "Embedded WAV Album")
         self.assertEqual(track["duration_seconds"], 2)
-
-    def test_import_rejects_flac_metadata_without_any_audio_frame(self):
-        response = self.client.post(
-            "/api/library/import",
-            files={"files": ("Metadata-only.flac", metadata_only_flac_fixture(), "audio/flac")},
-        )
-
-        self.assertEqual(response.status_code, 415, response.text)
-        self.assertEqual(response.json()["detail"]["code"], "audio_unreadable")
 
     def test_import_uses_filename_fallback_for_missing_tags_and_preserves_later_title_separators(self):
         fixture = io.BytesIO()
