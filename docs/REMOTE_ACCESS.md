@@ -22,7 +22,7 @@ Tailscale is the practical initial VPN choice because it avoids a self-managed V
    ```
 
    Generate a secret with `.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"`. Keep the `.env` file private. The app rejects remote mode if FastAPI is configured to bind beyond loopback or if HTTPS enforcement is disabled.
-4. Start the server with `start_music_library.cmd`. Complete the one-time administrator setup at `http://127.0.0.1:8000` on the server PC.
+4. Start the server with `start_music_library.cmd`. Complete the one-time administrator setup at `http://127.0.0.1:8000` on the server PC. To start it at every Windows sign-in, run `autostart.cmd` once; run it again to turn that off. After moving or renaming the project folder, run it twice so the shortcut points to the new place.
 5. In PowerShell, configure Tailscale Serve as a background service:
 
    ```powershell
