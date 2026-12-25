@@ -1,5 +1,10 @@
 # Project status
 
+## Android uses the phone's media volume — owner request (2026-12-24)
+
+- The owner rejected the separate in-app volume. Now Playing now shows and sets Android's media volume through `AudioManager`, follows the hardware buttons, and keeps player gain at 100% outside crossfades. A volume saved by an older version is ignored. This supersedes the 2026-12-11 device-local volume entries here and in VERIFICATION.md.
+- Verification: Android QA JVM tests 89/89, debug APK assembled, instrumentation sources compiled. The updated instrumentation tests have not been run, and the physical phone was not updated.
+
 ## Owner-approved unified PC/Android design — active V2 correction (2026-12-12)
 
 - The owner stopped Codex after rejecting the inconsistent production visual design and approved the new interactive visual reference. The reference and component system are now versioned under `docs/design/`; `AGENTS.md` mandates component-first production migration and U01–U04 in V2_ACCEPTANCE.md. Preserve all prior V2 functionality and valid functional evidence; previous visual approvals do not satisfy the new unified design gate.

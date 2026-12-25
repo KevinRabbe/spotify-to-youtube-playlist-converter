@@ -146,6 +146,30 @@ class StorageManagementTests(unittest.TestCase):
         self.assertEqual(denied.json()["accepted"], [])
         self.assertEqual(denied.json()["rejected"], [event["id"]])
 
+    def test_play_recorded_before_its_track_was_removed_is_still_accepted(self):
+        for track_id in ("keepDEF1234", "goneDEF1234", "elseDEF1234"):
+            with open(os.path.join(main.SONGS_DIR, f"{track_id}.mp3"), "wb") as stream:
+                stream.write(track_id.encode())
+        state = database.load_state(main._database_path())
+        for track_id in ("keepDEF1234", "goneDEF1234", "elseDEF1234"):
+            state["catalog"]["songs"][track_id] = {"title": track_id, "filename": f"{track_id}.mp3"}
+        state["user_libraries"][main.DEFAULT_USER_ID] = ["keepDEF1234"]
+        state["legacy_catalog_exclusions"] = {main.DEFAULT_USER_ID: ["goneDEF1234"]}
+        database.save_state(main._database_path(), state, main.SONGS_DIR, main.DEFAULT_USER_ID)
+
+        def event(marker, track_id):
+            return {"id": marker * 32, "track_id": track_id, "event_type": "played",
+                    "listened_ms": 25679, "occurred_at": "2026-12-11T14:04:00Z"}
+
+        removed, never_owned = event("a", "goneDEF1234"), event("b", "elseDEF1234")
+        response = self.admin.post("/api/listening-events", json={"events": [removed, never_owned]})
+        self.assertEqual(response.json()["accepted"], [removed["id"]])
+        self.assertEqual(response.json()["rejected"], [never_owned["id"]])
+        self.assertNotIn("goneDEF1234", self.admin.get("/api/library").json()["songs"])
+        # One account's removal record grants nothing to another account.
+        denied = self.user.post("/api/listening-events", json={"events": [event("c", "goneDEF1234")]})
+        self.assertEqual(denied.json()["accepted"], [])
+
     def test_import_preserves_legacy_admin_catalog_when_library_items_are_empty(self):
         # Importing into a legacy catalog with no normalized collection links
         # must migrate the existing visible tracks as well as the new track.

@@ -388,6 +388,17 @@ class AndroidLibrarySwipeIntegrationTest {
         checkNotNull(device.wait(Until.findObject(By.text(accountStorage)), 10_000L)) {
             "The Downloads screen did not show the authenticated account's server usage summary."
         }
+        assertTrue(
+            "Downloads should not offer Download all when every song is already on the device",
+            device.wait(Until.gone(By.textContains("Download all songs")), 10_000L),
+        )
+        offlineStore.removeManualDownload(api.savedAccountId(), fixture.id)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>().single()
+            MainActivity::class.java.getDeclaredMethod("refreshOfflineAvailability", Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(activity, true)
+        }
         val downloadAllButton = checkNotNull(device.wait(Until.findObject(By.textContains("Download all songs")), 5_000L)) {
             "The Downloads screen did not show its Download all songs button."
         }

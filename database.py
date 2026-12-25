@@ -804,6 +804,19 @@ def import_json_once(
     return True
 
 
+def _user_removed_legacy_track(conn: sqlite3.Connection, user_id: str, legacy_track_id: str) -> bool:
+    """Whether this account itself removed the track from its library."""
+    legacy = conn.execute("SELECT state_json FROM legacy_state WHERE id=1").fetchone()
+    if legacy is None:
+        return False
+    try:
+        exclusions = json.loads(str(legacy["state_json"])).get("legacy_catalog_exclusions")
+    except (AttributeError, TypeError, ValueError):
+        return False
+    removed = exclusions.get(user_id) if isinstance(exclusions, dict) else None
+    return isinstance(removed, list) and legacy_track_id in removed
+
+
 def record_listening_event(
     path: str | os.PathLike[str],
     user_id: str,
@@ -863,6 +876,14 @@ def record_listening_event(
                     "WHERE track_source_ids.source='legacy' AND track_source_ids.source_id=?",
                     (legacy_track_id,),
                 ).fetchone()
+        if row is None and _user_removed_legacy_track(conn, user_id, legacy_track_id):
+            # Devices upload plays later, so a track may have left the library
+            # in the meantime. The user's own removal record proves the play
+            # was theirs; rejecting it would strand it on the device forever.
+            row = conn.execute(
+                "SELECT track_id FROM track_source_ids WHERE source='legacy' AND source_id=?",
+                (legacy_track_id,),
+            ).fetchone()
         if row is None:
             return False
         event_id = str(event_id or uuid.uuid4().hex)

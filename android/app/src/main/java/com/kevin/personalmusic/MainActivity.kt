@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -73,6 +74,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var nowPlayingSeek: SeekBar
     private lateinit var nowPlayingTime: TextView
     private lateinit var nowPlayingRepeat: TextView
+    private lateinit var nowPlayingToggle: TextView
+    private lateinit var nowPlayingVolume: SeekBar
+    private lateinit var nowPlayingVolumeLabel: TextView
     private lateinit var playlistEditorContent: LinearLayout
     private lateinit var playlistEditorSearch: EditText
     private lateinit var playlistEditorAddButton: TextView
@@ -83,6 +87,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var globalSearchResults: LinearLayout
     private lateinit var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>
     private var controller: MediaController? = null
+    private val audioManager by lazy { getSystemService(AudioManager::class.java) }
     private var tracks: List<Track> = emptyList()
     private var playlists: List<MusicPlaylist> = emptyList()
     private var libraryCollections: List<MusicCollection> = emptyList()
@@ -179,6 +184,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        volumeControlStream = AudioManager.STREAM_MUSIC
         playlistEditorId = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_ID)
         playlistEditorPane = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_PANE) ?: "available"
         playlistEditorQuery = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_QUERY).orEmpty()
@@ -364,6 +370,7 @@ class MainActivity : ComponentActivity() {
         appShellVisible = true
         setContentView(appRoot)
         applySystemBarInsets(appRoot)
+        updateDestinationChrome(activeDestination)
         renderDestination(activeDestination)
         updatePlaybackDock()
         uiHandler.removeCallbacks(playbackTicker)
@@ -433,6 +440,11 @@ class MainActivity : ComponentActivity() {
     private fun showDestination(destination: String) {
         activeDestination = destination
         if (!appShellVisible) buildAppShell()
+        updateDestinationChrome(destination)
+        renderDestination(destination)
+    }
+
+    private fun updateDestinationChrome(destination: String) {
         appPageTitle.text = when (destination) {
             "library" -> "Library"
             "search" -> "Search"
@@ -453,7 +465,6 @@ class MainActivity : ComponentActivity() {
             button.setTextColor(if (selected) AndroidUi.ACCENT else AndroidUi.SECONDARY_TEXT)
             button.background = if (selected) AndroidUi.rounded(AndroidUi.ACTIVE, 8.dp.toFloat()) else null
         }
-        renderDestination(destination)
     }
 
     private fun renderDestination(destination: String) {
@@ -1717,7 +1728,8 @@ class MainActivity : ComponentActivity() {
         }
         body.addView(card)
 
-        if (!offlineMode && accountId.isNotBlank() && tracks.isNotEmpty()) {
+        val allDownloaded = offlineAvailabilityReady && tracks.all { it.id in verifiedOfflineTrackIds }
+        if (!offlineMode && accountId.isNotBlank() && tracks.isNotEmpty() && (bulkDownloadRunning || !allDownloaded)) {
             body.addView(AndroidUi.action(
                 this,
                 if (bulkDownloadRunning) "Stop after current track" else "Download all songs · ${tracks.size}",
@@ -1829,7 +1841,7 @@ class MainActivity : ComponentActivity() {
     ) {
         val visible = matchingTracks()
         val hiddenSelected = selectedDownloadedTrackIds.count { id -> downloaded.none { it.id == id } || visible.none { it.id == id } }
-        summary.text = "${CountLabels.of(selectedDownloadedTrackIds.size, "selected track")} · ${CountLabels.of(visible.size, "shown")}" +
+        summary.text = "${CountLabels.of(selectedDownloadedTrackIds.size, "selected track")} · ${CountLabels.of(visible.size, "shown", "shown")}" +
             if (hiddenSelected > 0) " · ${CountLabels.of(hiddenSelected, "selected track")} hidden by search" else ""
         summary.contentDescription = summary.text
         removeButton.text = if (bulkDownloadRemovalRunning) "Removing downloads…" else "Remove selected downloads · ${selectedDownloadedTrackIds.size}"
@@ -3209,36 +3221,33 @@ class MainActivity : ComponentActivity() {
         card.addView(nowPlayingTime)
         val transport = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         transport.addView(playerAction("Previous track", "‹") { controller?.seekToPreviousMediaItem() })
-        transport.addView(AndroidUi.action(this, if (player.isPlaying) "Pause" else "Play", primary = true) {
+        nowPlayingToggle = AndroidUi.action(this, if (player.isPlaying) "Pause" else "Play", primary = true) {
             controller?.let { active -> if (active.isPlaying) active.pause() else active.play() }
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        transport.addView(nowPlayingToggle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         transport.addView(playerAction("Next track", "›") { controller?.seekToNextMediaItem() })
         card.addView(transport)
-        val savedVolume = PlaybackVolumeStore.read(this)
-        val volumeLabel = AndroidUi.label(this, "Volume · ${PlaybackVolumePolicy.label(savedVolume)}", 13f, AndroidUi.SECONDARY_TEXT)
-        card.addView(volumeLabel)
-        card.addView(SeekBar(this).apply {
-            max = PlaybackVolumePolicy.MAX_PROGRESS
-            progress = PlaybackVolumePolicy.progress(savedVolume)
-            contentDescription = "Playback volume"
+        nowPlayingVolumeLabel = AndroidUi.label(this, "", 13f, AndroidUi.SECONDARY_TEXT)
+        card.addView(nowPlayingVolumeLabel)
+        nowPlayingVolume = SeekBar(this).apply {
+            contentDescription = "Phone volume"
             progressTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
             thumbTintList = android.content.res.ColorStateList.valueOf(AndroidUi.ACCENT)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    val volume = PlaybackVolumePolicy.volume(progress)
-                    PlaybackVolumeStore.write(this@MainActivity, volume)
-                    volumeLabel.text = "Volume · ${PlaybackVolumePolicy.label(volume)}"
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0)
+                    updatePhoneVolume()
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
 
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                    val volume = PlaybackVolumePolicy.volume(seekBar?.progress ?: progress)
-                    PlaybackVolumeStore.write(this@MainActivity, volume)
+                    updatePhoneVolume()
                 }
             })
-        })
+        }
+        card.addView(nowPlayingVolume)
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         nowPlayingRepeat = AndroidUi.action(this, repeatLabel(player.repeatMode)) { cycleRepeatMode() }
         modes.addView(nowPlayingRepeat, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -3433,7 +3442,10 @@ class MainActivity : ComponentActivity() {
         if (!::nowPlayingTitle.isInitialized || activeDestination != "now_playing") return
         val item = player.currentMediaItem
         nowPlayingTitle.text = item?.mediaMetadata?.title?.toString().orEmpty().ifBlank { "Nothing playing" }
-        nowPlayingArtist.text = item?.mediaMetadata?.artist?.toString().orEmpty().ifBlank { "Choose a track to start listening" }
+        nowPlayingArtist.text = if (item == null) "Choose a track to start listening" else item.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown artist" }
+        val toggleLabel = if (player.isPlaying) "Pause" else "Play"
+        nowPlayingToggle.text = toggleLabel
+        nowPlayingToggle.contentDescription = toggleLabel
         nowPlayingState.text = when {
             item == null -> "Idle"
             player.playbackState == Player.STATE_BUFFERING -> "Buffering…"
@@ -3447,6 +3459,25 @@ class MainActivity : ComponentActivity() {
         if (!nowPlayingSeek.isPressed) nowPlayingSeek.progress = if (duration > 0) (position * 1000L / duration).toInt().coerceIn(0, 1000) else 0
         nowPlayingTime.text = "${AndroidUi.duration(position / 1000L)} / ${AndroidUi.duration(duration / 1000L)}"
         nowPlayingRepeat.text = repeatLabel(player.repeatMode)
+        updatePhoneVolume()
+    }
+
+    /** Mirrors the phone's media volume, including changes made with the hardware buttons. */
+    private fun updatePhoneVolume() {
+        if (!::nowPlayingVolume.isInitialized || activeDestination != "now_playing") return
+        nowPlayingVolume.isEnabled = !audioManager.isVolumeFixed
+        if (audioManager.isVolumeFixed) {
+            nowPlayingVolumeLabel.text = "Volume is controlled by the connected device"
+            return
+        }
+        val min = if (Build.VERSION.SDK_INT >= 28) audioManager.getStreamMinVolume(AudioManager.STREAM_MUSIC) else 0
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val volume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        nowPlayingVolumeLabel.text = PhoneVolumePolicy.label(volume, min, max)
+        if (nowPlayingVolume.isPressed) return
+        nowPlayingVolume.min = min
+        nowPlayingVolume.max = max
+        nowPlayingVolume.progress = volume
     }
 
     private fun signIn() {
@@ -3624,7 +3655,8 @@ class MainActivity : ComponentActivity() {
         val isWholeLibrary = libraryMode == "tracks" && selectedLibraryGroup == null &&
             searchInput.text.isNullOrBlank() && !favoritesOnly && !downloadedOnly &&
             selectedCollectionId == null && libraryRuleTrackIds == null && targets.size == tracks.size
-        action.visibility = if (!offlineMode && targets.isNotEmpty()) View.VISIBLE else View.GONE
+        val hasMissingDownloads = !offlineAvailabilityReady || targets.any { it.id !in verifiedOfflineTrackIds }
+        action.visibility = if (!offlineMode && targets.isNotEmpty() && (bulkDownloadRunning || hasMissingDownloads)) View.VISIBLE else View.GONE
         action.text = if (bulkDownloadRunning) "Stop after current track" else if (isWholeLibrary) {
             "Download all songs · ${targets.size}"
         } else {
@@ -3972,25 +4004,24 @@ class MainActivity : ComponentActivity() {
         val snapshot = api.loadLibrary()
         api.registerDevice(snapshot.userId)
         offlineStore.saveSnapshot(snapshot.userId, snapshot)
-        latestBackgroundSyncIssue = offlineStore.backgroundSyncFailureMessage(snapshot.userId)
         latestListeningSyncIssue = null
         runCatching { api.syncListeningEvents(offlineStore.pendingEvents(snapshot.userId)) }
             .onSuccess { listeningReport ->
                 offlineStore.removeAcceptedEvents(listeningReport.accepted)
-                if (listeningReport.rejected.isNotEmpty()) {
-                    latestListeningSyncIssue = "${listeningReport.rejected.size} listening event(s) were not accepted and remain saved on this device."
-                }
+                latestListeningSyncIssue = OfflineSyncStatusPolicy.rejectedPlaysMessage(listeningReport.rejected.size)
             }
             .onFailure {
                 if (offlineStore.pendingEvents(snapshot.userId).isNotEmpty()) {
-                    latestListeningSyncIssue = "Listening history could not sync; pending events remain saved on this device."
+                    latestListeningSyncIssue = "Plays not synced yet, kept on this phone"
                 }
         }
         latestSyncReport = offlineStore.syncSelectedPlaylists(api, snapshot.userId, snapshot) { title, done, total ->
             runOnUiThread { status.text = if (total > 0) "Syncing $title · ${done * 100 / total}%" else "Syncing $title…" }
         }
-        if (latestSyncReport.failures.isNotEmpty() || latestListeningSyncIssue != null) offlineStore.setBackgroundSyncFailed(snapshot.userId, true)
+        if (latestSyncReport.failures.isNotEmpty()) offlineStore.setBackgroundSyncFailed(snapshot.userId, true)
         else if (!latestSyncReport.deferredByWifiOnly) offlineStore.setBackgroundSyncFailed(snapshot.userId, false)
+        // Read after this sync so an earlier failure is not shown once it has been resolved.
+        latestBackgroundSyncIssue = offlineStore.backgroundSyncFailureMessage(snapshot.userId)
         snapshot.tracks.filter { offlineStore.localFile(snapshot.userId, it.id, it.contentSha256, it.byteSize) != null }
             .forEach { runCatching { offlineStore.cacheArtwork(api, snapshot.userId, it) } }
         PlaylistSyncScheduler.refresh(applicationContext)

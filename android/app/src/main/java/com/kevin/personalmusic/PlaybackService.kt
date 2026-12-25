@@ -59,10 +59,6 @@ class PlaybackService : MediaSessionService() {
     private val audioPreferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
             AudioSettingsStore.SETTINGS_KEY -> equalizerProcessors.values.forEach { it.settings = AudioSettingsStore.read(this) }
-            PlaybackVolumeStore.VOLUME_KEY -> {
-                masterVolume = PlaybackVolumeStore.read(this)
-                applyCrossfadeVolumes()
-            }
             CrossfadeSettingsStore.DURATION_KEY -> {
                 crossfadeDurationMs = CrossfadeSettingsStore.read(this)
                 if (crossfadeDurationMs == 0) cancelCrossfade()
@@ -80,7 +76,6 @@ class PlaybackService : MediaSessionService() {
     private var crossfadeTargetMediaId = ""
     private var crossfadeFromMediaId = ""
     private var crossfadeInProgress = false
-    private var masterVolume = PlaybackVolumePolicy.DEFAULT
     private var playlistPreviewSnapshot: PlaylistPreviewSnapshot? = null
     private var playlistPreviewTrackId = ""
     private val crossfadeObserver = object : Runnable {
@@ -97,7 +92,6 @@ class PlaybackService : MediaSessionService() {
         api = ServerApiProvider.create(applicationContext)
         offlineStore = OfflineStore(applicationContext)
         crossfadeDurationMs = CrossfadeSettingsStore.read(this)
-        masterVolume = PlaybackVolumeStore.read(this)
         audioPreferences.registerOnSharedPreferenceChangeListener(audioPreferencesListener)
         val httpFactory = DefaultHttpDataSource.Factory().setUserAgent("PersonalMusicAndroid/0.1.0")
         val defaultDataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
@@ -116,7 +110,7 @@ class PlaybackService : MediaSessionService() {
             loudnessNormalizers[built] = normalizer
             built
                 .apply {
-                    volume = if (handleAudioFocus) masterVolume else 0f
+                    volume = if (handleAudioFocus) FULL_GAIN else 0f
                     setAudioAttributes(audioAttributes, handleAudioFocus)
                     setHandleAudioBecomingNoisy(handleAudioFocus)
                 }
@@ -390,15 +384,15 @@ class PlaybackService : MediaSessionService() {
         val active = player ?: return
         val standby = standbyPlayer ?: return
         if (!crossfadeInProgress) {
-            active.volume = masterVolume
+            active.volume = FULL_GAIN
             standby.volume = 0f
             return
         }
         val actualProgress = progress ?: ((active.currentPosition - crossfadeStartPositionMs).toFloat() /
             activeCrossfadeDurationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
         val gains = CrossfadePolicy.gains(actualProgress)
-        active.volume = masterVolume * gains.outgoing
-        standby.volume = masterVolume * gains.incoming
+        active.volume = gains.outgoing
+        standby.volume = gains.incoming
     }
 
     private fun cancelCrossfade() {
@@ -416,7 +410,7 @@ class PlaybackService : MediaSessionService() {
         crossfadeFromMediaId = ""
         crossfadeStartPositionMs = 0L
         activeCrossfadeDurationMs = 0L
-        player?.volume = masterVolume
+        player?.volume = FULL_GAIN
     }
 
     private fun finishCrossfade() {
@@ -440,7 +434,7 @@ class PlaybackService : MediaSessionService() {
         val audioAttributes = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
         incoming.setAudioAttributes(audioAttributes, true)
         incoming.setHandleAudioBecomingNoisy(true)
-        incoming.volume = masterVolume
+        incoming.volume = FULL_GAIN
         session?.setPlayer(incoming)
         player = incoming
         standbyPlayer = outgoing
@@ -530,6 +524,8 @@ class PlaybackService : MediaSessionService() {
         fun isPlaylistPreviewTrack(trackId: String): Boolean =
             trackId.isNotBlank() && currentInstance?.playlistPreviewTrackId == trackId && isPlaylistPreviewActive()
         private const val CROSSFADE_PRELOAD_MS = 2_500
+        // Loudness belongs to the phone's media volume; player gain only shapes crossfades.
+        private const val FULL_GAIN = 1f
         private const val CROSSFADE_TICK_MS = 50L
 
         private fun playbackStateName(state: Int): String = when (state) {

@@ -36,7 +36,6 @@ class PlaylistSyncWorker(context: Context, parameters: WorkerParameters) : Corou
             store.saveSnapshot(accountId, snapshot)
             val listeningReport = api.syncListeningEvents(store.pendingEvents(accountId))
             store.removeAcceptedEvents(listeningReport.accepted)
-            val rejectedListeningEventCount = listeningReport.rejected.size
             val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val progressTracker = OfflineSyncProgressTracker()
             val report = store.syncSelectedPlaylists(api, accountId, snapshot) { title, done, total ->
@@ -47,14 +46,11 @@ class PlaylistSyncWorker(context: Context, parameters: WorkerParameters) : Corou
             }
             snapshot.tracks.filter { store.localFile(accountId, it.id, it.contentSha256, it.byteSize) != null }
                 .forEach { runCatching { store.cacheArtwork(api, accountId, it) } }
-            val backgroundSyncFailed = OfflineSyncStatusPolicy.hasFailures(report.failures.size, rejectedListeningEventCount)
             if (report.failures.isNotEmpty()) {
                 store.setBackgroundSyncFailed(accountId, true)
                 Result.retry()
             } else {
-                if (backgroundSyncFailed) {
-                    store.setBackgroundSyncFailed(accountId, true)
-                } else if (!report.deferredByWifiOnly) {
+                if (!report.deferredByWifiOnly) {
                     store.setBackgroundSyncFailed(accountId, false)
                 }
                 Result.success()

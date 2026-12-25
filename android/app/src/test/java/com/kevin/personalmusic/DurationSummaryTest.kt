@@ -21,6 +21,13 @@ class DurationSummaryTest {
     }
 
     @Test
+    fun longTotalsUseHoursAndMinutes() {
+        assertEquals("3h 8m", DurationSummary.fromSeconds(listOf(11_304)).label)
+        assertEquals("1h 0m", DurationSummary.fromSeconds(listOf(3_600)).label)
+        assertEquals("59:59", DurationSummary.fromSeconds(listOf(3_599)).label)
+    }
+
+    @Test
     fun emptyCollectionHasNoDurationClaim() {
         assertEquals("—", DurationSummary.fromSeconds(emptyList()).label)
     }
