@@ -115,6 +115,13 @@ class MainActivityUiTest {
                 if (!playingLocalFixture) android.os.SystemClock.sleep(50)
             }
             assertTrue("Offline track should reach Media3 READY from its verified local file", playingLocalFixture)
+            val miniPlayer = checkNotNull(device.wait(Until.findObject(By.desc("Mini player")), 5_000L)) {
+                "Active playback did not keep the persistent mini-player visible."
+            }
+            val miniPlayerHeightDp = miniPlayer.visibleBounds.height() / context.resources.displayMetrics.density
+            assertTrue("The mini-player should fit its compact two-row layout, observed ${miniPlayerHeightDp}dp", miniPlayerHeightDp <= 84f)
+            assertTrue("The compact mini-player should retain its Next action", device.findObject(By.desc("Next")) != null)
+            assertTrue("Could not capture QA compact offline mini-player", device.takeScreenshot(File(context.cacheDir, "qa-mini-player-offline.png")))
             instrumentation.runOnMainSync {
                 assertEquals("Offline playback must queue only verified local files", 1, controller.mediaItemCount)
                 assertEquals(track.id, controller.currentMediaItem?.mediaId)
@@ -202,11 +209,11 @@ class MainActivityUiTest {
         onElement { textAsString() == "Home" }
         assertInteractiveControlsAreNamed("Home")
         onElement { textAsString() == "1 track · 0 favorites · 1 playlist" }
-        onElement { textAsString() == "1 track in your collection" }
+        onElement { contentDescription == "View all in Recently added" }
         assertFalse("Quick access should hide an empty Favorites collection", device.findObject(By.desc("Open Rediscover your favorites, 0 tracks")) != null)
         assertFalse("Home should hide empty Favorites sections", device.findObject(By.text("Rediscover your favorites")) != null)
         assertFalse("Home layout customization should live in Account settings", device.findObject(By.text("Customize Home")) != null)
-        val quickPlayActions = device.findObjects(By.text("Play"))
+        val quickPlayActions = device.findObjects(By.descStartsWith("Play all in ")) + device.findObjects(By.desc("Play Offline shell playlist"))
         assertTrue("Home should retain populated quick access and playlist playback", quickPlayActions.size >= 2)
         assertTrue("Visible Home collections must have playable tracks", quickPlayActions.all { it.isEnabled })
         assertTrue("Could not capture QA Home preview", device.takeScreenshot(File(context.cacheDir, "qa-home-preview.png")))

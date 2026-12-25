@@ -609,3 +609,9 @@ Updated: 2026-12-11
 - The Downloads screen bulk action is labeled **Download all songs · N** so it is immediately recognizable. It uses the existing confirmation, storage estimate, Wi-Fi policy, sequential hash-verified downloads, progress and stop-after-current-track behavior.
 - Verification: Android QA JVM suite passed 86/86; instrumentation sources compiled; debug APK assembled. The isolated HTTPS/UI Automator workflow `AndroidLibrarySwipeIntegrationTest.downloadsScreenDownloadsAllAndLibraryRemovalKeepsServerAudio` passed 1/1 against a disposable synthetic library on `emulator-5554`.
 - Current debug APK: [app-debug.apk](../android/app/build/outputs/apk/debug/app-debug.apk), SHA-256 `0F9E64456408471483CF257EC0D97B23813E3A12E4D4A8FD6C56F47F5A2F9D18`. Physical phone remains untouched.
+
+## Android visual pass, 2026-12-25
+
+- Shell, mini player, Home, Library, Now Playing and Queue now follow the approved mobile reference: shared icon set, flat track rows, tabs, record fallback and approved color tokens.
+- Checked with JVM tests and native renderings of the real screens at normal and 1.5x text. Instrumentation tests compile but were not run, and no phone or emulator check has been done.
+- Still to migrate: Playlists, playlist builder, smart rules, Downloads header, audio settings, Statistics and Settings.
