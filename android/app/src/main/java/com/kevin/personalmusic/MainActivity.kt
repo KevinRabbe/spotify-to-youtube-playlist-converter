@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -73,6 +74,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var nowPlayingSeek: SeekBar
     private lateinit var nowPlayingTime: TextView
     private lateinit var nowPlayingRepeat: TextView
+    private lateinit var nowPlayingToggle: TextView
     private lateinit var nowPlayingVolume: SeekBar
     private lateinit var nowPlayingVolumeLabel: TextView
     private lateinit var playlistEditorContent: LinearLayout
@@ -85,6 +87,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var globalSearchResults: LinearLayout
     private lateinit var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>
     private var controller: MediaController? = null
+    private val audioManager by lazy { getSystemService(AudioManager::class.java) }
     private var tracks: List<Track> = emptyList()
     private var playlists: List<MusicPlaylist> = emptyList()
     private var libraryCollections: List<MusicCollection> = emptyList()
@@ -181,7 +184,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
+        volumeControlStream = AudioManager.STREAM_MUSIC
         playlistEditorId = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_ID)
         playlistEditorPane = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_PANE) ?: "available"
         playlistEditorQuery = savedInstanceState?.getString(STATE_PLAYLIST_EDITOR_QUERY).orEmpty()
@@ -367,6 +370,7 @@ class MainActivity : ComponentActivity() {
         appShellVisible = true
         setContentView(appRoot)
         applySystemBarInsets(appRoot)
+        updateDestinationChrome(activeDestination)
         renderDestination(activeDestination)
         updatePlaybackDock()
         uiHandler.removeCallbacks(playbackTicker)
@@ -436,6 +440,11 @@ class MainActivity : ComponentActivity() {
     private fun showDestination(destination: String) {
         activeDestination = destination
         if (!appShellVisible) buildAppShell()
+        updateDestinationChrome(destination)
+        renderDestination(destination)
+    }
+
+    private fun updateDestinationChrome(destination: String) {
         appPageTitle.text = when (destination) {
             "library" -> "Library"
             "search" -> "Search"
@@ -456,7 +465,6 @@ class MainActivity : ComponentActivity() {
             button.setTextColor(if (selected) AndroidUi.ACCENT else AndroidUi.SECONDARY_TEXT)
             button.background = if (selected) AndroidUi.rounded(AndroidUi.ACTIVE, 8.dp.toFloat()) else null
         }
-        renderDestination(destination)
     }
 
     private fun renderDestination(destination: String) {
@@ -1832,7 +1840,7 @@ class MainActivity : ComponentActivity() {
     ) {
         val visible = matchingTracks()
         val hiddenSelected = selectedDownloadedTrackIds.count { id -> downloaded.none { it.id == id } || visible.none { it.id == id } }
-        summary.text = "${CountLabels.of(selectedDownloadedTrackIds.size, "selected track")} · ${CountLabels.of(visible.size, "shown")}" +
+        summary.text = "${CountLabels.of(selectedDownloadedTrackIds.size, "selected track")} · ${CountLabels.of(visible.size, "shown", "shown")}" +
             if (hiddenSelected > 0) " · ${CountLabels.of(hiddenSelected, "selected track")} hidden by search" else ""
         summary.contentDescription = summary.text
         removeButton.text = if (bulkDownloadRemovalRunning) "Removing downloads…" else "Remove selected downloads · ${selectedDownloadedTrackIds.size}"
@@ -3212,9 +3220,10 @@ class MainActivity : ComponentActivity() {
         card.addView(nowPlayingTime)
         val transport = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         transport.addView(playerAction("Previous track", "‹") { controller?.seekToPreviousMediaItem() })
-        transport.addView(AndroidUi.action(this, if (player.isPlaying) "Pause" else "Play", primary = true) {
+        nowPlayingToggle = AndroidUi.action(this, if (player.isPlaying) "Pause" else "Play", primary = true) {
             controller?.let { active -> if (active.isPlaying) active.pause() else active.play() }
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        transport.addView(nowPlayingToggle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         transport.addView(playerAction("Next track", "›") { controller?.seekToNextMediaItem() })
         card.addView(transport)
         nowPlayingVolumeLabel = AndroidUi.label(this, "", 13f, AndroidUi.SECONDARY_TEXT)
@@ -3226,16 +3235,14 @@ class MainActivity : ComponentActivity() {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     if (!fromUser) return
-                    val active = controller ?: return
-                    if (!active.isCommandAvailable(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS)) return
-                    active.setDeviceVolume(progress, 0)
-                    updatePhoneVolume(active)
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0)
+                    updatePhoneVolume()
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
 
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                    controller?.let(::updatePhoneVolume)
+                    updatePhoneVolume()
                 }
             })
         }
@@ -3434,7 +3441,10 @@ class MainActivity : ComponentActivity() {
         if (!::nowPlayingTitle.isInitialized || activeDestination != "now_playing") return
         val item = player.currentMediaItem
         nowPlayingTitle.text = item?.mediaMetadata?.title?.toString().orEmpty().ifBlank { "Nothing playing" }
-        nowPlayingArtist.text = item?.mediaMetadata?.artist?.toString().orEmpty().ifBlank { "Choose a track to start listening" }
+        nowPlayingArtist.text = if (item == null) "Choose a track to start listening" else item.mediaMetadata.artist?.toString().orEmpty().ifBlank { "Unknown artist" }
+        val toggleLabel = if (player.isPlaying) "Pause" else "Play"
+        nowPlayingToggle.text = toggleLabel
+        nowPlayingToggle.contentDescription = toggleLabel
         nowPlayingState.text = when {
             item == null -> "Idle"
             player.playbackState == Player.STATE_BUFFERING -> "Buffering…"
@@ -3448,26 +3458,25 @@ class MainActivity : ComponentActivity() {
         if (!nowPlayingSeek.isPressed) nowPlayingSeek.progress = if (duration > 0) (position * 1000L / duration).toInt().coerceIn(0, 1000) else 0
         nowPlayingTime.text = "${AndroidUi.duration(position / 1000L)} / ${AndroidUi.duration(duration / 1000L)}"
         nowPlayingRepeat.text = repeatLabel(player.repeatMode)
-        updatePhoneVolume(player)
+        updatePhoneVolume()
     }
 
     /** Mirrors the phone's media volume, including changes made with the hardware buttons. */
-    private fun updatePhoneVolume(player: Player) {
+    private fun updatePhoneVolume() {
         if (!::nowPlayingVolume.isInitialized || activeDestination != "now_playing") return
-        val info = player.deviceInfo
-        val adjustable = info.maxVolume > info.minVolume &&
-            player.isCommandAvailable(Player.COMMAND_GET_DEVICE_VOLUME) &&
-            player.isCommandAvailable(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS)
-        nowPlayingVolume.isEnabled = adjustable
-        if (!adjustable) {
-            nowPlayingVolumeLabel.text = "Use your phone's volume buttons"
+        nowPlayingVolume.isEnabled = !audioManager.isVolumeFixed
+        if (audioManager.isVolumeFixed) {
+            nowPlayingVolumeLabel.text = "Volume is controlled by the connected device"
             return
         }
-        nowPlayingVolumeLabel.text = PhoneVolumePolicy.label(player.deviceVolume, info.minVolume, info.maxVolume)
+        val min = if (Build.VERSION.SDK_INT >= 28) audioManager.getStreamMinVolume(AudioManager.STREAM_MUSIC) else 0
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val volume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        nowPlayingVolumeLabel.text = PhoneVolumePolicy.label(volume, min, max)
         if (nowPlayingVolume.isPressed) return
-        nowPlayingVolume.min = info.minVolume
-        nowPlayingVolume.max = info.maxVolume
-        nowPlayingVolume.progress = player.deviceVolume
+        nowPlayingVolume.min = min
+        nowPlayingVolume.max = max
+        nowPlayingVolume.progress = volume
     }
 
     private fun signIn() {
@@ -4140,7 +4149,6 @@ class MainActivity : ComponentActivity() {
                         if (activeDestination == "queue") renderDestination("queue")
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) = updatePlaybackDock()
-                    override fun onDeviceVolumeChanged(volume: Int, muted: Boolean) = updatePhoneVolume(player)
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         updatePlaybackDock()
                         if (activeDestination == "playlist_editor" && playbackState == Player.STATE_ENDED) renderDestination("playlist_editor")

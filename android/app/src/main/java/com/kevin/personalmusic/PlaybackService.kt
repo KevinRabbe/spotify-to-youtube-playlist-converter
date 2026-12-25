@@ -105,7 +105,6 @@ class PlaybackService : MediaSessionService() {
             val built = ExoPlayer.Builder(this)
                 .setRenderersFactory(PlaybackRenderersFactory(this, arrayOf(equalizer, normalizer)))
                 .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-                .setDeviceVolumeControlEnabled(true)
                 .build()
             equalizerProcessors[built] = equalizer
             loudnessNormalizers[built] = normalizer
