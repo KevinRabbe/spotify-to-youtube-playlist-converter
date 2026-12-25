@@ -67,6 +67,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var dockView: View
     private lateinit var dockProgress: ProgressBar
     private lateinit var dockArt: LinearLayout
+    private var dockArtTrackId: String? = null
+    private val artwork = ArtworkLoader(lifecycleScope) { findArtwork(it) }
     private lateinit var dockFavorite: TextView
     private lateinit var dockPlay: TextView
     private lateinit var dockNext: TextView
@@ -419,6 +421,7 @@ class MainActivity : ComponentActivity() {
         val openNowPlaying = View.OnClickListener { if (controller?.currentMediaItem != null) showDestination("now_playing") }
         dockArt = LinearLayout(this).apply {
             addView(AndroidUi.artworkFallback(this@MainActivity, current = true))
+            dockArtTrackId = null
             setOnClickListener(openNowPlaying)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -778,11 +781,24 @@ class MainActivity : ComponentActivity() {
         val play = { playTracks(collection, track.id, collectionTitle) }
         val playing = controller?.currentMediaItem?.mediaId == track.id
         return listRow(
-            AndroidUi.artworkFallback(this, playing), track.title, AndroidUi.trackMeta(track.artist, track.durationSeconds), playing,
+            trackArtwork(track.id, playing), track.title, AndroidUi.trackMeta(track.artist, track.durationSeconds), playing,
             "Play ${track.title} by ${track.artist} from $collectionTitle", play,
         ).apply {
             addView(AndroidUi.iconAction(this@MainActivity, R.drawable.ic_more, "More actions for ${track.title}") { showTrackActions(track, play) })
         }
+    }
+
+    /** The track's cover, with the music symbol until it is loaded or when there is none. */
+    private fun trackArtwork(trackId: String, current: Boolean): View = AndroidUi.artworkFallback(this, current).also {
+        artwork.show(it, trackId, 40.dp, 6.dp.toFloat())
+    }
+
+    /** Runs off the main thread. Covers saved on the phone also work offline. */
+    private fun findArtwork(trackId: String): java.io.File? {
+        val owner = accountId.ifBlank { return null }
+        offlineStore.localArtwork(owner, trackId)?.let { return it }
+        if (offlineMode) return null
+        return tracks.firstOrNull { it.id == trackId }?.let { offlineStore.cacheArtwork(api, owner, it) }
     }
 
     /** One tappable line: symbol, two lines of text, then whatever buttons the caller adds. */
@@ -1929,7 +1945,7 @@ class MainActivity : ComponentActivity() {
             setOnCheckedChangeListener { _, checked -> onSelected(checked) }
         })
         val playing = controller?.currentMediaItem?.mediaId == track.id
-        row.addView(AndroidUi.artworkFallback(this, playing))
+        row.addView(trackArtwork(track.id, playing))
         row.addView(AndroidUi.trackIdentity(this, track.title, AndroidUi.trackMeta(track.artist, track.durationSeconds), playing).apply {
             minimumHeight = 48.dp
             isClickable = true
@@ -2462,7 +2478,7 @@ class MainActivity : ComponentActivity() {
             }
         })
         titleBlock.setOnTouchListener { view, event -> swipeDetector.onTouchEvent(event) }
-        row.addView(AndroidUi.artworkFallback(this, playing))
+        row.addView(trackArtwork(track.id, playing))
         row.addView(titleBlock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (selectionMode) {
             row.addView(CheckBox(this).apply {
@@ -3218,6 +3234,7 @@ class MainActivity : ComponentActivity() {
         val coverSize = minOf(resources.displayMetrics.widthPixels - 120.dp, resources.displayMetrics.heightPixels * 34 / 100)
         body.addView(View(this).apply {
             background = RecordDrawable(12.dp.toFloat())
+            artwork.show(this, item.mediaId, coverSize, 12.dp.toFloat())
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(coverSize, coverSize).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = 4.dp; bottomMargin = 16.dp })
 
@@ -3444,7 +3461,7 @@ class MainActivity : ComponentActivity() {
         val seconds = item.mediaMetadata.extras?.getLong("duration_seconds") ?: 0L
         val play = { controller?.let { active -> active.seekToDefaultPosition(index); active.play(); renderDestination(activeDestination) }; Unit }
         return listRow(
-            AndroidUi.artworkFallback(this, current), title, AndroidUi.trackMeta(artist, seconds), current,
+            trackArtwork(item.mediaId, current), title, AndroidUi.trackMeta(artist, seconds), current,
             if (current) "Now playing $title by $artist" else "Play $title by $artist", play,
         ).apply {
             if (!current) addView(AndroidUi.iconAction(this@MainActivity, R.drawable.ic_more, "Queue actions for $title") { showQueueActions(index, title, artist, play) })
@@ -3574,6 +3591,8 @@ class MainActivity : ComponentActivity() {
             controller?.release()
             controller = null
             tracks = emptyList()
+            artwork.reset()
+            dockArtTrackId = null
             selectedTrackIds.clear()
             selectedDownloadedTrackIds.clear()
             downloadedSearchQuery = ""
@@ -4057,6 +4076,8 @@ class MainActivity : ComponentActivity() {
             homeSections.addAll(HomeSectionSelection.offlineDefaults)
         }
         tracks = library.tracks
+        artwork.reset()
+        dockArtTrackId = null
         accountId = library.userId
         if (offline) homePreferencesAccountId = accountId
         playlists = library.playlists
@@ -4181,6 +4202,12 @@ class MainActivity : ComponentActivity() {
         val title = item?.mediaMetadata?.title?.toString().orEmpty()
         val artist = item?.mediaMetadata?.artist?.toString().orEmpty()
         dockTrack.text = title.ifBlank { "Nothing playing" }
+        val artId = item?.mediaId.orEmpty()
+        if (artId != dockArtTrackId) {
+            dockArtTrackId = artId
+            dockArt.removeAllViews()
+            dockArt.addView(trackArtwork(artId, current = true))
+        }
         dockTrack.contentDescription = if (item == null) "Nothing playing" else "Open Now Playing: ${title.ifBlank { "Untitled track" }}"
         dockArtist.text = if (item == null) "Choose a track to start listening" else listOfNotNull(
             artist.takeIf { it.isNotBlank() },

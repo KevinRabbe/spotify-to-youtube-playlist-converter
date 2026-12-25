@@ -615,3 +615,4 @@ Updated: 2026-12-11
 - Shell, mini player, Home, Library, Now Playing and Queue now follow the approved mobile reference: shared icon set, flat track rows, tabs, record fallback and approved color tokens.
 - Checked with JVM tests and native renderings of the real screens at normal and 1.5x text. Instrumentation tests compile but were not run, and no phone or emulator check has been done.
 - Still to migrate: Playlists, playlist builder, smart rules, Downloads header, audio settings, Statistics and Settings.
+- Track covers are now drawn in track rows, the queue, the mini player and Now Playing, from the phone's saved copy or the server. Tracks without a cover keep the approved fallback.

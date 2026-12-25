@@ -417,7 +417,8 @@ class OfflineStore(context: Context, databaseName: String = "offline_library.db"
         val hash = sha256(bytes)
         val file = File(artworkDirectory, "$hash.art")
         if (!file.isFile) {
-            val temp = File(artworkDirectory, "$hash.part")
+            // Songs of one album share a cover and can be fetched at the same time.
+            val temp = File.createTempFile(hash, ".part", artworkDirectory)
             FileOutputStream(temp).use { it.write(bytes); it.fd.sync() }
             if (!temp.renameTo(file)) throw IOException("Could not finalize cached artwork.")
         }
